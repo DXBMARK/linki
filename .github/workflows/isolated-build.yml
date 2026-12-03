@@ -23,6 +23,7 @@ jobs:
           node-version: '22.16.0'
           package-manager-cache: false
       - name: Install locked dependencies
+        id: install
         run: |
           set -eu
           node --version
@@ -31,12 +32,16 @@ jobs:
           npm rebuild better-sqlite3 sharp unrs-resolver --no-audit --no-fund
           git diff --exit-code -- package.json package-lock.json
       - name: Unit tests
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
         run: node --test tests/*.test.mjs
       - name: Lint
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
         run: npm run lint
       - name: Type check
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
         run: ./node_modules/.bin/tsc --noEmit
       - name: Production build
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
         run: |
           set -eu
           export LINKI_DB_PATH="$RUNNER_TEMP/linki-build.db"
