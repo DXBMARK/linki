@@ -1,5 +1,5 @@
 import Head from "next/head";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState, useSyncExternalStore } from "react";
 import { toast } from "sonner";
 import { availability as availAt, bucketOf, type Avail, type Bucket } from "@/lib/dialer/availability";
 import CallWizard from "@/components/dialer/CallWizard";
@@ -55,13 +55,37 @@ const TABS: { key: Bucket; label: string }[] = [
   { key: "done", label: "Done" },
 ];
 
+function subscribePreferences(notify: () => void) {
+  const onStorage = (event: StorageEvent) => {
+    if (event.key === LIST_KEY || event.key === TAB_KEY || event.key === null) notify();
+  };
+  window.addEventListener("storage", onStorage);
+  return () => window.removeEventListener("storage", onStorage);
+}
+function readListPreference() {
+  try { return localStorage.getItem(LIST_KEY) ?? ""; } catch { return ""; }
+}
+function readTabPreference(): Bucket {
+  try {
+    const value = localStorage.getItem(TAB_KEY) as Bucket | null;
+    if (value && TABS.some((tab) => tab.key === value)) return value;
+  } catch {}
+  return "now";
+}
+function subscribeHydration() { return () => {}; }
+
 export default function DialerPage() {
   const [rows, setRows] = useState<Row[]>([]);
   const [lists, setLists] = useState<{ id: string; name: string }[]>([]);
-  const [listId, setListId] = useState("");
-  const [ready, setReady] = useState(false); // saved list restored from localStorage
-  const [loading, setLoading] = useState(true);
-  const [tab, setTab] = useState<Bucket>("now");
+  const savedList = useSyncExternalStore(subscribePreferences, readListPreference, () => "");
+  const savedTab = useSyncExternalStore(subscribePreferences, readTabPreference, () => "now");
+  const ready = useSyncExternalStore(subscribeHydration, () => true, () => false);
+  const [listOverride, setListId] = useState<string | null>(null);
+  const [tabOverride, setTab] = useState<Bucket | null>(null);
+  const listId = listOverride ?? savedList;
+  const tab = tabOverride ?? savedTab;
+  const [settledList, setSettledList] = useState<string | null>(null);
+  const loading = !ready || settledList !== listId;
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [wizard, setWizard] = useState<{ row: Row; logOnly: boolean } | null>(null);
   const [emailTo, setEmailTo] = useState<{ id: string; name: string; email: string } | null>(null);
@@ -70,16 +94,6 @@ export default function DialerPage() {
   const [streak, setStreak] = useState(0);
   const [sessionsToday, setSessionsToday] = useState({ calls: 0, reached: 0 });
 
-  // Restore the remembered list + tab once, then allow loading
-  useEffect(() => {
-    try {
-      setListId(localStorage.getItem(LIST_KEY) ?? "");
-      const t = localStorage.getItem(TAB_KEY) as Bucket | null;
-      if (t && TABS.some((x) => x.key === t)) setTab(t);
-    } catch { /* ignore */ }
-    setReady(true);
-  }, []);
-
   useEffect(() => {
     const t = setInterval(() => setNow(Date.now()), 30000);
     return () => clearInterval(t);
@@ -87,18 +101,23 @@ export default function DialerPage() {
 
   useEffect(() => {
     if (!ready) return;
-    setLoading(true);
-    fetch(`/api/dialer${listId ? `?list_id=${listId}` : ""}`)
-      .then((r) => r.json())
+    const controller = new AbortController();
+    fetch(`/api/dialer${listId ? `?list_id=${encodeURIComponent(listId)}` : ""}`, { signal: controller.signal })
+      .then((r) => {
+        if (!r.ok) throw new Error("Failed to load queue");
+        return r.json();
+      })
       .then((d) => {
+        if (controller.signal.aborted) return;
         setRows(d.contacts ?? []);
         const ls = d.lists ?? [];
         setLists(ls);
         // A remembered list that no longer exists falls back to "all"
         if (listId && !ls.some((l: { id: string }) => l.id === listId)) setListId("");
       })
-      .catch(() => toast.error("Failed to load queue"))
-      .finally(() => setLoading(false));
+      .catch(() => { if (!controller.signal.aborted) toast.error("Failed to load queue"); })
+      .finally(() => { if (!controller.signal.aborted) setSettledList(listId); });
+    return () => controller.abort();
   }, [listId, ready]);
 
   const loadStats = useCallback(() => {
@@ -116,6 +135,7 @@ export default function DialerPage() {
   useEffect(loadStats, [loadStats]);
 
   function chooseList(id: string) {
+    if (id !== listId) setSettledList(null);
     setListId(id);
     setSelectedId(null);
     try { localStorage.setItem(LIST_KEY, id); } catch { /* ignore */ }
