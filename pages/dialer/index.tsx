@@ -78,7 +78,7 @@ export default function DialerPage() {
   const [rows, setRows] = useState<Row[]>([]);
   const [lists, setLists] = useState<{ id: string; name: string }[]>([]);
   const savedList = useSyncExternalStore(subscribePreferences, readListPreference, () => "");
-  const savedTab = useSyncExternalStore(subscribePreferences, readTabPreference, () => "now");
+  const savedTab = useSyncExternalStore<Bucket>(subscribePreferences, readTabPreference, () => "now");
   const ready = useSyncExternalStore(subscribeHydration, () => true, () => false);
   const [listOverride, setListId] = useState<string | null>(null);
   const [tabOverride, setTab] = useState<Bucket | null>(null);
