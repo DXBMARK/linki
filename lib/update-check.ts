@@ -1,3 +1,5 @@
+import { deploymentProfile } from "@/lib/internal-eval-policy";
+
 /**
  * Update checker — polls Docker Hub tags to detect if a newer version of the
  * image has been published. Runs once on startup, then every 12 hours.
@@ -77,6 +79,7 @@ async function checkForUpdate() {
 const g = global as typeof global & { __updateCheckScheduled?: boolean };
 
 export function scheduleUpdateCheck() {
+  if (deploymentProfile(process.env.LINKI_DEPLOYMENT_PROFILE) !== "normal") return;
   if (g.__updateCheckScheduled) return;
   g.__updateCheckScheduled = true;
 

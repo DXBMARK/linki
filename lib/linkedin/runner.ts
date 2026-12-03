@@ -1,4 +1,5 @@
 import { renderTemplate } from "@/lib/template";
+import { deploymentProfile } from "@/lib/internal-eval-policy";
 import { getDb } from "@/lib/db";
 import { randomUUID } from "crypto";
 import { getSessionPage, saveSessionState, getSessionContext } from "@/lib/linkedin/session";
@@ -928,6 +929,7 @@ async function executeStep(
 const g = global as typeof global & { __linkiGlobalRunnerStarted?: boolean };
 
 export function ensureGlobalRunnerStarted(): void {
+  if (deploymentProfile(process.env.LINKI_DEPLOYMENT_PROFILE) !== "normal") return;
   if (g.__linkiGlobalRunnerStarted) return;
   g.__linkiGlobalRunnerStarted = true;
   globalLoop().catch(err => console.error("[runner] Global loop crashed:", err));
