@@ -2433,18 +2433,43 @@ const STEP_TYPE_LABEL: Record<string, string> = {
   visit: "Visit", connect: "Connect", message: "LI Message", sales_inmail: "InMail", email: "Email",
 };
 
+function FunnelBar({ label, value, color, total }: { label: string; value: number; color: string; total: number }) {
+  const pct = Math.max(2, (value / (total || 1)) * 100);
+  const rate = total > 0 ? Math.round((value / total) * 100) : 0;
+  return (
+    <div className="flex items-center gap-3 py-2">
+      <span className="text-xs text-base-content/50 w-28 shrink-0">{label}</span>
+      <div className="flex-1 h-1.5 bg-base-300/30 rounded-full overflow-hidden">
+        <div className="h-full rounded-full transition-all duration-700" style={{ width: `${pct}%`, background: color }} />
+      </div>
+      <span className="text-sm font-semibold tabular-nums w-12 text-right" style={{ color }}>{value.toLocaleString()}</span>
+      <span className="text-xs text-base-content/30 w-8 text-right">{rate}%</span>
+    </div>
+  );
+}
+
 function AnalyticsPanel({ workflowId, days: initialDays }: { workflowId: string; days: number }) {
-  const [data, setData] = useState<AnalyticsData | null>(null);
+  const [result, setResult] = useState<{ key: string; data: AnalyticsData | null } | null>(null);
   const [days, setDays] = useState(initialDays);
-  const [loading, setLoading] = useState(true);
+  const requestKey = JSON.stringify([workflowId, days]);
+  const loading = result?.key !== requestKey;
+  const data = result?.key === requestKey ? result.data : null;
 
   useEffect(() => {
-    setLoading(true);
-    fetch(`/api/workflows/${workflowId}/analytics?days=${days}`)
-      .then(r => r.json())
-      .then(d => { setData(d); setLoading(false); })
-      .catch(() => setLoading(false));
-  }, [workflowId, days]);
+    const controller = new AbortController();
+    fetch(`/api/workflows/${workflowId}/analytics?days=${days}`, { signal: controller.signal })
+      .then(r => {
+        if (!r.ok) throw new Error("Failed to load analytics");
+        return r.json() as Promise<AnalyticsData>;
+      })
+      .then(d => { if (!controller.signal.aborted) setResult({ key: requestKey, data: d }); })
+      .catch(() => { if (!controller.signal.aborted) setResult({ key: requestKey, data: null }); });
+    return () => controller.abort();
+  }, [workflowId, days, requestKey]);
+
+  if (!loading && !data) {
+    return <p role="alert" className="text-sm text-base-content/60 py-16 text-center">Unable to load analytics.</p>;
+  }
 
   if (loading || !data) {
     return (
@@ -2455,28 +2480,12 @@ function AnalyticsPanel({ workflowId, days: initialDays }: { workflowId: string;
   }
 
   const { funnel, activity, aiDaily, aiByStep } = data;
-  const maxFunnel = funnel.total || 1;
   const maxActivity = Math.max(...activity.flatMap(d => ANALYTICS_SERIES.map(s => d[s.key])), 1);
   const maxAiCost = Math.max(...aiDaily.map(d => d.cost_usd ?? 0), 0.000001);
   const totalAiCost = aiDaily.reduce((s, d) => s + (d.cost_usd ?? 0), 0);
   const totalAiTokens = aiDaily.reduce((s, d) => s + (d.input_tokens ?? 0) + (d.output_tokens ?? 0), 0);
   const hasAiData = totalAiCost > 0;
   const labelEvery = days <= 7 ? 1 : days <= 14 ? 2 : days <= 30 ? 5 : 15;
-
-  function FunnelBar({ label, value, color }: { label: string; value: number; color: string }) {
-    const pct = Math.max(2, (value / maxFunnel) * 100);
-    const rate = funnel.total > 0 ? Math.round((value / funnel.total) * 100) : 0;
-    return (
-      <div className="flex items-center gap-3 py-2">
-        <span className="text-xs text-base-content/50 w-28 shrink-0">{label}</span>
-        <div className="flex-1 h-1.5 bg-base-300/30 rounded-full overflow-hidden">
-          <div className="h-full rounded-full transition-all duration-700" style={{ width: `${pct}%`, background: color }} />
-        </div>
-        <span className="text-sm font-semibold tabular-nums w-12 text-right" style={{ color }}>{value.toLocaleString()}</span>
-        <span className="text-xs text-base-content/30 w-8 text-right">{rate}%</span>
-      </div>
-    );
-  }
 
   return (
     <div className="space-y-5 pb-8">
@@ -2654,16 +2663,16 @@ function AnalyticsPanel({ workflowId, days: initialDays }: { workflowId: string;
               <span className="text-xs font-medium text-base-content/30 uppercase tracking-widest">Funnel</span>
             </div>
             <div className="space-y-0.5">
-              <FunnelBar label="Prospects" value={funnel.total} color="#808080" />
-              <FunnelBar label="Connections sent" value={funnel.connections_sent} color="#32d583" />
-              <FunnelBar label="Connected" value={funnel.connected} color="#32d583" />
-              <FunnelBar label="LI Messages" value={funnel.messages_sent} color="#f4b740" />
-              <FunnelBar label="InMails sent" value={funnel.inmails_sent} color="#e879f9" />
-              <FunnelBar label="LI Replies" value={funnel.li_replies} color="#c084fc" />
-              <FunnelBar label="Emails sent" value={funnel.emails_sent} color="#fb923c" />
-              <FunnelBar label="Email replies" value={funnel.email_replies} color="#32d583" />
+              <FunnelBar total={funnel.total} label="Prospects" value={funnel.total} color="#808080" />
+              <FunnelBar total={funnel.total} label="Connections sent" value={funnel.connections_sent} color="#32d583" />
+              <FunnelBar total={funnel.total} label="Connected" value={funnel.connected} color="#32d583" />
+              <FunnelBar total={funnel.total} label="LI Messages" value={funnel.messages_sent} color="#f4b740" />
+              <FunnelBar total={funnel.total} label="InMails sent" value={funnel.inmails_sent} color="#e879f9" />
+              <FunnelBar total={funnel.total} label="LI Replies" value={funnel.li_replies} color="#c084fc" />
+              <FunnelBar total={funnel.total} label="Emails sent" value={funnel.emails_sent} color="#fb923c" />
+              <FunnelBar total={funnel.total} label="Email replies" value={funnel.email_replies} color="#32d583" />
               <div className="pt-2 border-t border-base-300/30 mt-2">
-                <FunnelBar label="Completed" value={funnel.completed} color="#5aa2ff" />
+                <FunnelBar total={funnel.total} label="Completed" value={funnel.completed} color="#5aa2ff" />
               </div>
             </div>
           </div>
@@ -2725,12 +2734,22 @@ export default function WorkflowDetailPage({
 
   const actionSteps = steps.filter((s) => s.step_type !== "delay");
 
-  const refreshStats = useCallback(async () => {
-    const res = await fetch(`/api/workflows/${initial.id}/stats`);
-    if (res.ok) setStats(await res.json());
-  }, [initial.id]);
+  const [statsReload, setStatsReload] = useState(0);
+  const [prospectsReload, setProspectsReload] = useState(0);
+  const refreshStats = useCallback(() => setStatsReload((v) => v + 1), []);
+  const refreshProspects = useCallback(() => setProspectsReload((v) => v + 1), []);
 
-  const refreshProspects = useCallback(async () => {
+  useEffect(() => {
+    const controller = new AbortController();
+    fetch(`/api/workflows/${initial.id}/stats`, { signal: controller.signal })
+      .then((res) => res.ok ? res.json() as Promise<Stats> : null)
+      .then((data) => { if (data && !controller.signal.aborted) setStats(data); })
+      .catch(() => {});
+    return () => controller.abort();
+  }, [initial.id, statsReload]);
+
+  useEffect(() => {
+    const controller = new AbortController();
     const params = new URLSearchParams();
     if (selectedStep !== null && selectedStep !== "completed" && selectedStep !== "failed") {
       params.set("step", String(selectedStep.step_order));
@@ -2741,26 +2760,26 @@ export default function WorkflowDetailPage({
     params.set("page", String(prospectsPage));
     if (search.trim()) params.set("search", search.trim());
     filtersToParams(prospectFilters).forEach((v, k) => params.set(k, v));
-    const res = await fetch(`/api/workflows/${initial.id}/prospects?${params}`);
-    if (res.ok) {
-      const data = await res.json();
-      setProspects(data.prospects);
-      setProspectsTotal(data.total);
-    }
-  }, [initial.id, selectedStep, prospectsPage, search, prospectFilters]);
+    fetch(`/api/workflows/${initial.id}/prospects?${params}`, { signal: controller.signal })
+      .then((res) => res.ok ? res.json() as Promise<{ prospects: Prospect[]; total: number }> : null)
+      .then((data) => {
+        if (!data || controller.signal.aborted) return;
+        setProspects(data.prospects);
+        setProspectsTotal(data.total);
+      })
+      .catch(() => {});
+    return () => controller.abort();
+  }, [initial.id, selectedStep, prospectsPage, search, prospectFilters, prospectsReload]);
 
   const refreshSteps = useCallback(async () => {
     const res = await fetch(`/api/workflows/${initial.id}/steps`);
     if (res.ok) setSteps(await res.json());
   }, [initial.id]);
 
-  // Reset to page 0 when filter/search changes
-  useEffect(() => { setProspectsPage(0); }, [selectedStep, search, prospectFilters]);
-
-  useEffect(() => {
-    refreshStats();
-    refreshProspects();
-  }, [refreshStats, refreshProspects]);
+  function selectProspectStep(next: typeof selectedStep) {
+    setSelectedStep(next);
+    setProspectsPage(0);
+  }
 
   useEffect(() => {
     if (!isActive) return;
@@ -3077,7 +3096,7 @@ export default function WorkflowDetailPage({
         <div className="w-52 shrink-0 overflow-y-auto">
           {/* All prospects */}
           <button
-            onClick={() => setSelectedStep(null)}
+            onClick={() => selectProspectStep(null)}
             className={`w-full text-left px-3 py-2.5 rounded-lg text-sm transition-colors mb-4 flex items-center justify-between ${selectedStep === null ? "bg-primary/10 border border-primary/30 text-primary" : "hover:bg-base-200 text-base-content/60 border border-transparent"}`}
           >
             <span className="font-medium">All prospects</span>
@@ -3122,7 +3141,7 @@ export default function WorkflowDetailPage({
                             onClick={() => {
                               const delayKey = { track, step_order: delayStep!.step_order };
                               const isSel = typeof selectedStep === "object" && selectedStep !== null && selectedStep.track === track && selectedStep.step_order === delayStep!.step_order;
-                              setSelectedStep(isSel ? null : delayKey);
+                              selectProspectStep(isSel ? null : delayKey);
                             }}
                             className={`w-full flex items-center gap-2 py-1 px-3 rounded-lg transition-colors ${typeof selectedStep === "object" && selectedStep !== null && selectedStep.track === track && selectedStep.step_order === delayStep?.step_order ? "bg-base-300/60 text-base-content/70" : "text-base-content/40 hover:text-base-content/70 hover:bg-base-200/60"}`}
                           >
@@ -3135,7 +3154,7 @@ export default function WorkflowDetailPage({
                         <div className="flex justify-center"><div className="w-px h-4 bg-base-content/20" /></div>
                       ) : null}
                       <button
-                        onClick={() => setSelectedStep(sel ? null : { track, step_order: s.step_order })}
+                        onClick={() => selectProspectStep(sel ? null : { track, step_order: s.step_order })}
                         className={`w-full text-left px-3 py-3 rounded-xl transition-all flex items-center gap-3 border ${sel ? "bg-primary/10 border-primary/30" : "bg-base-200 border-base-300/40 hover:border-base-300/80"}`}
                       >
                         <span className={`w-7 h-7 rounded-lg flex items-center justify-center shrink-0 text-xs border ${sel ? "bg-primary/20 border-primary/40 text-primary" : `${STEP_COLORS[s.step_type]}`}`}>
@@ -3163,7 +3182,7 @@ export default function WorkflowDetailPage({
               {displayStats.total_prospects > 0 && (
                 <div className="mt-4 pt-4 border-t border-base-300/30 flex flex-col gap-1.5">
                   <button
-                    onClick={() => setSelectedStep(selectedStep === "completed" ? null : "completed")}
+                    onClick={() => selectProspectStep(selectedStep === "completed" ? null : "completed")}
                     className={`w-full text-left px-3 py-2.5 rounded-xl text-xs transition-all flex items-center gap-2.5 border ${selectedStep === "completed" ? "text-success bg-success/10 border-success/20" : "text-base-content/50 hover:text-success bg-base-200 border-base-300/40 hover:border-success/20"}`}
                   >
                     <span className="w-2 h-2 rounded-full bg-success shrink-0" />
@@ -3171,7 +3190,7 @@ export default function WorkflowDetailPage({
                   </button>
                   {displayStats.failed_prospects > 0 && (
                     <button
-                      onClick={() => setSelectedStep(selectedStep === "failed" ? null : "failed")}
+                      onClick={() => selectProspectStep(selectedStep === "failed" ? null : "failed")}
                       className={`w-full text-left px-3 py-2.5 rounded-xl text-xs transition-all flex items-center gap-2.5 border ${selectedStep === "failed" ? "text-error bg-error/10 border-error/20" : "text-base-content/50 hover:text-error bg-base-200 border-base-300/40 hover:border-error/20"}`}
                     >
                       <span className="w-2 h-2 rounded-full bg-error shrink-0" />
@@ -3204,7 +3223,7 @@ export default function WorkflowDetailPage({
                         type="text"
                         placeholder="Search prospects…"
                         value={search}
-                        onChange={(e) => setSearch(e.target.value)}
+                        onChange={(e) => { setSearch(e.target.value); setProspectsPage(0); }}
                         className="w-48 pl-7 pr-3 py-1.5 text-xs bg-base-200 border border-base-300/50 rounded-lg outline-none focus:border-primary/50 placeholder:text-base-content/30"
                       />
                     </div>
