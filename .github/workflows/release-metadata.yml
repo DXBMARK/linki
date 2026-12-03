@@ -1,0 +1,31 @@
+name: Release metadata validation
+on:
+  pull_request:
+    branches: [main]
+permissions:
+  contents: read
+jobs:
+  release-metadata:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout exact PR head
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - name: Set up Node.js
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '22.16.0'
+          package-manager-cache: false
+      - name: Validate exact source revision and metadata
+        env:
+          EXPECTED_HEAD: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -eu
+          test "$(git rev-parse HEAD)" = "$EXPECTED_HEAD"
+          node --version
+          node scripts/check-release-metadata.mjs
+          node scripts/check-release-metadata.mjs --release-version "$(cat VERSION)" --revision "$EXPECTED_HEAD"
+          node --test tests/release-metadata.test.mjs
