@@ -53,20 +53,25 @@ export default function DialerAnalyticsPage() {
     // Two periods back so we can show "vs previous"
     const days = RANGES.find((r) => r.key === range)!.days;
     const since = addDays(startOfDay(new Date()), -(days * 2 - 1));
-    setLoading(true);
-    fetch(`/api/dialer/analytics?since=${encodeURIComponent(since.toISOString())}&tz_offset=${new Date().getTimezoneOffset()}`)
-      .then((r) => r.json())
-      .then((d) => { setSessions(d.sessions ?? []); setLifetime(d.lifetime); setStreak(d.streak); })
-      .finally(() => setLoading(false));
+    const controller = new AbortController();
+    fetch(`/api/dialer/analytics?since=${encodeURIComponent(since.toISOString())}&tz_offset=${new Date().getTimezoneOffset()}`, { signal: controller.signal })
+      .then((r) => {
+        if (!r.ok) throw new Error("Failed to load analytics");
+        return r.json();
+      })
+      .then((d) => { if (!controller.signal.aborted) { setSessions(d.sessions ?? []); setLifetime(d.lifetime); setStreak(d.streak); } })
+      .catch(() => {})
+      .finally(() => { if (!controller.signal.aborted) setLoading(false); });
+    return () => controller.abort();
   }, [range]);
 
   const days = RANGES.find((r) => r.key === range)!.days;
-  const curStart = addDays(startOfDay(new Date()), -(days - 1));
+  const curStartMs = addDays(startOfDay(new Date()), -(days - 1)).getTime();
   const { cur, prev } = useMemo(() => {
     const c: Session[] = [], p: Session[] = [];
-    for (const s of sessions) (new Date(s.started_at) >= curStart ? c : p).push(s);
+    for (const s of sessions) (new Date(s.started_at).getTime() >= curStartMs ? c : p).push(s);
     return { cur: c, prev: p };
-  }, [sessions]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [sessions, curStartMs]);
 
   const sum = summarize(cur), psum = summarize(prev);
 
@@ -79,7 +84,7 @@ export default function DialerAnalyticsPage() {
       return b.slice(Math.min(first, 8), 21);
     }
     const b = Array.from({ length: days }, (_, i) => {
-      const d = addDays(curStart, i);
+      const d = addDays(new Date(curStartMs), i);
       return { label: range === "week" ? d.toLocaleDateString([], { weekday: "short" }) : String(d.getDate()), key: d.toDateString(), calls: 0, reached: 0 };
     });
     for (const s of cur) {
@@ -87,7 +92,7 @@ export default function DialerAnalyticsPage() {
       if (x) { x.calls++; if (s.outcome === "reached") x.reached++; }
     }
     return b;
-  }, [cur, range]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [cur, range, days, curStartMs]);
   const maxCalls = Math.max(1, ...bars.map((b) => b.calls));
 
   const outcomes = OUTCOMES.map((o) => ({ ...o, n: cur.filter((s) => s.outcome === o.key).length }));
@@ -118,7 +123,7 @@ export default function DialerAnalyticsPage() {
           </div>
           <div className="flex bg-base-200 border border-base-300/40 rounded-xl p-1">
             {RANGES.map((r) => (
-              <button key={r.key} onClick={() => setRange(r.key)} className={`px-4 py-1.5 rounded-lg text-xs font-medium transition-colors ${range === r.key ? "bg-base-300 text-base-content shadow-sm" : "text-base-content/40 hover:text-base-content/70"}`}>{r.label}</button>
+              <button key={r.key} onClick={() => { if (r.key !== range) { setLoading(true); setRange(r.key); } }} className={`px-4 py-1.5 rounded-lg text-xs font-medium transition-colors ${range === r.key ? "bg-base-300 text-base-content shadow-sm" : "text-base-content/40 hover:text-base-content/70"}`}>{r.label}</button>
             ))}
           </div>
         </div>

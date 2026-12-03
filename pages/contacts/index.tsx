@@ -1,5 +1,5 @@
 import Head from "next/head";
-import { useState, useEffect, useCallback, useRef } from "react";
+import { useState, useEffect, useRef } from "react";
 import { GetServerSideProps } from "next";
 import { useRouter } from "next/router";
 import { getDb } from "@/lib/db";
@@ -84,6 +84,7 @@ export default function ContactsPage({ lists, total: initialTotal }: { lists: Li
   const [debouncedSearch, setDebouncedSearch] = useState("");
   const [filters, setFilters] = useState<ActiveFilter[]>([]);
   const [loading, setLoading] = useState(true);
+  const [reloadVersion, setReloadVersion] = useState(0);
   const debounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const [showNewContact, setShowNewContact] = useState(false);
@@ -102,35 +103,51 @@ export default function ContactsPage({ lists, total: initialTotal }: { lists: Li
   const totalPages = Math.ceil(total / PAGE_SIZE);
 
   useEffect(() => {
-    if (debounceRef.current) clearTimeout(debounceRef.current);
-    debounceRef.current = setTimeout(() => setDebouncedSearch(search), 300);
+    if (search === debouncedSearch) return;
+    debounceRef.current = setTimeout(() => {
+      setLoading(true);
+      setSelected(new Set());
+      setDebouncedSearch(search);
+    }, 300);
     return () => { if (debounceRef.current) clearTimeout(debounceRef.current); };
-  }, [search]);
-
-  const fetch_ = useCallback(async (p: number, lid: string, q: string, activeFilters: ActiveFilter[]) => {
-    setLoading(true);
-    const params = new URLSearchParams({ page: String(p), limit: String(PAGE_SIZE) });
-    if (lid) params.set("list_id", lid);
-    if (q) params.set("search", q);
-    const filterParams = filtersToParams(activeFilters);
-    filterParams.forEach((v, k) => params.set(k, v));
-    const res = await fetch(`/api/targets?${params}`);
-    if (res.ok) {
-      const data = await res.json();
-      setContacts(data.contacts);
-      setTotal(data.total);
-    }
-    setLoading(false);
-  }, []);
+  }, [search, debouncedSearch]);
 
   useEffect(() => {
-    fetch_(page, listId, debouncedSearch, filters);
-    setSelected(new Set());
-  }, [page, listId, debouncedSearch, filters, fetch_]);
+    const controller = new AbortController();
+    const params = new URLSearchParams({ page: String(page), limit: String(PAGE_SIZE) });
+    if (listId) params.set("list_id", listId);
+    if (debouncedSearch) params.set("search", debouncedSearch);
+    filtersToParams(filters).forEach((v, k) => params.set(k, v));
+    fetch(`/api/targets?${params}`, { signal: controller.signal })
+      .then((res) => {
+        if (!res.ok) throw new Error("Failed to load contacts");
+        return res.json();
+      })
+      .then((data) => {
+        if (controller.signal.aborted) return;
+        setContacts(data.contacts);
+        setTotal(data.total);
+      })
+      .catch(() => { if (!controller.signal.aborted) toast.error("Failed to load contacts"); })
+      .finally(() => { if (!controller.signal.aborted) setLoading(false); });
+    return () => controller.abort();
+  }, [page, listId, debouncedSearch, filters, reloadVersion]);
 
-  function changeList(lid: string) { setListId(lid); setPage(0); }
-  function changeSearch(q: string) { setSearch(q); setPage(0); }
-  function changeFilters(f: ActiveFilter[]) { setFilters(f); setPage(0); }
+  function resetQuery() { setLoading(true); setSelected(new Set()); }
+  function reloadContacts() { resetQuery(); setReloadVersion((v) => v + 1); }
+  function changePage(p: number) { if (p !== page) { resetQuery(); setPage(p); } }
+  function changeList(lid: string) {
+    if (lid !== listId || page !== 0) { resetQuery(); setListId(lid); setPage(0); }
+  }
+  function changeSearch(q: string) {
+    if (q === search) return;
+    setSelected(new Set());
+    if (page !== 0) { resetQuery(); setPage(0); }
+    setSearch(q);
+  }
+  function changeFilters(f: ActiveFilter[]) {
+    if (f !== filters || page !== 0) { resetQuery(); setFilters(f); setPage(0); }
+  }
 
   const allPageSelected = contacts.length > 0 && contacts.every((c) => selected.has(c.id));
 
@@ -182,7 +199,7 @@ export default function ContactsPage({ lists, total: initialTotal }: { lists: Li
     toast.success(`Deleted ${data.deleted} contact${data.deleted !== 1 ? "s" : ""}`);
     setShowDeleteConfirm(false);
     setSelected(new Set());
-    fetch_(page, listId, debouncedSearch, filters);
+    reloadContacts();
   }
 
   async function createContact(e: React.FormEvent) {
@@ -202,8 +219,7 @@ export default function ContactsPage({ lists, total: initialTotal }: { lists: Li
     toast.success("Contact created");
     setShowNewContact(false);
     setNewContactForm({ full_name: "", linkedin_url: "", title: "", company: "", location: "", email: "", phone: "", list_id: "" });
-    fetch_(0, listId, debouncedSearch, filters);
-    setPage(0);
+    if (page === 0) reloadContacts(); else changePage(0);
   }
 
   const hasActiveFilters = filters.length > 0 || listId || search;
@@ -403,7 +419,7 @@ export default function ContactsPage({ lists, total: initialTotal }: { lists: Li
                 <div className="flex items-center gap-1">
                   <button
                     className="inline-flex items-center justify-center w-6 h-6 rounded text-base-content/50 hover:text-base-content hover:bg-base-300/50 transition-colors disabled:opacity-30 disabled:cursor-not-allowed"
-                    onClick={() => setPage((p) => p - 1)}
+                    onClick={() => changePage(page - 1)}
                     disabled={page === 0 || loading}
                   >
                     <RiArrowLeftSLine size={15} />
@@ -411,7 +427,7 @@ export default function ContactsPage({ lists, total: initialTotal }: { lists: Li
                   <span className="px-2">{page + 1} / {totalPages}</span>
                   <button
                     className="inline-flex items-center justify-center w-6 h-6 rounded text-base-content/50 hover:text-base-content hover:bg-base-300/50 transition-colors disabled:opacity-30 disabled:cursor-not-allowed"
-                    onClick={() => setPage((p) => p + 1)}
+                    onClick={() => changePage(page + 1)}
                     disabled={page >= totalPages - 1 || loading}
                   >
                     <RiArrowRightSLine size={15} />

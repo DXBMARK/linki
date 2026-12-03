@@ -1,11 +1,12 @@
 import Head from "next/head";
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { toast } from "sonner";
-import { CHARACTERS, Dialy, loadAvatar, saveAvatar, type DialyCharacter } from "@/components/dialer/Cheerleader";
+import { CHARACTERS, Dialy, useAvatar, saveAvatar, type DialyCharacter } from "@/components/dialer/Cheerleader";
 
 export default function DialerSettingsPage() {
-  const [sel, setSel] = useState<DialyCharacter>("dialy");
-  useEffect(() => setSel(loadAvatar()), []);
+  const stored = useAvatar();
+  const [selection, setSel] = useState<DialyCharacter | null>(null);
+  const sel = selection ?? stored;
 
   function pick(c: DialyCharacter, name: string) {
     setSel(c);
