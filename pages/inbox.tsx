@@ -90,7 +90,7 @@ interface ReplyModalProps {
 
 function ReplyModal({ reply, onClose, onActionDone, hasPremium }: ReplyModalProps) {
   const [messages, setMessages] = useState<EmailMessage[]>([]);
-  const [loadingThread, setLoadingThread] = useState(true);
+  const [loadingThread, setLoadingThread] = useState(() => Boolean(reply.email_account_id && reply.email));
   const [replyText, setReplyText] = useState("");
   const [replySubject, setReplySubject] = useState("");
   const [sending, setSending] = useState(false);
@@ -139,15 +139,16 @@ function ReplyModal({ reply, onClose, onActionDone, hasPremium }: ReplyModalProp
   }
 
   useEffect(() => {
-    if (!reply.email_account_id || !reply.email) {
-      setLoadingThread(false);
-      return;
-    }
-    setLoadingThread(true);
+    if (!reply.email_account_id || !reply.email) return;
+    const controller = new AbortController();
     const params = new URLSearchParams({ targetId: reply.id, emailAccountId: reply.email_account_id });
-    fetch(`/api/inbox/thread?${params}`)
-      .then((r) => r.json())
+    fetch(`/api/inbox/thread?${params}`, { signal: controller.signal })
+      .then((r) => {
+        if (!r.ok) throw new Error("Failed to load thread");
+        return r.json();
+      })
       .then((d) => {
+        if (controller.signal.aborted) return;
         setMessages(d.messages ?? []);
         // Pre-fill reply subject from last message
         const last = (d.messages ?? []).at(-1) as EmailMessage | undefined;
@@ -155,8 +156,9 @@ function ReplyModal({ reply, onClose, onActionDone, hasPremium }: ReplyModalProp
           setReplySubject(last.subject.startsWith("Re:") ? last.subject : `Re: ${last.subject}`);
         }
       })
-      .catch(() => toast.error("Failed to load thread"))
-      .finally(() => setLoadingThread(false));
+      .catch(() => { if (!controller.signal.aborted) toast.error("Failed to load thread"); })
+      .finally(() => { if (!controller.signal.aborted) setLoadingThread(false); });
+    return () => controller.abort();
   }, [reply.id, reply.email_account_id, reply.email]);
 
   useEffect(() => {
@@ -436,6 +438,7 @@ export default function InboxPage() {
 
       {selectedReply && (
         <ReplyModal
+          key={JSON.stringify([selectedReply.id, selectedReply.email_account_id, selectedReply.email])}
           reply={selectedReply}
           onClose={() => setSelectedReply(null)}
           onActionDone={load}

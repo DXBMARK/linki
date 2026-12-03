@@ -73,9 +73,13 @@ export default function Sidebar({ onCollapse }: { onCollapse?: (collapsed: boole
   const [hasPremium, setHasPremium] = useState(true);
   const routeTab: TabKey = router.pathname.startsWith("/dialer") ? "dialer" : "workspace";
   const [tab, setTab] = useState<TabKey>(routeTab);
+  const [previousRouteTab, setPreviousRouteTab] = useState<TabKey>(routeTab);
   const [tabHover, setTabHover] = useState<TabKey | null>(null);
-  // Navigating (e.g. from a link inside a page) snaps the tab to the page's group
-  useEffect(() => { setTab(routeTab); }, [routeTab]);
+  // Adjust selection before committing a render when navigation changes groups.
+  if (previousRouteTab !== routeTab) {
+    setPreviousRouteTab(routeTab);
+    setTab(routeTab);
+  }
   const nav = tab === "dialer" ? dialerNav : hasPremium ? [...mainNav, ...premiumNav] : mainNav;
   const tabs = TABS;
 
