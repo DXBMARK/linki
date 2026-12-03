@@ -11,7 +11,6 @@ jobs:
     env:
       NEXT_TELEMETRY_DISABLED: '1'
       PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD: '1'
-      LINKI_DB_PATH: ${{ runner.temp }}/linki-build.db
     steps:
       - name: Checkout exact PR head
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -40,6 +39,7 @@ jobs:
       - name: Production build
         run: |
           set -eu
+          export LINKI_DB_PATH="$RUNNER_TEMP/linki-build.db"
           export NEXTAUTH_SECRET="$(openssl rand -hex 32)"
           export INTERNAL_API_SECRET="$(openssl rand -hex 32)"
           export APP_VERSION="$(cat VERSION)"
