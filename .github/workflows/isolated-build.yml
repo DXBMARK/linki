@@ -41,6 +41,7 @@ jobs:
         if: ${{ !cancelled() && steps.install.outcome == 'success' }}
         run: ./node_modules/.bin/tsc --noEmit
       - name: Production build
+        id: production_build
         if: ${{ !cancelled() && steps.install.outcome == 'success' }}
         run: |
           set -eu
@@ -49,3 +50,9 @@ jobs:
           export INTERNAL_API_SECRET="$(openssl rand -hex 32)"
           export APP_VERSION="$(cat VERSION)"
           npm run build
+      - name: Install browser for isolated smoke
+        if: ${{ !cancelled() && steps.production_build.outcome == 'success' }}
+        run: env -u PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD ./node_modules/.bin/playwright install chromium
+      - name: Native application smoke
+        if: ${{ success() && steps.production_build.outcome == 'success' }}
+        run: node tests/isolated-app-smoke.mjs

@@ -1,0 +1,131 @@
+import assert from "node:assert/strict";
+import { spawn } from "node:child_process";
+import { randomBytes } from "node:crypto";
+import { mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { setTimeout as delay } from "node:timers/promises";
+import Database from "better-sqlite3";
+import { chromium } from "playwright";
+
+const dir = await mkdtemp(join(tmpdir(), "linki-smoke-"));
+const dbPath = join(dir, "fixture.db");
+const base = "http://127.0.0.1:48731";
+const password = randomBytes(24).toString("hex");
+const inviteCode = randomBytes(24).toString("hex");
+const email = "operator@example.invalid";
+const server = spawn(process.execPath, [
+  "node_modules/next/dist/bin/next", "start", "--hostname", "127.0.0.1", "--port", "48731",
+], {
+  env: {
+    PATH: process.env.PATH, HOME: process.env.HOME, LANG: "C.UTF-8",
+    NODE_ENV: "production", NEXT_TELEMETRY_DISABLED: "1",
+    LINKI_DB_PATH: dbPath, NEXTAUTH_URL: base,
+    NEXTAUTH_SECRET: randomBytes(32).toString("hex"),
+    INTERNAL_API_SECRET: randomBytes(32).toString("hex"),
+    AUTH_PASSWORD: inviteCode, APP_VERSION: "dev", HEADLESS: "true",
+  },
+  stdio: ["ignore", "pipe", "pipe"],
+});
+let serverLog = "";
+for (const stream of [server.stdout, server.stderr]) {
+  stream.on("data", (chunk) => { serverLog = (serverLog + chunk.toString()).slice(-6000); });
+}
+let browser;
+try {
+  let ready = false;
+  for (let i = 0; i < 60; i++) {
+    if (server.exitCode !== null) throw new Error("Local test server exited early");
+    try {
+      if ((await fetch(base + "/api/auth/csrf", { signal: AbortSignal.timeout(1000) })).ok) { ready = true; break; }
+    } catch {}
+    await delay(500);
+  }
+  assert.equal(ready, true, "test server readiness");
+  assert.equal((await fetch(base + "/api/targets")).status, 401, "anonymous contact API must be denied");
+  const signup = await fetch(base + "/api/auth/signup", {
+    method: "POST", headers: { "content-type": "application/json" },
+    body: JSON.stringify({ email, password, inviteCode }),
+  });
+  assert.equal(signup.status, 201, "synthetic account signup");
+
+  const db = new Database(dbPath);
+  try {
+    db.transaction(() => {
+      db.prepare("INSERT INTO lists (id, name, purpose) VALUES (?, ?, ?)").run("fixture-list", "Fixture list", "email");
+      const add = db.prepare("INSERT INTO targets (id, full_name, company) VALUES (?, ?, ?)");
+      const member = db.prepare("INSERT INTO list_targets (list_id, target_id) VALUES (?, ?)");
+      for (const [id, name] of [["fixture-alpha", "Fixture Alpha"], ["fixture-beta", "Fixture Beta"]]) {
+        add.run(id, name, "Synthetic company");
+        member.run("fixture-list", id);
+      }
+      db.prepare("INSERT INTO workflows (id, name) VALUES (?, ?)").run("fixture-workflow", "Fixture workflow");
+      db.prepare("INSERT INTO workflow_steps (id, workflow_id, step_order, step_type, delay_seconds) VALUES (?, ?, ?, ?, ?)").run("fixture-step", "fixture-workflow", 1, "delay", 60);
+    })();
+  } finally { db.close(); }
+
+  browser = await chromium.launch({ headless: true });
+  const context = await browser.newContext({ serviceWorkers: "block" });
+  await context.route("**/*", (route) => new URL(route.request().url()).origin === base ? route.continue() : route.abort());
+  const page = await context.newPage();
+  const errors = [];
+  page.on("pageerror", (error) => errors.push(error.message));
+
+  await page.goto(base + "/login");
+  await page.getByPlaceholder("you@example.com").fill(email);
+  await page.getByPlaceholder("Your password").fill(password);
+  await page.locator('button[type="submit"]').click();
+  await page.waitForURL((url) => url.pathname === "/");
+  assert.equal((await context.request.get(base + "/api/targets")).status(), 200, "authenticated contact API");
+  console.log("PASS: anonymous denial and native browser sign-in");
+
+  await page.goto(base + "/contacts");
+  await page.getByRole("heading", { name: "Contacts", exact: true }).waitFor();
+  await page.getByText("Fixture Alpha", { exact: true }).waitFor();
+  await page.getByText("Fixture Beta", { exact: true }).waitFor();
+  const search = page.getByPlaceholder("Search name, company…");
+  await search.fill("Fixture Beta");
+  await page.getByText("Fixture Alpha", { exact: true }).waitFor({ state: "hidden" });
+  await page.getByText("Fixture Beta", { exact: true }).waitFor();
+  await search.fill("");
+  await page.getByText("Fixture Alpha", { exact: true }).waitFor();
+  console.log("PASS: real contact retrieval and debounced search");
+
+  await page.goto(base + "/dialer/settings");
+  await page.getByRole("heading", { name: "Dialer settings" }).waitFor();
+  const miso = page.getByRole("button", { name: /Miso/ });
+  await miso.click();
+  await page.reload();
+  await page.getByRole("heading", { name: "Dialer settings" }).waitFor();
+  await page.getByRole("button", { name: /Miso/ }).and(page.locator('[class*="border-primary/40"]')).waitFor();
+  console.log("PASS: browser preference persists across reload");
+
+  for (const [route, heading] of [
+    ["/dialer", "Dialer"], ["/dialer/analytics", "Dialer analytics"],
+    ["/email-health", "Email Health"], ["/settings", "Settings"],
+  ]) {
+    await page.goto(base + route);
+    await page.getByRole("heading", { name: heading, exact: true }).waitFor();
+    console.log("PASS: " + route + " native page renders");
+  }
+
+  await page.goto(base + "/workflows/fixture-workflow");
+  await page.getByRole("heading", { name: "Fixture workflow", exact: true }).waitFor();
+  await page.getByRole("button", { name: "analytics", exact: true }).click();
+  await page.getByText("Funnel", { exact: true }).waitFor();
+  console.log("PASS: idle workflow analytics renders");
+  assert.deepEqual(errors, [], "no browser runtime exceptions");
+  console.log("PASS: isolated application smoke; no LinkedIn account or outreach actions");
+} catch (error) {
+  console.error(serverLog.replaceAll(password, "[redacted]").replaceAll(inviteCode, "[redacted]"));
+  throw error;
+} finally {
+  if (browser) await browser.close();
+  if (server.exitCode === null && server.signalCode === null) {
+    const exited = new Promise((resolve) => server.once("exit", resolve));
+    server.kill("SIGTERM");
+    await Promise.race([exited, delay(3000)]);
+    if (server.exitCode === null && server.signalCode === null) server.kill("SIGKILL");
+  }
+  await rm(dir, { recursive: true, force: true });
+}
