@@ -15,10 +15,11 @@
  *
  * Everything else in ee/ (lib code) is imported in place via @/ee — NOT mirrored.
  */
-const fs = require("fs");
-const path = require("path");
+import fs from "node:fs";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
 
-const ROOT = path.resolve(__dirname, "..");
+const ROOT = fileURLToPath(new URL("..", import.meta.url));
 const EE_PAGES = path.join(ROOT, "ee", "pages");
 const PAGES = path.join(ROOT, "pages");
 const MANIFEST = path.join(PAGES, ".ee-mirror-manifest.json");

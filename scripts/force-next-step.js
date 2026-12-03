@@ -26,8 +26,8 @@
 // hours — note the printed "was" values and set them back in Settings when
 // you're done testing.
 
-const path = require("path");
-const Database = require("better-sqlite3");
+import path from "node:path";
+import Database from "better-sqlite3";
 
 const DB_PATH = process.env.LINKI_DB_PATH || path.join(process.cwd(), "linki.db");
 

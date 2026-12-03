@@ -9,8 +9,8 @@
  * Used by .publish/publish.sh and .publish/dry-run.sh so the public tree contains only
  * genuinely open-core routes. Idempotent; no-op if there's no manifest. See docs/OPEN_CORE.md.
  */
-const fs = require("fs");
-const path = require("path");
+import fs from "node:fs";
+import path from "node:path";
 
 const root = process.argv[2] || process.cwd();
 const pagesDir = path.join(root, "pages");

@@ -1,0 +1,58 @@
+name: Isolated application build
+on:
+  pull_request:
+    branches: [main]
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      NEXT_TELEMETRY_DISABLED: '1'
+      PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD: '1'
+    steps:
+      - name: Checkout exact PR head
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - name: Set up Node.js
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '22.16.0'
+          package-manager-cache: false
+      - name: Install locked dependencies
+        id: install
+        run: |
+          set -eu
+          node --version
+          npm --version
+          npm ci --ignore-scripts --no-audit --no-fund
+          npm rebuild better-sqlite3 sharp unrs-resolver --no-audit --no-fund
+          git diff --exit-code -- package.json package-lock.json
+      - name: Unit tests
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+        run: node --test tests/*.test.mjs
+      - name: Lint
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+        run: npm run lint
+      - name: Type check
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+        run: ./node_modules/.bin/tsc --noEmit
+      - name: Production build
+        id: production_build
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+        run: |
+          set -eu
+          export LINKI_DB_PATH="$RUNNER_TEMP/linki-build.db"
+          export NEXTAUTH_SECRET="$(openssl rand -hex 32)"
+          export INTERNAL_API_SECRET="$(openssl rand -hex 32)"
+          export APP_VERSION="$(cat VERSION)"
+          npm run build
+      - name: Install browser for isolated smoke
+        if: ${{ !cancelled() && steps.production_build.outcome == 'success' }}
+        run: env -u PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD ./node_modules/.bin/playwright install chromium
+      - name: Native application smoke
+        if: ${{ success() && steps.production_build.outcome == 'success' }}
+        run: node tests/isolated-app-smoke.mjs
