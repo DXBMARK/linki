@@ -33,7 +33,7 @@ jobs:
           git diff --exit-code -- package.json package-lock.json
       - name: Unit tests
         if: ${{ !cancelled() && steps.install.outcome == 'success' }}
-        run: node --test tests/*.test.mjs
+        run: node --experimental-strip-types --test tests/*.test.mjs
       - name: Lint
         if: ${{ !cancelled() && steps.install.outcome == 'success' }}
         run: npm run lint
@@ -56,3 +56,7 @@ jobs:
       - name: Native application smoke
         if: ${{ success() && steps.production_build.outcome == 'success' }}
         run: node tests/isolated-app-smoke.mjs
+
+      - name: Private data-only native API smoke
+        if: ${{ success() && steps.production_build.outcome == 'success' }}
+        run: node tests/data-only-app-smoke.mjs
