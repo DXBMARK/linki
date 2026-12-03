@@ -7,12 +7,14 @@ import { join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import Database from "better-sqlite3";
 import { chromium } from "playwright";
+import { encode } from "next-auth/jwt";
 
 const dir = await mkdtemp(join(tmpdir(), "linki-smoke-"));
 const dbPath = join(dir, "fixture.db");
 const base = "http://127.0.0.1:48731";
 const password = randomBytes(24).toString("hex");
 const inviteCode = randomBytes(24).toString("hex");
+const sessionSecret = randomBytes(32).toString("hex");
 const email = "operator@example.invalid";
 const server = spawn(process.execPath, [
   "node_modules/next/dist/bin/next", "start", "--hostname", "127.0.0.1", "--port", "48731",
@@ -21,7 +23,7 @@ const server = spawn(process.execPath, [
     PATH: process.env.PATH, HOME: process.env.HOME, LANG: "C.UTF-8",
     NODE_ENV: "production", NEXT_TELEMETRY_DISABLED: "1",
     LINKI_DB_PATH: dbPath, NEXTAUTH_URL: base,
-    NEXTAUTH_SECRET: randomBytes(32).toString("hex"),
+    NEXTAUTH_SECRET: sessionSecret,
     INTERNAL_API_SECRET: randomBytes(32).toString("hex"),
     AUTH_PASSWORD: inviteCode, APP_VERSION: "dev", HEADLESS: "true",
   },
@@ -42,7 +44,13 @@ try {
     await delay(500);
   }
   assert.equal(ready, true, "test server readiness");
-  assert.equal((await fetch(base + "/api/targets")).status, 401, "anonymous contact API must be denied");
+  for (const route of ["/api/targets", "/api/lists", "/api/workflows", "/api/email-health"]) {
+    assert.equal((await fetch(base + route)).status, 401, "anonymous denial: " + route);
+  }
+  assert.equal((await fetch(base + "/api/targets", { headers: { cookie: "next-auth.session-token=invalid.fixture" } })).status, 401, "malformed session denied");
+  const expired = await encode({ secret: sessionSecret, token: { sub: "expired-fixture", email }, maxAge: -60 });
+  assert.equal((await fetch(base + "/api/targets", { headers: { cookie: "next-auth.session-token=" + expired } })).status, 401, "expired session denied");
+  console.log("PASS: anonymous, malformed and expired session denial");
   const signup = await fetch(base + "/api/auth/signup", {
     method: "POST", headers: { "content-type": "application/json" },
     body: JSON.stringify({ email, password, inviteCode }),
@@ -73,6 +81,9 @@ try {
 
   await page.goto(base + "/login");
   await page.getByPlaceholder("you@example.com").fill(email);
+  await page.getByPlaceholder("Your password").fill("invalid-fixture-password");
+  await page.locator('button[type="submit"]').click();
+  await page.getByText("Incorrect email or password.", { exact: true }).waitFor();
   await page.getByPlaceholder("Your password").fill(password);
   await page.locator('button[type="submit"]').click();
   await page.waitForURL((url) => url.pathname === "/");
@@ -102,7 +113,7 @@ try {
 
   for (const [route, heading] of [
     ["/dialer", "Dialer"], ["/dialer/analytics", "Dialer analytics"],
-    ["/email-health", "Email Health"], ["/settings", "Settings"],
+    ["/email-health", "Email Health"], ["/settings", "Settings"], ["/inbox", "Inbox"],
   ]) {
     await page.goto(base + route);
     await page.getByRole("heading", { name: heading, exact: true }).waitFor();
@@ -114,10 +125,19 @@ try {
   await page.getByRole("button", { name: "analytics", exact: true }).click();
   await page.getByText("Funnel", { exact: true }).waitFor();
   console.log("PASS: idle workflow analytics renders");
+  const csrf = await context.request.get(base + "/api/auth/csrf");
+  assert.equal(csrf.status(), 200);
+  const { csrfToken } = await csrf.json();
+  const signout = await context.request.post(base + "/api/auth/signout", {
+    form: { csrfToken, callbackUrl: base + "/login", json: "true" },
+  });
+  assert.ok(signout.ok(), "signout request");
+  assert.equal((await context.request.get(base + "/api/targets")).status(), 401, "session cookie cleared after logout");
+  console.log("PASS: invalid credentials rejected and logout clears browser session");
   assert.deepEqual(errors, [], "no browser runtime exceptions");
   console.log("PASS: isolated application smoke; no LinkedIn account or outreach actions");
 } catch (error) {
-  console.error(serverLog.replaceAll(password, "[redacted]").replaceAll(inviteCode, "[redacted]"));
+  console.error(serverLog.replaceAll(password, "[redacted]").replaceAll(inviteCode, "[redacted]").replaceAll(sessionSecret, "[redacted]"));
   throw error;
 } finally {
   if (browser) await browser.close();
