@@ -1,0 +1,38 @@
+name: Temporary security lock generation
+on:
+  pull_request:
+    branches: [main]
+permissions:
+  contents: read
+jobs:
+  generate:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
+        with:
+          node-version: '22.16.0'
+          package-manager-cache: false
+      - name: Generate compatible package lock without install scripts
+        run: |
+          set -eu
+          node - <<'NODE'
+          const fs = require('node:fs');
+          const p = JSON.parse(fs.readFileSync('package.json', 'utf8'));
+          p.dependencies['@modelcontextprotocol/sdk'] = '1.32.2';
+          p.dependencies.zod = '4.6.7';
+          p.overrides = { ...p.overrides, 'cross-spawn': '7.1.0', 'proxy-addr': '2.0.8', 'body-parser': '2.4.0', 'ip-address': '10.7.7', 'fast-uri': '3.1.9', 'hono': '4.13.23', 'qs': '6.17.1' };
+          fs.writeFileSync('package.json', JSON.stringify(p, null, 2) + '\n');
+          NODE
+          npm install --package-lock-only --ignore-scripts --no-audit --no-fund
+          git diff --stat -- package.json package-lock.json
+          for f in package.json package-lock.json; do
+            printf 'BLOB_HASH:%s:%s\n' "$f" "$(git hash-object "$f")"
+            printf 'BLOB_START:%s\n' "$f"
+            base64 -w 120 "$f"
+            printf 'BLOB_END:%s\n' "$f"
+          done
