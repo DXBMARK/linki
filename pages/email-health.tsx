@@ -40,15 +40,24 @@ export default function EmailHealth() {
   const [loading, setLoading] = useState(true);
   const [lastRefresh, setLastRefresh] = useState<Date | null>(null);
 
+  const [reloadVersion, setReloadVersion] = useState(0);
   const load = useCallback(() => {
     setLoading(true);
-    fetch("/api/email-health")
-      .then(r => r.json())
-      .then(d => { setData(d); setLastRefresh(new Date()); })
-      .finally(() => setLoading(false));
+    setReloadVersion((v) => v + 1);
   }, []);
 
-  useEffect(() => { load(); }, [load]);
+  useEffect(() => {
+    const controller = new AbortController();
+    fetch("/api/email-health", { signal: controller.signal })
+      .then((r) => {
+        if (!r.ok) throw new Error("Failed to load email health");
+        return r.json();
+      })
+      .then((d) => { if (!controller.signal.aborted) { setData(d); setLastRefresh(new Date()); } })
+      .catch(() => {})
+      .finally(() => { if (!controller.signal.aborted) setLoading(false); });
+    return () => controller.abort();
+  }, [reloadVersion]);
 
   // Auto-refresh every 60s
   useEffect(() => {
