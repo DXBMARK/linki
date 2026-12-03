@@ -1369,7 +1369,7 @@ function EmailTab({ initialAccounts }: { initialAccounts: EmailAccount[] }) {
           <div className="modal-box bg-base-200 border border-base-300/50 max-w-sm">
             <h3 className="font-semibold text-base mb-1">Add sender</h3>
             <p className="text-xs text-base-content/40 mb-4">
-              Uses <span className="text-base-content/60 font-mono">{senderParent.name}</span>'s SMTP/IMAP credentials — only the sender identity below is new.
+              Uses <span className="text-base-content/60 font-mono">{senderParent.name}</span>&apos;s SMTP/IMAP credentials — only the sender identity below is new.
             </p>
             <form onSubmit={saveSender} className="flex flex-col gap-3">
               <div>
@@ -1430,7 +1430,7 @@ function EmailTab({ initialAccounts }: { initialAccounts: EmailAccount[] }) {
                 <RiAddLine size={13} /> Add sender
               </button>
             </div>
-            <p className="text-xs text-base-content/40 mb-4">All share {viewingParent.name}'s SMTP/IMAP credentials.</p>
+            <p className="text-xs text-base-content/40 mb-4">All share {viewingParent.name}&apos;s SMTP/IMAP credentials.</p>
 
             <div className="flex flex-col gap-1.5">
               {childrenOf(viewingParent.id).map((s) => (
