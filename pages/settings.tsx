@@ -1,5 +1,5 @@
 import Head from "next/head";
-import { useState, useEffect } from "react";
+import { useState, useEffect, useSyncExternalStore } from "react";
 import { useRouter } from "next/router";
 import { GetServerSideProps } from "next";
 import { useSession } from "next-auth/react";
@@ -709,15 +709,12 @@ function EmailTab({ initialAccounts }: { initialAccounts: EmailAccount[] }) {
   const totalPages = Math.max(1, Math.ceil(parents.length / PAGE_SIZE));
   const pageParents = parents.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE);
 
-  useEffect(() => {
-    if (viewingParent && childrenOf(viewingParent.id).length === 0) setViewingParent(null);
-  }, [accounts, viewingParent]);
-
   async function refresh() {
     const res = await fetch("/api/email-accounts");
-    const data = await res.json();
+    const data = await res.json() as EmailAccount[];
     setAccounts(data);
-    const newParentCount = (data as EmailAccount[]).filter((a) => !a.parent_account_id).length;
+    setViewingParent((parent) => parent && data.some((a) => a.parent_account_id === parent.id) ? parent : null);
+    const newParentCount = data.filter((a) => !a.parent_account_id).length;
     setPage((p) => Math.min(p, Math.max(1, Math.ceil(newParentCount / PAGE_SIZE))));
   }
 
@@ -1778,16 +1775,13 @@ function IntegrationsTab({ hasPremium }: { hasPremium: boolean }) {
 // it's built from the browser's own origin) and copy the one-liner to connect an
 // AI agent. Premium-only (ee/mcp) — hidden entirely when hasPremium is false.
 
+function subscribeOrigin() { return () => {}; }
+function browserMcpUrl() { return `${window.location.origin}/api/mcp`; }
+
 function McpCard() {
   const [expanded, setExpanded] = useState(false);
   const [copied, setCopied] = useState(false);
-  const [mcpUrl, setMcpUrl] = useState("");
-
-  useEffect(() => {
-    if (typeof window !== "undefined") {
-      setMcpUrl(`${window.location.origin}/api/mcp`);
-    }
-  }, []);
+  const mcpUrl = useSyncExternalStore(subscribeOrigin, browserMcpUrl, () => "");
 
   async function copy(text: string) {
     try {

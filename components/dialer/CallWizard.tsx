@@ -73,7 +73,7 @@ export default function CallWizard({ row, stats, logOnly = false, onClose, onDon
   const script = scripts?.find((s) => s.id === scriptId);
   const filled = useMemo(() => (script ? fillScript(script.body, row) : ""), [script, row]);
   const name = contactName(row);
-  const av = availability(row, Date.now(), MY_TZ);
+  const av = availability(row, startedAt.getTime() + seconds * 1000, MY_TZ);
   const dur = finalSec ?? seconds;
 
   function endCall() {

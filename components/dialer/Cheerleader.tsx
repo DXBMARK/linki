@@ -1,4 +1,4 @@
-import { useEffect, useId, useState } from "react";
+import { useEffect, useId, useState, useSyncExternalStore } from "react";
 import { CHEERS } from "@/lib/dialer/legend";
 
 // Dialy — the cheering mascot the caller watches during a call. Pure SVG + CSS keyframes (globals.css).
@@ -28,14 +28,25 @@ export function loadAvatar(): DialyCharacter {
   } catch {}
   return "dialy";
 }
+const AVATAR_EVENT = "linki:avatar-changed";
 export function saveAvatar(c: DialyCharacter) {
   try { localStorage.setItem(AVATAR_KEY, c); } catch {}
+  if (typeof window !== "undefined") window.dispatchEvent(new Event(AVATAR_EVENT));
 }
-// SSR-safe: starts on the default, switches to the saved one after mount
+function subscribeAvatar(notify: () => void) {
+  const onStorage = (event: StorageEvent) => {
+    if (event.key === AVATAR_KEY || event.key === null) notify();
+  };
+  window.addEventListener("storage", onStorage);
+  window.addEventListener(AVATAR_EVENT, notify);
+  return () => {
+    window.removeEventListener("storage", onStorage);
+    window.removeEventListener(AVATAR_EVENT, notify);
+  };
+}
+// Stable server snapshot; read browser storage only after hydration.
 export function useAvatar(): DialyCharacter {
-  const [c, setC] = useState<DialyCharacter>("dialy");
-  useEffect(() => setC(loadAvatar()), []);
-  return c;
+  return useSyncExternalStore(subscribeAvatar, loadAvatar, () => "dialy");
 }
 
 // [dx, dy, spin, color] — confetti burst directions
