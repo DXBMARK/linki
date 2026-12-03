@@ -1,0 +1,40 @@
+name: Resolve framework security candidate
+on:
+  pull_request:
+    branches: [main]
+permissions:
+  contents: read
+jobs:
+  resolve:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
+        with:
+          node-version: '22.16.0'
+          package-manager-cache: false
+      - name: Resolve exact compatible versions without lifecycle scripts
+        run: |
+          set -eu
+          npm install --package-lock-only --ignore-scripts --no-audit --no-fund --save-exact next@16.5.0 next-auth@4.24.15
+          npm install --package-lock-only --ignore-scripts --no-audit --no-fund --save-dev --save-exact eslint-config-next@16.5.0
+      - name: Emit public manifest and lockfile candidate with integrity proof
+        run: |
+          node --input-type=module <<'NODE'
+          import { readFileSync } from 'node:fs';
+          import { createHash } from 'node:crypto';
+          for (const [label, file] of [['MANIFEST','package.json'], ['LOCK','package-lock.json']]) {
+            const data = readFileSync(file);
+            const b64 = data.toString('base64');
+            console.log(label + '_SHA256=' + createHash('sha256').update(data).digest('hex'));
+            console.log(label + '_GIT_BLOB=' + createHash('sha1').update('blob ' + data.length + '\0').update(data).digest('hex'));
+            console.log(label + '_SIZE=' + data.length);
+            let i = 0;
+            for (let off = 0; off < b64.length; off += 4096) console.log(label + '_CHUNK_' + String(i++).padStart(5, '0') + '=' + b64.slice(off, off + 4096));
+            console.log(label + '_COUNT=' + i);
+          }
+          NODE
