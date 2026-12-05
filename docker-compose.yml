@@ -1,39 +1,30 @@
+# No upstream floating :latest and no implicit local source build.
+# Set a reviewed registry repository AND its sha256 manifest digest.
 services:
   linki:
-    image: moaljumaa/linki:latest
-    # To build from source instead: comment out image above and uncomment below
-    # build: .
+    image: "${LINKI_IMAGE_REPOSITORY:?Set reviewed image repository}@${LINKI_IMAGE_DIGEST:?Set reviewed immutable digest}"
     ports:
       - "127.0.0.1:${PORT:-3456}:3000"
     volumes:
-      # Persist SQLite database outside the container
       - ./data:/data
     env_file:
       - .env.local
     environment:
-      # Runtime — always set by compose, do not put in .env.local
-      - NODE_ENV=production
-      - LINKI_DB_PATH=/data/linki.db
-
-      # --- copy the block below into .env.local and fill in values ---
-      #
-      # Public URL of the app (used by NextAuth for redirects)
-      # NEXTAUTH_URL=
-      #
-      # Random secret for NextAuth session signing
-      # Generate with: openssl rand -base64 32
-      # NEXTAUTH_SECRET=
-      #
-      # Password to log in to the Linki UI
-      # AUTH_PASSWORD=
-      #
-      # Set to "false" to show the browser during automation (debug only)
-      # HEADLESS=true
-
+      NODE_ENV: production
+      LINKI_DB_PATH: /data/linki.db
+      LINKI_DEPLOYMENT_PROFILE: data-only
+      LINKI_ENABLE_INTERNAL_API: 'false'
+    user: "1000:1000"
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges:true
     restart: unless-stopped
-    # Caps Linki's CPU so a busy runner can't starve other containers on a
-    # small box. Raise/remove this if you have cores to spare.
     deploy:
       resources:
         limits:
           cpus: "1.5"
+          memory: 2G
+    networks: [evaluation]
+networks:
+  evaluation:
+    internal: true

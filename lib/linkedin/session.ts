@@ -3,6 +3,7 @@ import type { Browser, BrowserContext, Page } from "playwright";
 import StealthPlugin from "puppeteer-extra-plugin-stealth";
 import { getDb } from "@/lib/db";
 import { encryptSecret, decryptSecret } from "@/lib/crypto";
+import { trustedLoginPage } from "@/lib/linkedin/login-policy";
 
 chromium.use(StealthPlugin());
 
@@ -335,8 +336,9 @@ async function classifyLoginState(page: Page): Promise<LoginResult> {
   const start = Date.now();
   const deadline = start + 20_000;
   while (Date.now() < deadline) {
-    const url = page.url();
-    if (/\/feed\//.test(url) || /linkedin\.com\/sales\//.test(url)) {
+    const state = trustedLoginPage(page.url());
+    if (state === "untrusted") return { status: "error", message: "Unexpected authentication page." };
+    if (state === "authenticated") {
       return { status: "authenticated" };
     }
 
@@ -350,7 +352,7 @@ async function classifyLoginState(page: Page): Promise<LoginResult> {
       };
     }
 
-    if (/checkpoint\/challenge/.test(url)) {
+    if (state === "checkpoint") {
       // CAPTCHA (Arkose / FunCaptcha) — cannot be solved headlessly
       const cap = page.locator("iframe[src*='arkoselabs'], iframe[title*='captcha'], #captcha-internal");
       if ((await cap.count().catch(() => 0)) > 0) {
@@ -380,14 +382,14 @@ async function classifyLoginState(page: Page): Promise<LoginResult> {
     await page.waitForTimeout(800);
   }
 
-  if (/checkpoint/.test(page.url())) {
+  if (trustedLoginPage(page.url()) === "checkpoint") {
     return {
       status: "challenge",
       kind: "unknown",
       message: "LinkedIn presented a security checkpoint. If you got a code enter it; if it's an app request, approve it and click Continue.",
     };
   }
-  return { status: "error", message: `Login did not complete. Current page: ${page.url()}` };
+  return { status: "error", message: "Login did not complete." };
 }
 
 export async function startHeadlessLogin(
@@ -416,7 +418,7 @@ export async function startHeadlessLogin(
     ]);
 
     const result = await classifyLoginState(page);
-    console.log(`[login] start account=${accountId} -> ${result.status}${"kind" in result ? "/" + result.kind : ""} url=${page.url()}`);
+    console.log(`[login] start account=${accountId} -> ${result.status}${"kind" in result ? "/" + result.kind : ""}`);
     if (result.status === "authenticated") {
       await persistLogin(accountId, ctx, page);
       await ctx.close();
@@ -428,10 +430,10 @@ export async function startHeadlessLogin(
     }
     await ctx.close();
     return result;
-  } catch (e) {
-    console.log(`[login] start account=${accountId} ERROR ${(e as Error).message} url=${page.url()}`);
+  } catch {
+    console.log(`[login] start account=${accountId} ERROR`);
     try { await ctx.close(); } catch { /* ignore */ }
-    return { status: "error", message: (e as Error).message };
+    return { status: "error", message: "Authentication did not complete." };
   }
 }
 
@@ -441,6 +443,10 @@ export async function submitLoginChallenge(accountId: string, code: string): Pro
 
   const { ctx, page } = p;
   try {
+    if (trustedLoginPage(page.url()) !== "checkpoint") {
+      await clearPendingLogin(accountId);
+      return { status: "error", message: "No trusted verification page." };
+    }
     const pin = page.locator(PIN_SELECTOR).first();
     await pin.waitFor({ state: "visible", timeout: 15_000 });
     await pin.fill(code);
@@ -450,7 +456,7 @@ export async function submitLoginChallenge(accountId: string, code: string): Pro
     ]);
 
     const result = await classifyLoginState(page);
-    console.log(`[login] verify account=${accountId} -> ${result.status}${"kind" in result ? "/" + result.kind : ""} url=${page.url()}`);
+    console.log(`[login] verify account=${accountId} -> ${result.status}${"kind" in result ? "/" + result.kind : ""}`);
     if (result.status === "authenticated") {
       await persistLogin(accountId, ctx, page);
       await clearPendingLogin(accountId);
@@ -464,9 +470,9 @@ export async function submitLoginChallenge(accountId: string, code: string): Pro
     return result.status === "error"
       ? result
       : { status: "error", message: "Code rejected or login failed." };
-  } catch (e) {
+  } catch {
     await clearPendingLogin(accountId);
-    return { status: "error", message: (e as Error).message };
+    return { status: "error", message: "Authentication did not complete." };
   }
 }
 
@@ -484,23 +490,23 @@ export async function awaitLoginApproval(accountId: string): Promise<LoginResult
   p.createdAt = Date.now();
   try {
     const reachedFeed = await page
-      .waitForURL(/\/feed\/|linkedin\.com\/sales\//, { timeout: 50_000 })
+      .waitForURL(url => trustedLoginPage(url) === "authenticated", { timeout: 50_000 })
       .then(() => true)
       .catch(() => false);
 
-    if (!reachedFeed) {
+    if (!reachedFeed && trustedLoginPage(page.url()) === "checkpoint") {
       // Possible post-approval interstitial (e.g. "remember this browser?")
       const btn = page
         .locator("button[type=submit]:visible, button:has-text('Yes'):visible, button:has-text('Ja'):visible")
         .first();
       if ((await btn.count().catch(() => 0)) > 0) {
         await btn.click().catch(() => {});
-        await page.waitForURL(/\/feed\/|linkedin\.com\/sales\//, { timeout: 20_000 }).catch(() => {});
+        await page.waitForURL(url => trustedLoginPage(url) === "authenticated", { timeout: 20_000 }).catch(() => {});
       }
     }
 
     const result = await classifyLoginState(page);
-    console.log(`[login] await account=${accountId} -> ${result.status}${"kind" in result ? "/" + result.kind : ""} url=${page.url()}`);
+    console.log(`[login] await account=${accountId} -> ${result.status}${"kind" in result ? "/" + result.kind : ""}`);
     if (result.status === "authenticated") {
       await persistLogin(accountId, ctx, page);
       await clearPendingLogin(accountId);
@@ -512,8 +518,8 @@ export async function awaitLoginApproval(accountId: string): Promise<LoginResult
     }
     await clearPendingLogin(accountId);
     return result;
-  } catch (e) {
+  } catch {
     await clearPendingLogin(accountId);
-    return { status: "error", message: (e as Error).message };
+    return { status: "error", message: "Authentication did not complete." };
   }
 }

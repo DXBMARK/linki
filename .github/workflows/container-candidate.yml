@@ -1,0 +1,133 @@
+name: Isolated container candidate
+on:
+  pull_request:
+    branches: [main]
+permissions:
+  contents: read
+jobs:
+  image:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    env:
+      EXPECTED_HEAD: ${{ github.event.pull_request.head.sha }}
+      NEXT_TELEMETRY_DISABLED: '1'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
+        with:
+          node-version: '22.23.5'
+          package-manager-cache: false
+      - name: Resolve reviewed official base and build exact candidate
+        id: build
+        run: |
+          set -eu
+          test "$(git rev-parse HEAD)" = "$EXPECTED_HEAD"
+          node scripts/check-release-metadata.mjs --release-version "$(cat VERSION)" --revision "$EXPECTED_HEAD"
+          mkdir -p "$RUNNER_TEMP/linki-evidence"
+          BASE_IMAGE="$(cat docker-base.lock)"
+          printf '%s\n' "$BASE_IMAGE" | grep -Eq '(^|/)node(:22\.23\.5-alpine3\.24)?@sha256:[0-9a-f]{64}$'
+          printf 'REVIEWED_NODE_BASE=%s\n' "$BASE_IMAGE"
+          printf '%s\n' "$BASE_IMAGE" > "$RUNNER_TEMP/linki-evidence/base-image.txt"
+          printf '%s\n' "$EXPECTED_HEAD" > "$RUNNER_TEMP/linki-evidence/source-sha.txt"
+          export BUILDX_METADATA_PROVENANCE=max
+          docker buildx build --load --metadata-file "$RUNNER_TEMP/linki-evidence/build-metadata.json" \
+            --build-arg NODE_BASE="$BASE_IMAGE" --build-arg APP_VERSION="$(cat VERSION)" --build-arg SOURCE_REVISION="$EXPECTED_HEAD" \
+            --tag linki-reviewed:qa .
+          docker image inspect linki-reviewed:qa --format '{{.Id}}' | tee "$RUNNER_TEMP/linki-evidence/image-id.txt"
+          test "$(docker image inspect linki-reviewed:qa --format '{{index .Config.Labels "org.opencontainers.image.revision"}}')" = "$EXPECTED_HEAD"
+          test "$(docker image inspect linki-reviewed:qa --format '{{index .Config.Labels "org.opencontainers.image.version"}}')" = "$(cat VERSION)"
+          docker run --rm --network none --entrypoint node linki-reviewed:qa --version
+          docker run --rm --network none --entrypoint chromium linki-reviewed:qa --version
+          docker run --rm --network none --entrypoint cat linki-reviewed:qa /opt/linki-apk-inventory.txt > "$RUNNER_TEMP/linki-evidence/os-packages.txt"
+          printf "APK_INVENTORY_SHA256=%s\n" "$(sha256sum "$RUNNER_TEMP/linki-evidence/os-packages.txt" | cut -d" " -f1)"
+          test "$(sha256sum "$RUNNER_TEMP/linki-evidence/os-packages.txt" | cut -d" " -f1)" = "$(cat docker-apk-inventory.sha256)"
+          echo "PASS: reviewed runtime APK inventory unchanged"
+      - name: Export exact image, verify immutable OCI identity and reload
+        run: |
+          set -eu
+          image_id="$(cat "$RUNNER_TEMP/linki-evidence/image-id.txt")"
+          archive="$RUNNER_TEMP/linki-reviewed.tar"
+          docker image save -o "$archive" linki-reviewed:qa
+          python3 scripts/verify-image-archive.py "$archive" "$image_id" "$EXPECTED_HEAD" "$(cat VERSION)" "$RUNNER_TEMP/linki-evidence/image-identity.json"
+          docker image rm linki-reviewed:qa >/dev/null
+          docker image load -i "$archive"
+          test "$(docker image inspect linki-reviewed:qa --format '{{.Id}}')" = "$image_id"
+          echo "PASS: immutable archive reloaded as the exact image under test"
+          rm -f "$archive"
+      - name: Verify secure Compose model without deploying
+        run: |
+          set -eu
+          export LINKI_IMAGE_REPOSITORY=linki-reviewed
+          export LINKI_IMAGE_DIGEST="$(node -p 'require(process.argv[1]).manifestDigest' "$RUNNER_TEMP/linki-evidence/image-identity.json")"
+          trap 'rm -f .env.local' EXIT
+          test ! -e .env.local
+          printf 'NEXTAUTH_SECRET=%s\nLINKI_EVALUATION_OWNER_ID=%s\n' "$(openssl rand -hex 32)" 00000000-0000-4000-8000-000000000001 > .env.local
+          chmod 600 .env.local
+          docker compose config --format json | node -e 'const assert=require("node:assert/strict"),c=JSON.parse(require("node:fs").readFileSync(0,"utf8")),s=c.services.linki;assert.match(s.image,/@sha256:[a-f0-9]{64}$/);assert.equal(s.user,"1000:1000");assert.ok(s.cap_drop.includes("ALL"));assert.ok(s.security_opt.includes("no-new-privileges:true"));assert.equal(s.environment.LINKI_DEPLOYMENT_PROFILE,"data-only");assert.equal(s.environment.LINKI_ENABLE_INTERNAL_API,"false");assert.ok(s.ports.every(p=>p.host_ip==="127.0.0.1"));assert.equal(c.networks.evaluation.internal,true);console.log("PASS: immutable image reference, isolated network, local ingress, non-root and no internal API");'
+          if LINKI_IMAGE_DIGEST= docker compose config --quiet 2>/dev/null; then echo "FAIL: mutable image reference accepted"; exit 1; fi
+      - name: Verify container startup, private browser, persistent volume and restart
+        run: |
+          set -eu
+          trap 'docker rm -f linki-qa >/dev/null 2>&1 || true; docker volume rm linki-qa-data >/dev/null 2>&1 || true' EXIT
+          docker volume create linki-qa-data >/dev/null
+          SESSION_SECRET="$(openssl rand -hex 32)"
+          SERVICE_SECRET="$(openssl rand -hex 32)"
+          echo "::add-mask::$SESSION_SECRET"
+          echo "::add-mask::$SERVICE_SECRET"
+          docker run -d --name linki-qa --network none --cap-drop ALL --security-opt no-new-privileges --mount source=linki-qa-data,target=/data \
+            -e NEXTAUTH_SECRET="$SESSION_SECRET" -e INTERNAL_API_SECRET="$SERVICE_SECRET" -e NEXTAUTH_URL=http://127.0.0.1:3000 \
+            -e LINKI_DEPLOYMENT_PROFILE=data-only -e LINKI_EVALUATION_OWNER_ID=00000000-0000-4000-8000-000000000001 linki-reviewed:qa >/dev/null
+          test "$(docker inspect linki-qa --format '{{.HostConfig.NetworkMode}}')" = none
+          test "$(docker exec linki-qa id -u)" = 1000
+          ready() {
+            for n in $(seq 1 45); do
+              if docker exec linki-qa node -e "fetch('http://127.0.0.1:3000/api/auth/csrf').then(r=>process.exit(r.ok?0:1),()=>process.exit(1))"; then return 0; fi
+              sleep 2
+            done
+            return 1
+          }
+          ready
+          docker exec -i linki-qa node - seed < tests/container-runtime-fixture.cjs
+          docker restart linki-qa >/dev/null
+          ready
+          docker exec -i linki-qa node - verify < tests/container-runtime-fixture.cjs
+          test "$(docker inspect linki-qa --format '{{.Image}}')" = "$(cat "$RUNNER_TEMP/linki-evidence/image-id.txt")"
+          printf 'runtime=PASS\nnetwork=none\nuid=1000\nrestart=PASS\n' > "$RUNNER_TEMP/linki-evidence/runtime.txt"
+      - name: Generate SBOM and scan exact local image with verified scanner
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        run: |
+          set -eu
+          test "$(docker image inspect linki-reviewed:qa --format '{{.Id}}')" = "$(cat "$RUNNER_TEMP/linki-evidence/image-id.txt")"
+          cd "$RUNNER_TEMP"
+          curl --fail --silent --show-error --location --retry 3 -o trivy.tgz https://github.com/aquasecurity/trivy/releases/download/v0.77.0/trivy_0.77.0_Linux-64bit.tar.gz
+          echo 'c9504e6ff8184b91e8e7266c84ad8538f76347f1e5488e07cb083855883cd9a6  trivy.tgz' | sha256sum -c -
+          tar -xzf trivy.tgz trivy
+          ./trivy --version
+          docker image inspect linki-reviewed:qa --format '{{json .Config.Env}}' | node -e 'const a=JSON.parse(require("node:fs").readFileSync(0,"utf8")); const forbidden=/^(NEXTAUTH_SECRET|INTERNAL_API_SECRET|AUTH_PASSWORD|LINKI_OLD_SECRET|LINKI_NEW_SECRET)=/; if(a.some(v=>forbidden.test(v)))throw Error("secret configuration embedded in image"); console.log("PASS: no secret variables embedded in final image configuration")'
+          ./trivy image --image-src docker --scanners secret --format json --output "$RUNNER_TEMP/linki-image-secrets.json" linki-reviewed:qa
+          node -e 'const r=JSON.parse(require("node:fs").readFileSync(process.env.RUNNER_TEMP+"/linki-image-secrets.json","utf8")); const n=(r.Results||[]).reduce((n,x)=>n+(x.Secrets||[]).length,0); console.log("Final image secret findings="+n); require("node:fs").writeFileSync("linki-evidence/image-secret-summary.json",JSON.stringify({findings:n})); if(n)process.exitCode=1'
+          rm -f "$RUNNER_TEMP/linki-image-secrets.json"
+          ./trivy image --image-src docker --scanners vuln --format cyclonedx --output linki-evidence/sbom.cdx.json linki-reviewed:qa
+          ./trivy image --image-src docker --scanners vuln --format json --output linki-evidence/image-scan.json linki-reviewed:qa
+          node - <<'NODE'
+          const fs=require('node:fs');
+          const report=JSON.parse(fs.readFileSync('linki-evidence/image-scan.json','utf8'));
+          const rows=(report.Results||[]).flatMap(r=>(r.Vulnerabilities||[]).map(v=>({package:v.PkgName,id:v.VulnerabilityID,severity:v.Severity,installed:v.InstalledVersion,fixed:v.FixedVersion||null})));
+          const counts={};for(const row of rows)counts[row.severity]=(counts[row.severity]||0)+1;
+          const high=rows.filter(r=>["HIGH","CRITICAL"].includes(r.severity));
+          const unique=[...new Map(high.map(r=>[r.package+"|"+r.id+"|"+r.installed,r])).values()];
+          console.log(JSON.stringify({counts,uniqueHighCritical:unique.length,withFix:unique.filter(r=>r.fixed).length,withoutFix:unique.filter(r=>!r.fixed).length,criticalHigh:unique},null,2));
+          fs.writeFileSync('linki-evidence/scan-summary.json',JSON.stringify({counts},null,2));
+          if(rows.some(r=>['HIGH','CRITICAL'].includes(r.severity)))process.exitCode=1;
+          NODE
+      - name: Retain non-secret build and scan evidence
+        if: ${{ always() }}
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: linki-container-evidence
+          path: ${{ runner.temp }}/linki-evidence/
+          retention-days: 7
+          if-no-files-found: error
