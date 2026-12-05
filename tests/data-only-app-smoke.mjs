@@ -78,6 +78,7 @@ try {
   const session = await owner.get("/api/auth/session");
   assert.equal((await session.json()).user.email, ownerEmail, "real owner credentials session");
   assert.equal((await owner.get("/api/lists")).status(), 200, "owner read");
+  assert.equal((await owner.post("/api/accounts/00000000-0000-4000-8000-000000000001/login",{data:{step:"await"}})).status(),403,"account login denied in private evaluation");
   for (const route of ["/api/accounts", "/api/workflows", "/api/email-accounts", "/api/mcp"]) {
     assert.equal((await owner.get(route)).status(), 403, "external/automation surface denied: " + route);
   }

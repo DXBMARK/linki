@@ -1,0 +1,98 @@
+name: Isolated static security audit
+on:
+  pull_request:
+    branches: [main]
+permissions:
+  contents: read
+jobs:
+  static-security:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - name: Checkout exact PR head and reachable history
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Verify source revision
+        env:
+          EXPECTED_HEAD: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -eu
+          test "$(git rev-parse HEAD)" = "$EXPECTED_HEAD"
+          mkdir -p "$RUNNER_TEMP/linki-static-evidence"
+          printf '%s\n' "$EXPECTED_HEAD" > "$RUNNER_TEMP/linki-static-evidence/source.txt"
+      - name: Scan reachable Git history without exposing matches
+        env:
+          EXPECTED_HEAD: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -eu
+          curl --fail --silent --show-error --location --retry 3 -o "$RUNNER_TEMP/gitleaks.tgz" https://github.com/gitleaks/gitleaks/releases/download/v8.30.1/gitleaks_8.30.1_linux_x64.tar.gz
+          echo "551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb  $RUNNER_TEMP/gitleaks.tgz" | sha256sum -c -
+          tar -xzf "$RUNNER_TEMP/gitleaks.tgz" -C "$RUNNER_TEMP" gitleaks
+          "$RUNNER_TEMP/gitleaks" version
+          report="$RUNNER_TEMP/linki-history-raw.json"
+          log="$RUNNER_TEMP/linki-history-raw.log"
+          trap 'rm -f "$report" "$log"' EXIT
+          set +e
+          "$RUNNER_TEMP/gitleaks" git --redact=100 --no-banner --report-format json --report-path "$report" --exit-code 42 --log-opts "$EXPECTED_HEAD" . > "$log" 2>&1
+          status=$?
+          set -e
+          if test "$status" -ne 0 && test "$status" -ne 42; then echo "History scan failed to execute"; exit 1; fi
+          test -f "$report"
+          python3 - "$report" "$status" "$RUNNER_TEMP/linki-static-evidence/history-summary.json" <<'PY'
+          import json,sys
+          rows=json.load(open(sys.argv[1])) or []
+          if not isinstance(rows,list): raise ValueError("unexpected history scan output")
+          summary={"scanner":"gitleaks 8.30.1","scope":"reachable exact-head Git history","findings":len(rows),"scannerExit":int(sys.argv[2])}
+          print(json.dumps(summary))
+          with open(sys.argv[3],"w") as f: json.dump(summary,f)
+          if (len(rows)>0)!=(int(sys.argv[2])==42): raise ValueError("inconsistent history scan result")
+          if rows: sys.exit(1)
+          PY
+      - name: Initialize pinned CodeQL JavaScript and TypeScript analysis
+        uses: github/codeql-action/init@915412ff23e8b7659517e607487dbeae018f2934
+        with:
+          languages: javascript-typescript
+          build-mode: none
+          tools: linked
+          queries: security-extended
+          debug: false
+      - name: Analyze exact source without publishing raw findings
+        uses: github/codeql-action/analyze@915412ff23e8b7659517e607487dbeae018f2934
+        with:
+          upload: never
+          upload-database: false
+          output: ${{ runner.temp }}/linki-codeql-raw
+          wait-for-processing: false
+      - name: Gate on complete static analysis results
+        if: ${{ success() }}
+        run: |
+          set -eu
+          python3 - "$RUNNER_TEMP/linki-codeql-raw" "$RUNNER_TEMP/linki-static-evidence/codeql-summary.json" <<'PY'
+          import json,sys,pathlib,collections
+          files=list(pathlib.Path(sys.argv[1]).rglob("*.sarif"))
+          if not files: raise ValueError("no static analysis output")
+          runs=[r for f in files for r in json.loads(f.read_text()).get("runs",[])]
+          if not runs: raise ValueError("no static analysis runs")
+          counts=collections.Counter()
+          for r in runs:
+              if not isinstance(r.get("results"),list): raise ValueError("missing results")
+              for finding in r["results"]: counts[finding.get("ruleId","unknown")]+=1
+          summary={"scanner":"CodeQL","querySuite":"security-extended","sarifFiles":len(files),"runs":len(runs),"findings":sum(counts.values()),"ruleCounts":dict(counts)}
+          print(json.dumps(summary))
+          pathlib.Path(sys.argv[2]).write_text(json.dumps(summary,indent=2)+"\n")
+          if counts: sys.exit(1)
+          PY
+      - name: Remove raw security scan outputs
+        if: ${{ always() }}
+        run: rm -rf "$RUNNER_TEMP/linki-codeql-raw" "$RUNNER_TEMP/linki-history-raw.json" "$RUNNER_TEMP/linki-history-raw.log"
+      - name: Retain count-only security evidence
+        if: ${{ always() }}
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: linki-static-security-evidence
+          path: ${{ runner.temp }}/linki-static-evidence/
+          retention-days: 14
+          if-no-files-found: error
