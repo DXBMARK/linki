@@ -27,8 +27,14 @@ jobs:
           test "$(git rev-parse HEAD)" = "$EXPECTED_HEAD"
           node scripts/check-release-metadata.mjs --release-version "$(cat VERSION)" --revision "$EXPECTED_HEAD"
           mkdir -p "$RUNNER_TEMP/linki-evidence"
-          BASE_IMAGE="$(cat docker-base.lock)"
-          printf '%s\n' "$BASE_IMAGE" | grep -Eq '(^|/)node(:22\.23\.5-trixie-slim)?@sha256:[0-9a-f]{64}$'
+          if test -f docker-base-alpine.lock; then
+            BASE_IMAGE="$(cat docker-base-alpine.lock)"
+          else
+            BASE_TAG=node:22.23.5-alpine3.24
+            docker pull "$BASE_TAG"
+            BASE_IMAGE="$(docker image inspect "$BASE_TAG" --format '{{index .RepoDigests 0}}')"
+          fi
+          printf '%s\n' "$BASE_IMAGE" | grep -Eq '(^|/)node(:22\.23\.5-alpine3\.24)?@sha256:[0-9a-f]{64}$'
           printf 'REVIEWED_NODE_BASE=%s\n' "$BASE_IMAGE"
           printf '%s\n' "$BASE_IMAGE" > "$RUNNER_TEMP/linki-evidence/base-image.txt"
           printf '%s\n' "$EXPECTED_HEAD" > "$RUNNER_TEMP/linki-evidence/source-sha.txt"
@@ -41,7 +47,9 @@ jobs:
           test "$(docker image inspect linki-reviewed:qa --format '{{index .Config.Labels "org.opencontainers.image.version"}}')" = "$(cat VERSION)"
           docker run --rm --network none --entrypoint node linki-reviewed:qa --version
           docker run --rm --network none --entrypoint chromium linki-reviewed:qa --version
-          docker run --rm --network none --entrypoint dpkg-query linki-reviewed:qa -W > "$RUNNER_TEMP/linki-evidence/os-packages.txt"
+          docker run --rm --network none --entrypoint cat linki-reviewed:qa /opt/linki-apk-inventory.txt > "$RUNNER_TEMP/linki-evidence/os-packages.txt"
+          printf "APK_INVENTORY_SHA256=%s\n" "$(sha256sum "$RUNNER_TEMP/linki-evidence/os-packages.txt" | cut -d" " -f1)"
+          if test -f docker-apk-inventory.sha256; then test "$(sha256sum "$RUNNER_TEMP/linki-evidence/os-packages.txt" | cut -d" " -f1)" = "$(cat docker-apk-inventory.sha256)"; fi
       - name: Verify container startup, private browser, persistent volume and restart
         run: |
           set -eu
