@@ -1,0 +1,36 @@
+name: Temporary remaining advisory lock generation
+on:
+  pull_request:
+    branches: [main]
+permissions:
+  contents: read
+jobs:
+  resolve:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
+        with:
+          node-version: '22.16.0'
+          package-manager-cache: false
+      - name: Resolve reviewed versions and verify clean install
+        run: |
+          set -eu
+          node - <<'NODE'
+          const fs=require('node:fs');
+          const p=JSON.parse(fs.readFileSync('package.json','utf8'));
+          p.overrides={...p.overrides,'@hono/node-server':'2.1.6','@humanfs/node':'0.16.8','@typescript-eslint/typescript-estree':{'minimatch':'11.0.8'},'flatted':'3.4.2','js-yaml@4':'4.3.2','picomatch@4':'4.0.4'};
+          fs.writeFileSync('package.json',JSON.stringify(p,null,2)+'\n');
+          NODE
+          npm install --package-lock-only --ignore-scripts --no-audit --no-fund
+          npm ci --ignore-scripts --no-audit --no-fund
+          for f in package.json package-lock.json; do
+            printf 'BLOB_HASH:%s:%s\n' "$f" "$(git hash-object "$f")"
+            printf 'BLOB_START:%s\n' "$f"
+            base64 -w 120 "$f"
+            printf 'BLOB_END:%s\n' "$f"
+          done
