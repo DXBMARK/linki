@@ -15,6 +15,7 @@ const base = "http://127.0.0.1:48731";
 const password = randomBytes(24).toString("hex");
 const inviteCode = randomBytes(24).toString("hex");
 const sessionSecret = randomBytes(32).toString("hex");
+const serviceSecret = randomBytes(32).toString("hex");
 const email = "operator@example.invalid";
 const server = spawn(process.execPath, [
   "node_modules/next/dist/bin/next", "start", "--hostname", "127.0.0.1", "--port", "48731",
@@ -24,7 +25,7 @@ const server = spawn(process.execPath, [
     NODE_ENV: "production", NEXT_TELEMETRY_DISABLED: "1",
     LINKI_DB_PATH: dbPath, NEXTAUTH_URL: base,
     NEXTAUTH_SECRET: sessionSecret,
-    INTERNAL_API_SECRET: randomBytes(32).toString("hex"),
+    INTERNAL_API_SECRET: serviceSecret,
     AUTH_PASSWORD: inviteCode, APP_VERSION: "dev", HEADLESS: "true",
   },
   stdio: ["ignore", "pipe", "pipe"],
@@ -48,6 +49,8 @@ try {
     assert.equal((await fetch(base + route)).status, 401, "anonymous denial: " + route);
   }
   assert.equal((await fetch(base + "/api/targets", { headers: { cookie: "next-auth.session-token=invalid.fixture" } })).status, 401, "malformed session denied");
+  assert.equal((await fetch(base + "/api/lists", {headers:{"x-internal-secret":serviceSecret}})).status,401,"internal service disabled by default");
+  assert.equal((await fetch(base + "/api/mcp")).status,404,"commercial MCP route absent in public build");
   const expired = await encode({ secret: sessionSecret, token: { sub: "expired-fixture", email }, maxAge: -60 });
   assert.equal((await fetch(base + "/api/targets", { headers: { cookie: "next-auth.session-token=" + expired } })).status, 401, "expired session denied");
   console.log("PASS: anonymous, malformed and expired session denial");
@@ -137,7 +140,7 @@ try {
   assert.deepEqual(errors, [], "no browser runtime exceptions");
   console.log("PASS: isolated application smoke; no LinkedIn account or outreach actions");
 } catch (error) {
-  console.error(serverLog.replaceAll(password, "[redacted]").replaceAll(inviteCode, "[redacted]").replaceAll(sessionSecret, "[redacted]"));
+  console.error(serverLog.replaceAll(password, "[redacted]").replaceAll(inviteCode, "[redacted]").replaceAll(sessionSecret, "[redacted]").replaceAll(serviceSecret,"[redacted]"));
   throw error;
 } finally {
   if (browser) await browser.close();

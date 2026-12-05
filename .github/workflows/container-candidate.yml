@@ -21,6 +21,7 @@ jobs:
           node-version: '22.23.5'
           package-manager-cache: false
       - name: Resolve reviewed official base and build exact candidate
+        id: build
         run: |
           set -eu
           test "$(git rev-parse HEAD)" = "$EXPECTED_HEAD"
@@ -30,11 +31,11 @@ jobs:
           if test -f docker-base.lock; then
             BASE_IMAGE="$(cat docker-base.lock)"
           else
-            BASE_TAG=node:22.23.5-bookworm-slim
+            BASE_TAG=node:22.23.5-trixie-slim
             docker pull "$BASE_TAG"
             BASE_IMAGE="$(docker image inspect "$BASE_TAG" --format '{{index .RepoDigests 0}}')"
           fi
-          printf '%s\n' "$BASE_IMAGE" | grep -Eq '(^|/)node(:22\.23\.5-bookworm-slim)?@sha256:[0-9a-f]{64}$'
+          printf '%s\n' "$BASE_IMAGE" | grep -Eq '(^|/)node(:22\.23\.5-trixie-slim)?@sha256:[0-9a-f]{64}$'
           printf 'REVIEWED_NODE_BASE=%s\n' "$BASE_IMAGE"
           printf '%s\n' "$BASE_IMAGE" > "$RUNNER_TEMP/linki-evidence/base-image.txt"
           printf '%s\n' "$EXPECTED_HEAD" > "$RUNNER_TEMP/linki-evidence/source-sha.txt"
@@ -77,7 +78,7 @@ jobs:
           test "$(docker inspect linki-qa --format '{{.Image}}')" = "$(cat "$RUNNER_TEMP/linki-evidence/image-id.txt")"
           printf 'runtime=PASS\nnetwork=none\nuid=1000\nrestart=PASS\n' > "$RUNNER_TEMP/linki-evidence/runtime.txt"
       - name: Generate SBOM and scan exact local image with verified scanner
-        if: ${{ !cancelled() && steps.checkout.outcome != 'failure' }}
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         run: |
           set -eu
           test "$(docker image inspect linki-reviewed:qa --format '{{.Id}}')" = "$(cat "$RUNNER_TEMP/linki-evidence/image-id.txt")"
@@ -93,7 +94,9 @@ jobs:
           const report=JSON.parse(fs.readFileSync('linki-evidence/image-scan.json','utf8'));
           const rows=(report.Results||[]).flatMap(r=>(r.Vulnerabilities||[]).map(v=>({package:v.PkgName,id:v.VulnerabilityID,severity:v.Severity,installed:v.InstalledVersion,fixed:v.FixedVersion||null})));
           const counts={};for(const row of rows)counts[row.severity]=(counts[row.severity]||0)+1;
-          console.log(JSON.stringify({counts,criticalHigh:rows.filter(r=>['HIGH','CRITICAL'].includes(r.severity))},null,2));
+          const high=rows.filter(r=>["HIGH","CRITICAL"].includes(r.severity));
+          const unique=[...new Map(high.map(r=>[r.package+"|"+r.id+"|"+r.installed,r])).values()];
+          console.log(JSON.stringify({counts,uniqueHighCritical:unique.length,withFix:unique.filter(r=>r.fixed).length,withoutFix:unique.filter(r=>!r.fixed).length,criticalHigh:unique},null,2));
           fs.writeFileSync('linki-evidence/scan-summary.json',JSON.stringify({counts},null,2));
           if(rows.some(r=>['HIGH','CRITICAL'].includes(r.severity)))process.exitCode=1;
           NODE

@@ -1,8 +1,8 @@
 /* Local-only image test. Never call external services or load client data. */
-const assert = require("node:assert/strict");
-const { encode } = require("next-auth/jwt");
-const { chromium } = require("playwright");
 (async()=>{
+  const {default:assert}=await import("node:assert/strict");
+  const {encode}=await import("next-auth/jwt");
+  const {chromium}=await import("playwright");
   const base="http://127.0.0.1:3000";
   const token=await encode({secret:process.env.NEXTAUTH_SECRET,token:{sub:process.env.LINKI_EVALUATION_OWNER_ID,email:"fixture@example.invalid"}});
   const headers={cookie:"next-auth.session-token="+token};

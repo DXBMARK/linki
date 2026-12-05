@@ -1,0 +1,634 @@
+{
+  "api": [
+    {
+      "file": "pages/api/accounts/[id]/authenticate.ts",
+      "example": "/api/accounts/00000000-0000-4000-8000-000000000001/authenticate",
+      "normal": "trusted operator session (or explicitly approved internal service)",
+      "dataOnly": [
+        "deny all"
+      ]
+    },
+    {
+      "file": "pages/api/accounts/[id]/index.ts",
+      "example": "/api/accounts/00000000-0000-4000-8000-000000000001",
+      "normal": "trusted operator session (or explicitly approved internal service)",
+      "dataOnly": [
+        "deny all"
+      ]
+    },
+    {
+      "file": "pages/api/accounts/[id]/li-stats.ts",
+      "example": "/api/accounts/00000000-0000-4000-8000-000000000001/li-stats",
+      "normal": "trusted operator session (or explicitly approved internal service)",
+      "dataOnly": [
+        "deny all"
+      ]
+    },
+    {
+      "file": "pages/api/accounts/[id]/login.ts",
+      "example": "/api/accounts/00000000-0000-4000-8000-000000000001/login",
+      "normal": "trusted operator session (or explicitly approved internal service)",
+      "dataOnly": [
+        "deny all"
+      ]
+    },
+    {
+      "file": "pages/api/accounts/[id]/sync-accepted.ts",
+      "example": "/api/accounts/00000000-0000-4000-8000-000000000001/sync-accepted",
+      "normal": "trusted operator session (or explicitly approved internal service)",
+      "dataOnly": [
+        "deny all"
+      ]
+    },
+    {
+      "file": "pages/api/accounts/index.ts",
+      "example": "/api/accounts",
+      "normal": "trusted operator session (or explicitly approved internal service)",
+      "dataOnly": [
+        "deny all"
+      ]
+    },
+    {
+      "file": "pages/api/activity-logs/index.ts",
+      "example": "/api/activity-logs",
+      "normal": "trusted operator session (or explicitly approved internal service)",
+      "dataOnly": [
+        "deny all"
+      ]
+    },
+    {
+      "file": "pages/api/auth/[...nextauth].ts",
+      "example": "/api/auth/[...nextauth]",
+      "normal": "exact public NextAuth flows",
+      "dataOnly": [
+        "GET providers/session/csrf",
+        "POST callback/credentials/signout"
+      ]
+    },
+    {
+      "file": "pages/api/auth/change-password.ts",
+      "example": "/api/auth/change-password",
+      "normal": "trusted operator session (or explicitly approved internal service)",
+      "dataOnly": [
+        "deny all"
+      ]
+    },
+    {
+      "file": "pages/api/auth/signup.ts",
+      "example": "/api/auth/signup",
+      "normal": "invite-gated public signup",
+      "dataOnly": [
+        "deny all"
+      ]
+    },
+    {
+      "file": "pages/api/companies/[id].ts",
+      "example": "/api/companies/00000000-0000-4000-8000-000000000001",
+      "normal": "trusted operator session (or explicitly approved internal service)",
+      "dataOnly": [
+        "deny all"
+      ]
+    },
+    {
+      "file": "pages/api/companies/index.ts",
+      "example": "/api/companies",
+      "normal": "trusted operator session (or explicitly approved internal service)",
+      "dataOnly": [
+        "GET owner"
+      ]
+    },
+    {
+      "file": "pages/api/dashboard/agent-stats.ts",
+      "example": "/api/dashboard/agent-stats",
+      "normal": "trusted operator session (or explicitly approved internal service)",
+      "dataOnly": [
+        "deny all"
+      ]
+    },
+    {
+      "file": "pages/api/dashboard/stats.ts",
+      "example": "/api/dashboard/stats",
+      "normal": "trusted operator session (or explicitly approved internal service)",
+      "dataOnly": [
+        "deny all"
+      ]
+    },
+    {
+      "file": "pages/api/dialer/analytics.ts",
+      "example": "/api/dialer/analytics",
+      "normal": "trusted operator session (or explicitly approved internal service)",
+      "dataOnly": [
+        "deny all"
+      ]
+    },
+    {
+      "file": "pages/api/dialer/index.ts",
+      "example": "/api/dialer",
+      "normal": "trusted operator session (or explicitly approved internal service)",
+      "dataOnly": [
+        "deny all"
+      ]
+    },
+    {
+      "file": "pages/api/dialer/scripts.ts",
+      "example": "/api/dialer/scripts",
+      "normal": "trusted operator session (or explicitly approved internal service)",
+      "dataOnly": [
+        "deny all"
+      ]
+    },
+    {
+      "file": "pages/api/email-accounts/[id]/index.ts",
+      "example": "/api/email-accounts/00000000-0000-4000-8000-000000000001",
+      "normal": "trusted operator session (or explicitly approved internal service)",
+      "dataOnly": [
+        "deny all"
+      ]
+    },
+    {
+      "file": "pages/api/email-accounts/[id]/send-test.ts",
+      "example": "/api/email-accounts/00000000-0000-4000-8000-000000000001/send-test",
+      "normal": "trusted operator session (or explicitly approved internal service)",
+      "dataOnly": [
+        "deny all"
+      ]
+    },
+    {
+      "file": "pages/api/email-accounts/[id]/test.ts",
+      "example": "/api/email-accounts/00000000-0000-4000-8000-000000000001/test",
+      "normal": "trusted operator session (or explicitly approved internal service)",
+      "dataOnly": [
+        "deny all"
+      ]
+    },
+    {
+      "file": "pages/api/email-accounts/index.ts",
+      "example": "/api/email-accounts",
+      "normal": "trusted operator session (or explicitly approved internal service)",
+      "dataOnly": [
+        "deny all"
+      ]
+    },
+    {
+      "file": "pages/api/email-health.ts",
+      "example": "/api/email-health",
+      "normal": "trusted operator session (or explicitly approved internal service)",
+      "dataOnly": [
+        "deny all"
+      ]
+    },
+    {
+      "file": "pages/api/hello.ts",
+      "example": "/api/hello",
+      "normal": "trusted operator session (or explicitly approved internal service)",
+      "dataOnly": [
+        "deny all"
+      ]
+    },
+    {
+      "file": "pages/api/imports/[id]/cancel.ts",
+      "example": "/api/imports/00000000-0000-4000-8000-000000000001/cancel",
+      "normal": "trusted operator session (or explicitly approved internal service)",
+      "dataOnly": [
+        "deny all"
+      ]
+    },
+    {
+      "file": "pages/api/imports/index.ts",
+      "example": "/api/imports",
+      "normal": "trusted operator session (or explicitly approved internal service)",
+      "dataOnly": [
+        "deny all"
+      ]
+    },
+    {
+      "file": "pages/api/inbox/[replyId]/cancel-followup.ts",
+      "example": "/api/inbox/00000000-0000-4000-8000-000000000001/cancel-followup",
+      "normal": "trusted operator session (or explicitly approved internal service)",
+      "dataOnly": [
+        "deny all"
+      ]
+    },
+    {
+      "file": "pages/api/inbox/index.ts",
+      "example": "/api/inbox",
+      "normal": "trusted operator session (or explicitly approved internal service)",
+      "dataOnly": [
+        "deny all"
+      ]
+    },
+    {
+      "file": "pages/api/inbox/reply.ts",
+      "example": "/api/inbox/reply",
+      "normal": "trusted operator session (or explicitly approved internal service)",
+      "dataOnly": [
+        "deny all"
+      ]
+    },
+    {
+      "file": "pages/api/inbox/thread.ts",
+      "example": "/api/inbox/thread",
+      "normal": "trusted operator session (or explicitly approved internal service)",
+      "dataOnly": [
+        "deny all"
+      ]
+    },
+    {
+      "file": "pages/api/integrations/apollo-lists.ts",
+      "example": "/api/integrations/apollo-lists",
+      "normal": "trusted operator session (or explicitly approved internal service)",
+      "dataOnly": [
+        "deny all"
+      ]
+    },
+    {
+      "file": "pages/api/integrations/index.ts",
+      "example": "/api/integrations",
+      "normal": "trusted operator session (or explicitly approved internal service)",
+      "dataOnly": [
+        "deny all"
+      ]
+    },
+    {
+      "file": "pages/api/lists/[id]/add-members.ts",
+      "example": "/api/lists/00000000-0000-4000-8000-000000000001/add-members",
+      "normal": "trusted operator session (or explicitly approved internal service)",
+      "dataOnly": [
+        "deny all"
+      ]
+    },
+    {
+      "file": "pages/api/lists/[id]/analyze.ts",
+      "example": "/api/lists/00000000-0000-4000-8000-000000000001/analyze",
+      "normal": "trusted operator session (or explicitly approved internal service)",
+      "dataOnly": [
+        "deny all"
+      ]
+    },
+    {
+      "file": "pages/api/lists/[id]/apollo-enrich.ts",
+      "example": "/api/lists/00000000-0000-4000-8000-000000000001/apollo-enrich",
+      "normal": "trusted operator session (or explicitly approved internal service)",
+      "dataOnly": [
+        "deny all"
+      ]
+    },
+    {
+      "file": "pages/api/lists/[id]/conflicts.ts",
+      "example": "/api/lists/00000000-0000-4000-8000-000000000001/conflicts",
+      "normal": "trusted operator session (or explicitly approved internal service)",
+      "dataOnly": [
+        "deny all"
+      ]
+    },
+    {
+      "file": "pages/api/lists/[id]/csv-template.ts",
+      "example": "/api/lists/00000000-0000-4000-8000-000000000001/csv-template",
+      "normal": "trusted operator session (or explicitly approved internal service)",
+      "dataOnly": [
+        "GET owner"
+      ]
+    },
+    {
+      "file": "pages/api/lists/[id]/enrich.ts",
+      "example": "/api/lists/00000000-0000-4000-8000-000000000001/enrich",
+      "normal": "trusted operator session (or explicitly approved internal service)",
+      "dataOnly": [
+        "deny all"
+      ]
+    },
+    {
+      "file": "pages/api/lists/[id]/export-csv.ts",
+      "example": "/api/lists/00000000-0000-4000-8000-000000000001/export-csv",
+      "normal": "trusted operator session (or explicitly approved internal service)",
+      "dataOnly": [
+        "GET owner"
+      ]
+    },
+    {
+      "file": "pages/api/lists/[id]/import-apollo.ts",
+      "example": "/api/lists/00000000-0000-4000-8000-000000000001/import-apollo",
+      "normal": "trusted operator session (or explicitly approved internal service)",
+      "dataOnly": [
+        "deny all"
+      ]
+    },
+    {
+      "file": "pages/api/lists/[id]/import-csv.ts",
+      "example": "/api/lists/00000000-0000-4000-8000-000000000001/import-csv",
+      "normal": "trusted operator session (or explicitly approved internal service)",
+      "dataOnly": [
+        "POST owner"
+      ]
+    },
+    {
+      "file": "pages/api/lists/[id]/import-status.ts",
+      "example": "/api/lists/00000000-0000-4000-8000-000000000001/import-status",
+      "normal": "trusted operator session (or explicitly approved internal service)",
+      "dataOnly": [
+        "deny all"
+      ]
+    },
+    {
+      "file": "pages/api/lists/[id]/import.ts",
+      "example": "/api/lists/00000000-0000-4000-8000-000000000001/import",
+      "normal": "trusted operator session (or explicitly approved internal service)",
+      "dataOnly": [
+        "deny all"
+      ]
+    },
+    {
+      "file": "pages/api/lists/[id]/index.ts",
+      "example": "/api/lists/00000000-0000-4000-8000-000000000001",
+      "normal": "trusted operator session (or explicitly approved internal service)",
+      "dataOnly": [
+        "GET owner"
+      ]
+    },
+    {
+      "file": "pages/api/lists/[id]/move-targets.ts",
+      "example": "/api/lists/00000000-0000-4000-8000-000000000001/move-targets",
+      "normal": "trusted operator session (or explicitly approved internal service)",
+      "dataOnly": [
+        "deny all"
+      ]
+    },
+    {
+      "file": "pages/api/lists/[id]/remove-members.ts",
+      "example": "/api/lists/00000000-0000-4000-8000-000000000001/remove-members",
+      "normal": "trusted operator session (or explicitly approved internal service)",
+      "dataOnly": [
+        "deny all"
+      ]
+    },
+    {
+      "file": "pages/api/lists/[id]/sync-status.ts",
+      "example": "/api/lists/00000000-0000-4000-8000-000000000001/sync-status",
+      "normal": "trusted operator session (or explicitly approved internal service)",
+      "dataOnly": [
+        "deny all"
+      ]
+    },
+    {
+      "file": "pages/api/lists/[id]/targets.ts",
+      "example": "/api/lists/00000000-0000-4000-8000-000000000001/targets",
+      "normal": "trusted operator session (or explicitly approved internal service)",
+      "dataOnly": [
+        "deny all"
+      ]
+    },
+    {
+      "file": "pages/api/lists/index.ts",
+      "example": "/api/lists",
+      "normal": "trusted operator session (or explicitly approved internal service)",
+      "dataOnly": [
+        "GET owner",
+        "POST owner"
+      ]
+    },
+    {
+      "file": "pages/api/premium-status.ts",
+      "example": "/api/premium-status",
+      "normal": "trusted operator session (or explicitly approved internal service)",
+      "dataOnly": [
+        "deny all"
+      ]
+    },
+    {
+      "file": "pages/api/runs/[id]/enroll.ts",
+      "example": "/api/runs/00000000-0000-4000-8000-000000000001/enroll",
+      "normal": "trusted operator session (or explicitly approved internal service)",
+      "dataOnly": [
+        "deny all"
+      ]
+    },
+    {
+      "file": "pages/api/runs/[id]/index.ts",
+      "example": "/api/runs/00000000-0000-4000-8000-000000000001",
+      "normal": "trusted operator session (or explicitly approved internal service)",
+      "dataOnly": [
+        "deny all"
+      ]
+    },
+    {
+      "file": "pages/api/runs/[id]/remove.ts",
+      "example": "/api/runs/00000000-0000-4000-8000-000000000001/remove",
+      "normal": "trusted operator session (or explicitly approved internal service)",
+      "dataOnly": [
+        "deny all"
+      ]
+    },
+    {
+      "file": "pages/api/runs/[id]/retry.ts",
+      "example": "/api/runs/00000000-0000-4000-8000-000000000001/retry",
+      "normal": "trusted operator session (or explicitly approved internal service)",
+      "dataOnly": [
+        "deny all"
+      ]
+    },
+    {
+      "file": "pages/api/runs/[id]/start.ts",
+      "example": "/api/runs/00000000-0000-4000-8000-000000000001/start",
+      "normal": "trusted operator session (or explicitly approved internal service)",
+      "dataOnly": [
+        "deny all"
+      ]
+    },
+    {
+      "file": "pages/api/runs/[id]/unenroll.ts",
+      "example": "/api/runs/00000000-0000-4000-8000-000000000001/unenroll",
+      "normal": "trusted operator session (or explicitly approved internal service)",
+      "dataOnly": [
+        "deny all"
+      ]
+    },
+    {
+      "file": "pages/api/runs/index.ts",
+      "example": "/api/runs",
+      "normal": "trusted operator session (or explicitly approved internal service)",
+      "dataOnly": [
+        "deny all"
+      ]
+    },
+    {
+      "file": "pages/api/settings/import-cap.ts",
+      "example": "/api/settings/import-cap",
+      "normal": "trusted operator session (or explicitly approved internal service)",
+      "dataOnly": [
+        "deny all"
+      ]
+    },
+    {
+      "file": "pages/api/system/update.ts",
+      "example": "/api/system/update",
+      "normal": "trusted operator session (or explicitly approved internal service)",
+      "dataOnly": [
+        "GET owner"
+      ]
+    },
+    {
+      "file": "pages/api/targets/[id].ts",
+      "example": "/api/targets/00000000-0000-4000-8000-000000000001",
+      "normal": "trusted operator session (or explicitly approved internal service)",
+      "dataOnly": [
+        "GET owner"
+      ]
+    },
+    {
+      "file": "pages/api/targets/[id]/emails.ts",
+      "example": "/api/targets/00000000-0000-4000-8000-000000000001/emails",
+      "normal": "trusted operator session (or explicitly approved internal service)",
+      "dataOnly": [
+        "deny all"
+      ]
+    },
+    {
+      "file": "pages/api/targets/[id]/hours.ts",
+      "example": "/api/targets/00000000-0000-4000-8000-000000000001/hours",
+      "normal": "trusted operator session (or explicitly approved internal service)",
+      "dataOnly": [
+        "deny all"
+      ]
+    },
+    {
+      "file": "pages/api/targets/[id]/profile-scrape.ts",
+      "example": "/api/targets/00000000-0000-4000-8000-000000000001/profile-scrape",
+      "normal": "trusted operator session (or explicitly approved internal service)",
+      "dataOnly": [
+        "deny all"
+      ]
+    },
+    {
+      "file": "pages/api/targets/[id]/runs.ts",
+      "example": "/api/targets/00000000-0000-4000-8000-000000000001/runs",
+      "normal": "trusted operator session (or explicitly approved internal service)",
+      "dataOnly": [
+        "deny all"
+      ]
+    },
+    {
+      "file": "pages/api/targets/index.ts",
+      "example": "/api/targets",
+      "normal": "trusted operator session (or explicitly approved internal service)",
+      "dataOnly": [
+        "GET owner",
+        "POST owner"
+      ]
+    },
+    {
+      "file": "pages/api/templates/[id].ts",
+      "example": "/api/templates/00000000-0000-4000-8000-000000000001",
+      "normal": "trusted operator session (or explicitly approved internal service)",
+      "dataOnly": [
+        "deny all"
+      ]
+    },
+    {
+      "file": "pages/api/templates/index.ts",
+      "example": "/api/templates",
+      "normal": "trusted operator session (or explicitly approved internal service)",
+      "dataOnly": [
+        "deny all"
+      ]
+    },
+    {
+      "file": "pages/api/tour.ts",
+      "example": "/api/tour",
+      "normal": "trusted operator session (or explicitly approved internal service)",
+      "dataOnly": [
+        "deny all"
+      ]
+    },
+    {
+      "file": "pages/api/workflows/[id]/analytics.ts",
+      "example": "/api/workflows/00000000-0000-4000-8000-000000000001/analytics",
+      "normal": "trusted operator session (or explicitly approved internal service)",
+      "dataOnly": [
+        "deny all"
+      ]
+    },
+    {
+      "file": "pages/api/workflows/[id]/duplicate.ts",
+      "example": "/api/workflows/00000000-0000-4000-8000-000000000001/duplicate",
+      "normal": "trusted operator session (or explicitly approved internal service)",
+      "dataOnly": [
+        "deny all"
+      ]
+    },
+    {
+      "file": "pages/api/workflows/[id]/enrollments.ts",
+      "example": "/api/workflows/00000000-0000-4000-8000-000000000001/enrollments",
+      "normal": "trusted operator session (or explicitly approved internal service)",
+      "dataOnly": [
+        "deny all"
+      ]
+    },
+    {
+      "file": "pages/api/workflows/[id]/index.ts",
+      "example": "/api/workflows/00000000-0000-4000-8000-000000000001",
+      "normal": "trusted operator session (or explicitly approved internal service)",
+      "dataOnly": [
+        "deny all"
+      ]
+    },
+    {
+      "file": "pages/api/workflows/[id]/prospects.ts",
+      "example": "/api/workflows/00000000-0000-4000-8000-000000000001/prospects",
+      "normal": "trusted operator session (or explicitly approved internal service)",
+      "dataOnly": [
+        "deny all"
+      ]
+    },
+    {
+      "file": "pages/api/workflows/[id]/stats.ts",
+      "example": "/api/workflows/00000000-0000-4000-8000-000000000001/stats",
+      "normal": "trusted operator session (or explicitly approved internal service)",
+      "dataOnly": [
+        "deny all"
+      ]
+    },
+    {
+      "file": "pages/api/workflows/[id]/steps.ts",
+      "example": "/api/workflows/00000000-0000-4000-8000-000000000001/steps",
+      "normal": "trusted operator session (or explicitly approved internal service)",
+      "dataOnly": [
+        "deny all"
+      ]
+    },
+    {
+      "file": "pages/api/workflows/[id]/steps/[stepId].ts",
+      "example": "/api/workflows/00000000-0000-4000-8000-000000000001/steps/00000000-0000-4000-8000-000000000001",
+      "normal": "trusted operator session (or explicitly approved internal service)",
+      "dataOnly": [
+        "deny all"
+      ]
+    },
+    {
+      "file": "pages/api/workflows/index.ts",
+      "example": "/api/workflows",
+      "normal": "trusted operator session (or explicitly approved internal service)",
+      "dataOnly": [
+        "deny all"
+      ]
+    }
+  ],
+  "pages": [
+    "pages/companies/[id].tsx",
+    "pages/companies/index.tsx",
+    "pages/contacts/[id].tsx",
+    "pages/contacts/index.tsx",
+    "pages/dialer/analytics.tsx",
+    "pages/dialer/index.tsx",
+    "pages/dialer/scripts.tsx",
+    "pages/dialer/settings.tsx",
+    "pages/email-health.tsx",
+    "pages/inbox.tsx",
+    "pages/index.tsx",
+    "pages/lists/[id].tsx",
+    "pages/lists/index.tsx",
+    "pages/login.tsx",
+    "pages/settings.tsx",
+    "pages/workflows/[id].tsx",
+    "pages/workflows/index.tsx"
+  ]
+}
