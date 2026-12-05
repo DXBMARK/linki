@@ -13,7 +13,7 @@ const ALGORITHM = "aes-256-gcm";
 
 function deriveKey(): Buffer {
   const secret = process.env.NEXTAUTH_SECRET;
-  if (!secret) throw new Error("NEXTAUTH_SECRET must be set to encrypt/decrypt stored secrets");
+  if (!secret || secret.trim().length < 32) throw new Error("NEXTAUTH_SECRET must contain at least 32 characters to encrypt/decrypt stored secrets");
   return Buffer.from(hkdfSync("sha256", secret, "", "linki-secret-encryption", 32));
 }
 
