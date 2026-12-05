@@ -27,6 +27,8 @@ export async function isAuthenticated(req: NextRequest): Promise<boolean> {
 }
 
 async function hasValidInternalSecret(req: NextRequest): Promise<boolean> {
+  // Server credentials are disabled unless a reviewed private integration explicitly opts in.
+  if (process.env.LINKI_ENABLE_INTERNAL_API !== "true") return false;
   const expected = process.env.INTERNAL_API_SECRET;
   if (!expected || expected.trim().length < 32 || expected === process.env.NEXTAUTH_SECRET) return false;
 
