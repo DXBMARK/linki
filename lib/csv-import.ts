@@ -52,10 +52,22 @@ export interface CsvImportResult {
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
-function normalizeLinkedinUrl(raw: string): string | null {
+const MAX_CSV_BYTES = 2 * 1024 * 1024;
+const MAX_CSV_ROWS = 5000;
+
+function validLinkedInReference(raw: string, kind: "profile" | "sales"): string | null {
   const trimmed = raw.trim();
-  if (!trimmed || !trimmed.includes("linkedin.com/in/")) return null;
-  return trimmed;
+  if (!trimmed || trimmed.length > 2048 || /[\u0000-\u0020\u007f]/.test(trimmed)) return null;
+  try {
+    const url = new URL(trimmed);
+    if (url.protocol !== "https:" || url.username || url.password || url.port ||
+        !["linkedin.com", "www.linkedin.com"].includes(url.hostname)) return null;
+    if (kind === "profile" ? !/^\/in\/[^/]+\/?$/.test(url.pathname) : !/^\/sales\/[^/]/.test(url.pathname)) return null;
+    return trimmed;
+  } catch { return null; }
+}
+function normalizeLinkedinUrl(raw: string): string | null {
+  return validLinkedInReference(raw, "profile");
 }
 
 interface ParsedRow {
@@ -73,12 +85,21 @@ function get(row: Record<string, string>, key: string): string | null {
 }
 
 export function importCsv(db: DB, listId: string, csvText: string): CsvImportResult {
+  if (Buffer.byteLength(csvText, "utf8") > MAX_CSV_BYTES) {
+    return { imported: 0, updated: 0, skipped: 0, errors: ["CSV exceeds 2 MiB limit"] };
+  }
   const parsed = Papa.parse<Record<string, string>>(csvText, {
     header: true,
     skipEmptyLines: true,
     transformHeader: (h) => h.trim().toLowerCase().replace(/\s+/g, "_"),
   });
 
+  if (parsed.errors.length || parsed.meta.renamedHeaders && Object.keys(parsed.meta.renamedHeaders).length) {
+    return { imported: 0, updated: 0, skipped: 0, errors: ["Malformed CSV or duplicate headers"] };
+  }
+  if (parsed.data.length > MAX_CSV_ROWS) {
+    return { imported: 0, updated: 0, skipped: 0, errors: ["CSV exceeds 5000 data rows"] };
+  }
   const errors: string[] = [];
   let imported = 0;
   let updated = 0;
@@ -88,18 +109,21 @@ export function importCsv(db: DB, listId: string, csvText: string): CsvImportRes
   parsed.data.forEach((raw, idx) => {
     const rowNum = idx + 2; // header is row 1
     const fields = Object.fromEntries(EDITABLE_FIELDS.map((f) => [f, get(raw, f)])) as Record<EditableField, string | null>;
+    if (Object.values(fields).some(value => value !== null && value.length > 8192)) { errors.push(`Row ${rowNum}: field exceeds size limit`); return; }
     const full_name = [fields.first_name, fields.last_name].filter(Boolean).join(" ") || null;
 
     const rawUrl = get(raw, "linkedin_url");
     const linkedin_url = rawUrl ? normalizeLinkedinUrl(rawUrl) : null;
-    if (rawUrl && !linkedin_url) { errors.push(`Row ${rowNum}: "${rawUrl}" is not a valid linkedin.com/in/ URL`); return; }
+    if (rawUrl && !linkedin_url) { errors.push(`Row ${rowNum}: invalid LinkedIn profile URL`); return; }
 
-    const sales_nav_url = get(raw, "sales_nav_url");
+    const rawSalesUrl = get(raw, "sales_nav_url");
+    const sales_nav_url = rawSalesUrl ? validLinkedInReference(rawSalesUrl, "sales") : null;
+    if (rawSalesUrl && !sales_nav_url) { errors.push(`Row ${rowNum}: invalid Sales Navigator URL`); return; }
 
     const rawEmail = get(raw, "email");
     let email: string | null = null;
     if (rawEmail) {
-      if (!EMAIL_RE.test(rawEmail)) { errors.push(`Row ${rowNum}: "${rawEmail}" is not a valid email`); return; }
+      if (rawEmail.length > 254 || !EMAIL_RE.test(rawEmail)) { errors.push(`Row ${rowNum}: invalid email`); return; }
       email = rawEmail.toLowerCase();
     }
 

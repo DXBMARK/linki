@@ -2,6 +2,8 @@ import type { NextApiRequest, NextApiResponse } from "next";
 import { getDb } from "@/lib/db";
 import { importCsv } from "@/lib/csv-import";
 
+export const config = { api: { bodyParser: { sizeLimit: "3mb" } } };
+
 export default function handler(req: NextApiRequest, res: NextApiResponse) {
   if (req.method !== "POST") {
     res.setHeader("Allow", ["POST"]);
@@ -14,11 +16,12 @@ export default function handler(req: NextApiRequest, res: NextApiResponse) {
   const list = db.prepare("SELECT id FROM lists WHERE id = ?").get(listId) as { id: string } | undefined;
   if (!list) return res.status(404).json({ error: "List not found" });
 
-  const { csv } = req.body as { csv?: string };
+  const csv = req.body && typeof req.body === "object" ? req.body.csv : undefined;
   if (!csv || typeof csv !== "string" || !csv.trim()) {
     return res.status(400).json({ error: "csv content is required" });
   }
 
+  if (Buffer.byteLength(csv, "utf8") > 2 * 1024 * 1024) return res.status(413).json({ error: "CSV exceeds 2 MiB limit" });
   const result = importCsv(db, listId, csv);
   res.json(result);
 }
