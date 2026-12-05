@@ -23,22 +23,29 @@ export async function sendEmail(
     host: account.smtp_host,
     port: account.smtp_port,
     secure: account.smtp_secure === 1,
+    connectionTimeout: 10_000,
+    greetingTimeout: 10_000,
+    socketTimeout: 20_000,
+    disableFileAccess: true,
+    disableUrlAccess: true,
     auth: {
       user: account.username,
       pass: account.password,
     },
-    // Allow self-signed certs (common in some corp SMTP setups)
-    tls: { rejectUnauthorized: false },
+    requireTLS: account.smtp_secure !== 1,
+    tls: { rejectUnauthorized: true, minVersion: "TLSv1.2" },
   });
 
   const from = account.from_name
     ? `"${account.from_name}" <${account.from_email}>`
     : account.from_email;
 
-  await transporter.sendMail({
-    from, to, subject, text: body,
-    ...(account.reply_to ? { replyTo: account.reply_to } : {}),
-  });
+  try {
+    await transporter.sendMail({
+      from, to, subject, text: body,
+      ...(account.reply_to ? { replyTo: account.reply_to } : {}),
+    });
+  } finally { transporter.close(); }
 }
 
 /**
@@ -52,12 +59,14 @@ export async function testSmtpConnection(account: Omit<EmailAccount, "id">): Pro
       port: account.smtp_port,
       secure: account.smtp_secure === 1,
       auth: { user: account.username, pass: account.password },
-      tls: { rejectUnauthorized: false },
+      requireTLS: account.smtp_secure !== 1,
+    tls: { rejectUnauthorized: true, minVersion: "TLSv1.2" },
       connectionTimeout: 10_000,
       greetingTimeout: 10_000,
+      socketTimeout: 20_000,
     });
-    await transporter.verify();
-    return null;
+    try { await transporter.verify(); return null; }
+    finally { transporter.close(); }
   } catch (err) {
     return err instanceof Error ? err.message : String(err);
   }
@@ -82,7 +91,7 @@ export async function testImapConnection(account: ImapTestAccount): Promise<stri
       host: account.imap_host,
       port: account.imap_port,
       tls: true,
-      tlsOptions: { rejectUnauthorized: false },
+      tlsOptions: { rejectUnauthorized: true, minVersion: "TLSv1.2" },
       user: account.imap_username ?? account.username,
       password: account.imap_password ?? account.password,
       authTimeout: 10_000,
