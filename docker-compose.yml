@@ -13,6 +13,7 @@ services:
       NODE_ENV: production
       LINKI_DB_PATH: /data/linki.db
       LINKI_DEPLOYMENT_PROFILE: data-only
+      LINKI_ENABLE_INTERNAL_API: 'false'
     user: "1000:1000"
     cap_drop: [ALL]
     security_opt:

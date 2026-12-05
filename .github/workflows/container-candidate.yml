@@ -27,13 +27,7 @@ jobs:
           test "$(git rev-parse HEAD)" = "$EXPECTED_HEAD"
           node scripts/check-release-metadata.mjs --release-version "$(cat VERSION)" --revision "$EXPECTED_HEAD"
           mkdir -p "$RUNNER_TEMP/linki-evidence"
-          if test -f docker-base-alpine.lock; then
-            BASE_IMAGE="$(cat docker-base-alpine.lock)"
-          else
-            BASE_TAG=node:22.23.5-alpine3.24
-            docker pull "$BASE_TAG"
-            BASE_IMAGE="$(docker image inspect "$BASE_TAG" --format '{{index .RepoDigests 0}}')"
-          fi
+          BASE_IMAGE="$(cat docker-base.lock)"
           printf '%s\n' "$BASE_IMAGE" | grep -Eq '(^|/)node(:22\.23\.5-alpine3\.24)?@sha256:[0-9a-f]{64}$'
           printf 'REVIEWED_NODE_BASE=%s\n' "$BASE_IMAGE"
           printf '%s\n' "$BASE_IMAGE" > "$RUNNER_TEMP/linki-evidence/base-image.txt"
@@ -49,7 +43,31 @@ jobs:
           docker run --rm --network none --entrypoint chromium linki-reviewed:qa --version
           docker run --rm --network none --entrypoint cat linki-reviewed:qa /opt/linki-apk-inventory.txt > "$RUNNER_TEMP/linki-evidence/os-packages.txt"
           printf "APK_INVENTORY_SHA256=%s\n" "$(sha256sum "$RUNNER_TEMP/linki-evidence/os-packages.txt" | cut -d" " -f1)"
-          if test -f docker-apk-inventory.sha256; then test "$(sha256sum "$RUNNER_TEMP/linki-evidence/os-packages.txt" | cut -d" " -f1)" = "$(cat docker-apk-inventory.sha256)"; fi
+          test "$(sha256sum "$RUNNER_TEMP/linki-evidence/os-packages.txt" | cut -d" " -f1)" = "$(cat docker-apk-inventory.sha256)"
+          echo "PASS: reviewed runtime APK inventory unchanged"
+      - name: Export exact image, verify immutable OCI identity and reload
+        run: |
+          set -eu
+          image_id="$(cat "$RUNNER_TEMP/linki-evidence/image-id.txt")"
+          archive="$RUNNER_TEMP/linki-reviewed.tar"
+          docker image save -o "$archive" linki-reviewed:qa
+          python3 scripts/verify-image-archive.py "$archive" "$image_id" "$EXPECTED_HEAD" "$(cat VERSION)" "$RUNNER_TEMP/linki-evidence/image-identity.json"
+          docker image rm linki-reviewed:qa >/dev/null
+          docker image load -i "$archive"
+          test "$(docker image inspect linki-reviewed:qa --format '{{.Id}}')" = "$image_id"
+          echo "PASS: immutable archive reloaded as the exact image under test"
+          rm -f "$archive"
+      - name: Verify secure Compose model without deploying
+        run: |
+          set -eu
+          export LINKI_IMAGE_REPOSITORY=linki-reviewed
+          export LINKI_IMAGE_DIGEST="$(node -p 'require(process.argv[1]).manifestDigest' "$RUNNER_TEMP/linki-evidence/image-identity.json")"
+          trap 'rm -f .env.local' EXIT
+          test ! -e .env.local
+          printf 'NEXTAUTH_SECRET=%s\nLINKI_EVALUATION_OWNER_ID=%s\n' "$(openssl rand -hex 32)" 00000000-0000-4000-8000-000000000001 > .env.local
+          chmod 600 .env.local
+          docker compose config --format json | node -e 'const assert=require("node:assert/strict"),c=JSON.parse(require("node:fs").readFileSync(0,"utf8")),s=c.services.linki;assert.match(s.image,/@sha256:[a-f0-9]{64}$/);assert.equal(s.user,"1000:1000");assert.ok(s.cap_drop.includes("ALL"));assert.ok(s.security_opt.includes("no-new-privileges:true"));assert.equal(s.environment.LINKI_DEPLOYMENT_PROFILE,"data-only");assert.equal(s.environment.LINKI_ENABLE_INTERNAL_API,"false");assert.ok(s.ports.every(p=>p.host_ip==="127.0.0.1"));assert.equal(c.networks.evaluation.internal,true);console.log("PASS: immutable image reference, isolated network, local ingress, non-root and no internal API");'
+          if LINKI_IMAGE_DIGEST= docker compose config --quiet 2>/dev/null; then echo "FAIL: mutable image reference accepted"; exit 1; fi
       - name: Verify container startup, private browser, persistent volume and restart
         run: |
           set -eu
