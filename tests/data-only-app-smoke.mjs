@@ -127,6 +127,7 @@ try {
   assert.equal((await other.get("/api/lists/" + id)).status(), 401, "non-owner resource read denied");
   assert.equal((await owner.delete("/api/lists/" + id)).status(), 403, "unapproved destructive method denied");
   assert.equal((await owner.post("/api/lists/" + id + "/import", { data: {} })).status(), 403, "external import denied");
+  for (const route of ["/api/lists/"+id+"/enrich","/api/lists/"+id+"/apollo-enrich","/api/integrations/apollo-lists","/api/runs"]) assert.equal((await owner.post(route,{data:{}})).status(),403,"outbound integration denied before execution");
   const state = await owner.get("/api/system/update");
   assert.equal(state.status(), 200);
   assert.equal((await state.json()).checkedAt, null, "update poll not scheduled");
