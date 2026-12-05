@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { randomBytes, randomUUID } from "node:crypto";
-import { mkdtemp, rm } from "node:fs/promises";
+import { mkdtemp, rm, readFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
@@ -94,6 +94,35 @@ try {
   const saved = await owner.get("/api/lists/" + id);
   assert.equal(saved.status(), 200);
   assert.equal((await saved.json()).targets.length, 2);
+  const page = await anonymous.get("/lists/" + id, { maxRedirects: 0 });
+  assert.ok([301,302,303,307,308,401,403].includes(page.status()), "anonymous SSR page must be denied");
+  assert.ok(!(await page.text()).includes("alpha@example.invalid"), "anonymous HTML must not disclose contact data");
+  const nonOwnerPage = await anonymous.get("/lists/" + id, { maxRedirects: 0, headers: { cookie: "next-auth.session-token=" + otherSession } });
+  assert.ok([301,302,303,307,308,401,403].includes(nonOwnerPage.status()), "non-owner SSR page must be denied");
+  const buildId = (await readFile(join(process.cwd(), ".next", "BUILD_ID"), "utf8")).trim();
+  const dataResponse = await anonymous.get("/_next/data/" + buildId + "/lists/" + id + ".json", { maxRedirects: 0 });
+  const dataBody = await dataResponse.text();
+  assert.ok(!dataBody.includes("alpha@example.invalid") && !dataBody.includes("Synthetic list"), "anonymous Next data must not disclose records");
+  const ownerPage = await owner.get("/lists/" + id, { maxRedirects: 0 });
+  assert.equal(ownerPage.status(), 200, "owner SSR remains available");
+  assert.ok((await ownerPage.text()).includes("Synthetic list"));
+  for (const data of [{name: {}},{name:"   "},{name:"valid",description:[]},{}]) {
+    const invalid=await owner.post("/api/lists",{data});
+    assert.equal(invalid.status(),400,"invalid list payload");
+  }
+  const malformed=await owner.post("/api/lists/"+id+"/import-csv",{data:{csv:123}});
+  assert.equal(malformed.status(),400);
+  const oversized=await owner.post("/api/lists/"+id+"/import-csv",{data:{csv:"a".repeat(2*1024*1024+1)}});
+  assert.equal(oversized.status(),413);
+  const exportRoute="/api/lists/"+id+"/export-csv";
+  assert.equal((await other.get(exportRoute)).status(),401);
+  const exported=await owner.get(exportRoute);
+  assert.equal(exported.status(),200);
+  assert.ok(exported.headers()["content-type"].startsWith("text/csv"));
+  const csvBody=await exported.text();
+  assert.ok(csvBody.includes("alpha@example.invalid")&&csvBody.includes("beta@example.invalid"));
+  assert.ok(!csvBody.includes("password_hash")&&!csvBody.includes("cookies_json"));
+  console.log("PASS: private SSR and Next data denied, owner page, malformed/oversized request rejection and authorized CSV export");
   assert.equal((await owner.get("/api/lists/" + id + "/csv-template")).status(), 200);
   assert.equal((await other.get("/api/lists/" + id)).status(), 401, "non-owner resource read denied");
   assert.equal((await owner.delete("/api/lists/" + id)).status(), 403, "unapproved destructive method denied");
