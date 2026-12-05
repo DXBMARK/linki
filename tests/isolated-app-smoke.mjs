@@ -8,6 +8,7 @@ import { setTimeout as delay } from "node:timers/promises";
 import Database from "better-sqlite3";
 import { chromium } from "playwright";
 import { encode } from "next-auth/jwt";
+import { encryptSecret } from "../lib/crypto.ts";
 
 const dir = await mkdtemp(join(tmpdir(), "linki-smoke-"));
 const dbPath = join(dir, "fixture.db");
@@ -17,6 +18,7 @@ const inviteCode = randomBytes(24).toString("hex");
 const sessionSecret = randomBytes(32).toString("hex");
 const serviceSecret = randomBytes(32).toString("hex");
 const email = "operator@example.invalid";
+const providerFixture = randomBytes(32).toString("hex");
 const version = (await readFile("VERSION", "utf8")).trim();
 const revision = execFileSync("git", ["rev-parse", "HEAD"], { encoding: "utf8" }).trim();
 let server;
@@ -90,6 +92,10 @@ try {
         add.run(id, name, "Synthetic company");
         member.run("fixture-list", id);
       }
+      const encrypted = encryptSecret(providerFixture, sessionSecret);
+      db.prepare("INSERT INTO accounts (id,name,email,cookies_json) VALUES (?,?,?,?)").run("secret-fixture","Synthetic account","provider@example.invalid",encrypted);
+      db.prepare("INSERT INTO email_accounts (id,name,from_email,smtp_host,username,password,imap_password) VALUES (?,?,?,?,?,?,?)").run("secret-mail","Synthetic mail","mail@example.invalid","example.invalid","fixture",encrypted,encrypted);
+      db.prepare("INSERT INTO integrations (key,api_key) VALUES (?,?)").run("fixture-secret",encrypted);
       db.prepare("INSERT INTO workflows (id, name) VALUES (?, ?)").run("fixture-workflow", "Fixture workflow");
       db.prepare("INSERT INTO workflow_steps (id, workflow_id, step_order, step_type, delay_seconds) VALUES (?, ?, ?, ?, ?)").run("fixture-step", "fixture-workflow", 1, "delay", 60);
     })();
@@ -119,6 +125,14 @@ try {
   assert.equal(identity.revision, revision);
   await page.getByText("v" + version, { exact: true }).waitFor();
   console.log("PASS: exact native build revision and visible product version");
+  for (const route of ["/api/accounts","/api/email-accounts","/api/email-accounts/secret-mail","/api/integrations"]) {
+    const response=await context.request.get(base+route);
+    assert.equal(response.status(),200);
+    const body=await response.text();
+    assert.ok(!body.includes(providerFixture),"complete provider secret not returned");
+    assert.ok(!body.includes("v1:"),"encrypted provider value not returned");
+  }
+  console.log("PASS: synthetic provider credential non-disclosure through native API");
 
   await page.goto(base + "/contacts");
   await page.getByRole("heading", { name: "Contacts", exact: true }).waitFor();
@@ -182,7 +196,7 @@ try {
   assert.deepEqual(errors, [], "no browser runtime exceptions");
   console.log("PASS: isolated application smoke; no LinkedIn account or outreach actions");
 } catch (error) {
-  console.error(serverLog.replaceAll(password, "[redacted]").replaceAll(inviteCode, "[redacted]").replaceAll(sessionSecret, "[redacted]").replaceAll(serviceSecret,"[redacted]"));
+  console.error(serverLog.replaceAll(password, "[redacted]").replaceAll(inviteCode, "[redacted]").replaceAll(sessionSecret, "[redacted]").replaceAll(serviceSecret,"[redacted]").replaceAll(providerFixture,"[redacted]"));
   throw error;
 } finally {
   if (browser) await browser.close();

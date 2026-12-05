@@ -29,6 +29,17 @@ jobs:
           set -eu
           test "$(git rev-parse HEAD)" = "$EXPECTED_HEAD"
           node scripts/check-release-metadata.mjs --release-version "$(cat VERSION)" --revision "$EXPECTED_HEAD"
+      - name: Scan tracked source for secrets without exposing matches
+        run: |
+          set -eu
+          mkdir -p "$RUNNER_TEMP/linki-source-scan"
+          git archive HEAD | tar -x -C "$RUNNER_TEMP/linki-source-scan"
+          curl --fail --silent --show-error --location --retry 3 -o "$RUNNER_TEMP/linki-trivy.tgz" https://github.com/aquasecurity/trivy/releases/download/v0.77.0/trivy_0.77.0_Linux-64bit.tar.gz
+          echo "c9504e6ff8184b91e8e7266c84ad8538f76347f1e5488e07cb083855883cd9a6  $RUNNER_TEMP/linki-trivy.tgz" | sha256sum -c -
+          tar -xzf "$RUNNER_TEMP/linki-trivy.tgz" -C "$RUNNER_TEMP" trivy
+          "$RUNNER_TEMP/trivy" fs --scanners secret --format json --output "$RUNNER_TEMP/linki-secret-scan.json" "$RUNNER_TEMP/linki-source-scan"
+          node -e 'const r=JSON.parse(require("node:fs").readFileSync(process.env.RUNNER_TEMP+"/linki-secret-scan.json","utf8")); const n=(r.Results||[]).reduce((n,x)=>n+(x.Secrets||[]).length,0); console.log("Tracked source secret findings="+n); if(n)process.exitCode=1'
+          rm -f "$RUNNER_TEMP/linki-secret-scan.json"
       - name: Install locked dependencies
         id: install
         run: |
@@ -55,9 +66,28 @@ jobs:
           export LINKI_DB_PATH="$RUNNER_TEMP/linki-build.db"
           export NEXTAUTH_SECRET="$(openssl rand -hex 32)"
           export INTERNAL_API_SECRET="$(openssl rand -hex 32)"
+          export AUTH_PASSWORD="$(openssl rand -hex 32)"
+          echo "::add-mask::$NEXTAUTH_SECRET"
+          echo "::add-mask::$INTERNAL_API_SECRET"
+          echo "::add-mask::$AUTH_PASSWORD"
           export APP_VERSION="$(cat VERSION)"
           export APP_REVISION="$(git rev-parse HEAD)"
           npm run build
+          node --input-type=module <<'NODE'
+          import {readdirSync,readFileSync} from 'node:fs';
+          import {join} from 'node:path';
+          const secrets=['NEXTAUTH_SECRET','INTERNAL_API_SECRET','AUTH_PASSWORD'].map(k=>Buffer.from(process.env[k]));
+          let count=0;
+          function scan(dir) {
+            for(const e of readdirSync(dir,{withFileTypes:true})) {
+              const path=join(dir,e.name);
+              if(e.isDirectory())scan(path);
+              else if(e.isFile()) { count++; const b=readFileSync(path); if(secrets.some(s=>b.includes(s)))throw Error('synthetic build secret present in compiled output'); }
+            }
+          }
+          scan('.next/server');scan('.next/static');
+          console.log('PASS: compiled-output synthetic secret non-disclosure; files='+count);
+          NODE
       - name: Record exact compiled build identity
         if: ${{ success() }}
         run: |
@@ -83,7 +113,7 @@ jobs:
         run: env -u PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD ./node_modules/.bin/playwright install chromium
       - name: Native application smoke
         if: ${{ success() && steps.production_build.outcome == 'success' }}
-        run: node tests/isolated-app-smoke.mjs
+        run: node --experimental-strip-types tests/isolated-app-smoke.mjs
 
       - name: Private data-only native API smoke
         if: ${{ success() && steps.production_build.outcome == 'success' }}

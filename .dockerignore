@@ -19,3 +19,19 @@ npm-debug.log*
 .publish/
 docs/
 CLAUDE.md
+
+# Sensitive local runtime and backup files (including nested paths)
+**/.env*
+**/credentials.json
+**/*.pem
+**/*.key
+**/*.db
+**/*.db-wal
+**/*.db-shm
+**/*.db-journal
+**/*.sqlite
+**/*.sqlite3
+**/*.sqlite-wal
+**/*.sqlite-shm
+**/*.sqlite3-wal
+**/*.sqlite3-shm
