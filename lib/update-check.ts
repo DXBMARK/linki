@@ -14,6 +14,7 @@ const POLL_INTERVAL_MS = 12 * 60 * 60 * 1000; // 12 hours
 
 export interface UpdateState {
   current: string;
+  revision: string | null;
   latest: string | null;
   updateAvailable: boolean;
   checkedAt: string | null;
@@ -21,6 +22,7 @@ export interface UpdateState {
 
 const state: UpdateState = {
   current: process.env.APP_VERSION ?? "dev",
+  revision: process.env.APP_REVISION ?? null,
   latest: null,
   updateAvailable: false,
   checkedAt: null,

@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
-import { spawn } from "node:child_process";
+import { spawn, execFileSync } from "node:child_process";
 import { randomBytes } from "node:crypto";
-import { mkdtemp, rm } from "node:fs/promises";
+import { mkdtemp, rm, readFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
@@ -17,7 +17,12 @@ const inviteCode = randomBytes(24).toString("hex");
 const sessionSecret = randomBytes(32).toString("hex");
 const serviceSecret = randomBytes(32).toString("hex");
 const email = "operator@example.invalid";
-const server = spawn(process.execPath, [
+const version = (await readFile("VERSION", "utf8")).trim();
+const revision = execFileSync("git", ["rev-parse", "HEAD"], { encoding: "utf8" }).trim();
+let server;
+let serverLog = "";
+function startServer() {
+  const child = spawn(process.execPath, [
   "node_modules/next/dist/bin/next", "start", "--hostname", "127.0.0.1", "--port", "48731",
 ], {
   env: {
@@ -26,16 +31,26 @@ const server = spawn(process.execPath, [
     LINKI_DB_PATH: dbPath, NEXTAUTH_URL: base,
     NEXTAUTH_SECRET: sessionSecret,
     INTERNAL_API_SECRET: serviceSecret,
-    AUTH_PASSWORD: inviteCode, APP_VERSION: "dev", HEADLESS: "true",
+    AUTH_PASSWORD: inviteCode, APP_VERSION: version, APP_REVISION: revision, HEADLESS: "true",
   },
   stdio: ["ignore", "pipe", "pipe"],
 });
-let serverLog = "";
-for (const stream of [server.stdout, server.stderr]) {
-  stream.on("data", (chunk) => { serverLog = (serverLog + chunk.toString()).slice(-6000); });
+  for (const stream of [child.stdout, child.stderr]) {
+    stream.on("data", (chunk) => { serverLog = (serverLog + chunk.toString()).slice(-6000); });
+  }
+  return child;
 }
-let browser;
-try {
+async function stopServer() {
+  if (!server || server.exitCode !== null || server.signalCode !== null) return;
+  const exited = new Promise((resolve) => server.once("exit", resolve));
+  server.kill("SIGTERM");
+  await Promise.race([exited, delay(3000)]);
+  if (server.exitCode === null && server.signalCode === null) {
+    server.kill("SIGKILL");
+    await exited;
+  }
+}
+async function waitReady() {
   let ready = false;
   for (let i = 0; i < 60; i++) {
     if (server.exitCode !== null) throw new Error("Local test server exited early");
@@ -45,6 +60,11 @@ try {
     await delay(500);
   }
   assert.equal(ready, true, "test server readiness");
+}
+let browser;
+try {
+  server = startServer();
+  await waitReady();
   for (const route of ["/api/targets", "/api/lists", "/api/workflows", "/api/email-health"]) {
     assert.equal((await fetch(base + route)).status, 401, "anonymous denial: " + route);
   }
@@ -92,6 +112,13 @@ try {
   await page.waitForURL((url) => url.pathname === "/");
   assert.equal((await context.request.get(base + "/api/targets")).status(), 200, "authenticated contact API");
   console.log("PASS: anonymous denial and native browser sign-in");
+  const release = await context.request.get(base + "/api/system/update");
+  assert.equal(release.status(), 200);
+  const identity = await release.json();
+  assert.equal(identity.current, version);
+  assert.equal(identity.revision, revision);
+  await page.getByText("v" + version, { exact: true }).waitFor();
+  console.log("PASS: exact native build revision and visible product version");
 
   await page.goto(base + "/contacts");
   await page.getByRole("heading", { name: "Contacts", exact: true }).waitFor();
@@ -137,6 +164,21 @@ try {
   assert.ok(signout.ok(), "signout request");
   assert.equal((await context.request.get(base + "/api/targets")).status(), 401, "session cookie cleared after logout");
   console.log("PASS: invalid credentials rejected and logout clears browser session");
+  await stopServer();
+  server = startServer();
+  await waitReady();
+  await page.goto(base + "/login");
+  await page.getByPlaceholder("you@example.com").fill(email);
+  await page.getByPlaceholder("Your password").fill(password);
+  await page.locator('button[type="submit"]').click();
+  await page.waitForURL((url) => url.pathname === "/");
+  await page.goto(base + "/contacts");
+  await page.getByText("Fixture Alpha", { exact: true }).waitFor();
+  await page.getByText("Fixture Beta", { exact: true }).waitFor();
+  const restartedIdentity = await (await context.request.get(base + "/api/system/update")).json();
+  assert.equal(restartedIdentity.current, version);
+  assert.equal(restartedIdentity.revision, revision);
+  console.log("PASS: persistent synthetic contacts, account and revision after full process restart");
   assert.deepEqual(errors, [], "no browser runtime exceptions");
   console.log("PASS: isolated application smoke; no LinkedIn account or outreach actions");
 } catch (error) {
@@ -144,11 +186,6 @@ try {
   throw error;
 } finally {
   if (browser) await browser.close();
-  if (server.exitCode === null && server.signalCode === null) {
-    const exited = new Promise((resolve) => server.once("exit", resolve));
-    server.kill("SIGTERM");
-    await Promise.race([exited, delay(3000)]);
-    if (server.exitCode === null && server.signalCode === null) server.kill("SIGKILL");
-  }
+  await stopServer();
   await rm(dir, { recursive: true, force: true });
 }
