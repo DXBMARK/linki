@@ -33,10 +33,17 @@ yarn-error.log*
 
 # env files — ignore real secrets, but allow the example template
 .env
-.env.local
-.env.development
-.env.production
+.env.*
+!.env.example
 credentials.json
+*.key
+*.sqlite
+*.sqlite3
+*.sqlite-wal
+*.sqlite-shm
+*.sqlite3-wal
+*.sqlite3-shm
+*.db-journal
 
 # vercel
 .vercel
