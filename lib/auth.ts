@@ -17,15 +17,18 @@ const INTERNAL_HEADER = "x-internal-secret";
  * excluded from the gate entirely in proxy.ts rather than special-cased here.
  */
 export async function isAuthenticated(req: NextRequest): Promise<boolean> {
+  const secret = process.env.NEXTAUTH_SECRET;
+  if (!secret || secret.trim().length < 32) return false;
   if (await hasValidInternalSecret(req)) return true;
-
-  const token = await getToken({ req, secret: process.env.NEXTAUTH_SECRET });
-  return token !== null;
+  try {
+    const token = await getToken({ req, secret });
+    return typeof token?.sub === "string" && token.sub.length > 0;
+  } catch { return false; }
 }
 
 async function hasValidInternalSecret(req: NextRequest): Promise<boolean> {
   const expected = process.env.INTERNAL_API_SECRET;
-  if (!expected) return false;
+  if (!expected || expected.trim().length < 32 || expected === process.env.NEXTAUTH_SECRET) return false;
 
   const provided = req.headers.get(INTERNAL_HEADER);
   if (!provided) return false;

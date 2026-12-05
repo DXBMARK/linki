@@ -1,6 +1,10 @@
 import type { NextApiRequest, NextApiResponse } from "next";
 import { getDb } from "@/lib/db";
 import { randomUUID } from "crypto";
+import { z } from "zod";
+
+const createList = z.object({ name: z.string().trim().min(1).max(200), description: z.string().max(4096).nullish() }).strict();
+export const config = { api: { bodyParser: { sizeLimit: "64kb" } } };
 
 export default function handler(req: NextApiRequest, res: NextApiResponse) {
   const db = getDb();
@@ -19,8 +23,9 @@ export default function handler(req: NextApiRequest, res: NextApiResponse) {
   }
 
   if (req.method === "POST") {
-    const { name, description } = req.body;
-    if (!name) return res.status(400).json({ error: "name required" });
+    const parsed = createList.safeParse(req.body);
+    if (!parsed.success) return res.status(400).json({ error: "Invalid list payload" });
+    const { name, description } = parsed.data;
     const id = randomUUID();
     db
       .prepare("INSERT INTO lists (id, name, description) VALUES (?, ?, ?)")

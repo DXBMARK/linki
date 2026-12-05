@@ -7,7 +7,7 @@ const readAuth = new Set(['/api/auth/providers', '/api/auth/session', '/api/auth
 const writeAuth = new Set(['/api/auth/callback/credentials', '/api/auth/signout']);
 const readData = new Set(['/api/lists', '/api/targets', '/api/companies', '/api/system/update']);
 const createData = new Set(['/api/lists', '/api/targets']);
-const list = new RegExp('^/api/lists/' + id + '(?:/csv-template)?$');
+const list = new RegExp('^/api/lists/' + id + '(?:/csv-template|/export-csv)?$');
 const target = new RegExp('^/api/targets/' + id + '$');
 const csvImport = new RegExp('^/api/lists/' + id + '/import-csv$');
 

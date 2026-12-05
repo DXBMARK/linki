@@ -43,11 +43,8 @@ function sweepIfDue(now: number, windowMs: number) {
 }
 
 function clientIp(req: IpSource): string {
-  const xRealIp = req.headers?.["x-real-ip"];
-  if (typeof xRealIp === "string" && xRealIp) return xRealIp;
-
-  const xForwardedFor = req.headers?.["x-forwarded-for"];
-  if (typeof xForwardedFor === "string" && xForwardedFor) return xForwardedFor.split(",")[0].trim();
-
+  // Forwarded headers are attacker-controlled unless the ingress has been
+  // independently authenticated. A coarse shared bucket is safer than
+  // trusting arbitrary X-Forwarded-For on a single-operator deployment.
   return req.socket?.remoteAddress || "unknown";
 }

@@ -27,7 +27,7 @@ const cases = [
   ['GET', '/api/lists', 'owner'], ['POST', '/api/lists', 'owner'], ['GET', '/api/targets', 'owner'],
   ['POST', '/api/targets', 'owner'], ['GET', '/api/companies', 'owner'],
   ['GET', '/api/system/update', 'owner'], ['GET', `/api/lists/${owner}`, 'owner'],
-  ['GET', `/api/lists/${owner}/csv-template`, 'owner'], ['POST', `/api/lists/${owner}/import-csv`, 'owner'],
+  ['GET', `/api/lists/${owner}/csv-template`, 'owner'], ['GET', `/api/lists/${owner}/export-csv`, 'owner'], ['POST', `/api/lists/${owner}/import-csv`, 'owner'],
   ['GET', `/api/targets/${owner}`, 'owner'], ['GET', `/api/lists/${owner}/targets`, 'deny'],
   ['POST', '/api/auth/signup', 'deny'], ['POST', '/api/auth/change-password', 'deny'],
   ['GET', '/api/accounts', 'deny'], ['POST', '/api/runs', 'deny'], ['GET', '/api/mcp', 'deny'],
