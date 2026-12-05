@@ -70,6 +70,14 @@
     "source-map-js": "1.2.2",
     "next-auth": {
       "nodemailer": "$nodemailer"
-    }
+    },
+    "@hono/node-server": "2.1.6",
+    "@humanfs/node": "0.16.8",
+    "@typescript-eslint/typescript-estree": {
+      "minimatch": "11.0.8"
+    },
+    "flatted": "3.4.2",
+    "js-yaml@4": "4.3.2",
+    "picomatch@4": "4.0.4"
   }
 }
