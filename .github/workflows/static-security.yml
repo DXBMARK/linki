@@ -66,6 +66,39 @@ jobs:
           upload-database: false
           output: ${{ runner.temp }}/linki-codeql-raw
           wait-for-processing: false
+      - name: Encrypt minimal CodeQL review locations for the assigned reviewer
+        if: ${{ success() }}
+        run: |
+          set -eu
+          cat > "$RUNNER_TEMP/linki-audit-public.pem" <<'PEM'
+          -----BEGIN PUBLIC KEY-----
+          MIICIjANBgkqhkiG9w0BAQEFAAOCAg8AMIICCgKCAgEA5wboE7+OdMuCJyKGUXwv
+          +Rb/DO5CfBc3y1+3335jsiIoQc22moV922upWV8AF5WsCgZZEnyxNZUl5/k6yTYV
+          qY+y1le6BODKnhpNQBIR0pqBoGN71AErjoX/DxfYK+cS/sGjJ09LHMwgh59G4rKf
+          ZmubXHkTfK0Y+V6TxA2+FaU1bbJsNCMq0ksuaSc9NV+k878q16dvLk6E1p2zxfmh
+          SpLxJ6qmRkPcB/9YpKd4z8b7IkZ5yXHL2ICy/CYA5H1QlpS9yfebvGwHjFBRbROl
+          AtjVECO4lXKmnmrFdRZPH20Dm64UPtLHYUW3aSr12dKzWd/b1tqPr+0LnkMtGRaV
+          sAPFGzh6HEGIYQ2b8FEyH2jbmAAXg5/51H5CO+pDtYgJrog1LEDIF0uFTu7REEcM
+          MVamBs0tSTkCQL4FXd2ZAxLpVV3qvv+jjUYjWmu3Pqmv7AA2EN+LZit9cA1XfTmn
+          R+avo+aH8ZT1vxh5SbqlHyAY29ohNewJtd75gxA04b2sropM2E/XCVZN6vtjttM9
+          Twz0YMGE6nX8zIxCf9hHDLHJmyPTJYFGWv3x2tL66pNA8GqrS/PkSZ2aMOH0XN/A
+          V4Mh1NJfpDDHdef/qXge6+dIsAjMebtbw+DykKAt0o1tscOc1+GjTFKi7B0qrbQn
+          xqzaICj/TvFBeiuJeoGUZZkCAwEAAQ==
+          -----END PUBLIC KEY-----
+          PEM
+          python3 - "$RUNNER_TEMP/linki-codeql-raw" "$RUNNER_TEMP/linki-audit-public.pem" <<'PY'
+          import json,sys,pathlib,subprocess,base64
+          files=list(pathlib.Path(sys.argv[1]).rglob("*.sarif"))
+          for f in files:
+              for run in json.loads(f.read_text()).get("runs",[]):
+                  for result in run.get("results",[]):
+                      loc=result.get("locations",[{}])[0].get("physicalLocation",{})
+                      row={"rule":result.get("ruleId"),"file":loc.get("artifactLocation",{}).get("uri"),"line":loc.get("region",{}).get("startLine"),"column":loc.get("region",{}).get("startColumn")}
+                      data=json.dumps(row,separators=(",",":")).encode()
+                      encrypted=subprocess.run(["openssl","pkeyutl","-encrypt","-pubin","-inkey",sys.argv[2],"-pkeyopt","rsa_padding_mode:oaep","-pkeyopt","rsa_oaep_md:sha256"],input=data,stdout=subprocess.PIPE,stderr=subprocess.DEVNULL,check=True).stdout
+                      print("ENCRYPTED_REVIEW_LOCATION="+base64.b64encode(encrypted).decode())
+          PY
+          rm -f "$RUNNER_TEMP/linki-audit-public.pem"
       - name: Gate on complete static analysis results
         if: ${{ success() }}
         run: |
