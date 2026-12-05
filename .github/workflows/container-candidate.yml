@@ -27,14 +27,7 @@ jobs:
           test "$(git rev-parse HEAD)" = "$EXPECTED_HEAD"
           node scripts/check-release-metadata.mjs --release-version "$(cat VERSION)" --revision "$EXPECTED_HEAD"
           mkdir -p "$RUNNER_TEMP/linki-evidence"
-          # Draft-only resolver. Replace with a committed immutable lock before merge.
-          if test -f docker-base.lock; then
-            BASE_IMAGE="$(cat docker-base.lock)"
-          else
-            BASE_TAG=node:22.23.5-trixie-slim
-            docker pull "$BASE_TAG"
-            BASE_IMAGE="$(docker image inspect "$BASE_TAG" --format '{{index .RepoDigests 0}}')"
-          fi
+          BASE_IMAGE="$(cat docker-base.lock)"
           printf '%s\n' "$BASE_IMAGE" | grep -Eq '(^|/)node(:22\.23\.5-trixie-slim)?@sha256:[0-9a-f]{64}$'
           printf 'REVIEWED_NODE_BASE=%s\n' "$BASE_IMAGE"
           printf '%s\n' "$BASE_IMAGE" > "$RUNNER_TEMP/linki-evidence/base-image.txt"
@@ -87,6 +80,10 @@ jobs:
           echo 'c9504e6ff8184b91e8e7266c84ad8538f76347f1e5488e07cb083855883cd9a6  trivy.tgz' | sha256sum -c -
           tar -xzf trivy.tgz trivy
           ./trivy --version
+          docker image inspect linki-reviewed:qa --format '{{json .Config.Env}}' | node -e 'const a=JSON.parse(require("node:fs").readFileSync(0,"utf8")); const forbidden=/^(NEXTAUTH_SECRET|INTERNAL_API_SECRET|AUTH_PASSWORD|LINKI_OLD_SECRET|LINKI_NEW_SECRET)=/; if(a.some(v=>forbidden.test(v)))throw Error("secret configuration embedded in image"); console.log("PASS: no secret variables embedded in final image configuration")'
+          ./trivy image --image-src docker --scanners secret --format json --output "$RUNNER_TEMP/linki-image-secrets.json" linki-reviewed:qa
+          node -e 'const r=JSON.parse(require("node:fs").readFileSync(process.env.RUNNER_TEMP+"/linki-image-secrets.json","utf8")); const n=(r.Results||[]).reduce((n,x)=>n+(x.Secrets||[]).length,0); console.log("Final image secret findings="+n); require("node:fs").writeFileSync("linki-evidence/image-secret-summary.json",JSON.stringify({findings:n})); if(n)process.exitCode=1'
+          rm -f "$RUNNER_TEMP/linki-image-secrets.json"
           ./trivy image --image-src docker --scanners vuln --format cyclonedx --output linki-evidence/sbom.cdx.json linki-reviewed:qa
           ./trivy image --image-src docker --scanners vuln --format json --output linki-evidence/image-scan.json linki-reviewed:qa
           node - <<'NODE'

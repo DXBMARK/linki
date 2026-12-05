@@ -1,13 +1,14 @@
 import assert from "node:assert/strict";
-import { spawn } from "node:child_process";
+import { spawn, execFileSync } from "node:child_process";
 import { randomBytes } from "node:crypto";
-import { mkdtemp, rm } from "node:fs/promises";
+import { mkdtemp, rm, readFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import Database from "better-sqlite3";
 import { chromium } from "playwright";
 import { encode } from "next-auth/jwt";
+import { encryptSecret } from "../lib/crypto.ts";
 
 const dir = await mkdtemp(join(tmpdir(), "linki-smoke-"));
 const dbPath = join(dir, "fixture.db");
@@ -17,7 +18,13 @@ const inviteCode = randomBytes(24).toString("hex");
 const sessionSecret = randomBytes(32).toString("hex");
 const serviceSecret = randomBytes(32).toString("hex");
 const email = "operator@example.invalid";
-const server = spawn(process.execPath, [
+const providerFixture = randomBytes(32).toString("hex");
+const version = (await readFile("VERSION", "utf8")).trim();
+const revision = execFileSync("git", ["rev-parse", "HEAD"], { encoding: "utf8" }).trim();
+let server;
+let serverLog = "";
+function startServer() {
+  const child = spawn(process.execPath, [
   "node_modules/next/dist/bin/next", "start", "--hostname", "127.0.0.1", "--port", "48731",
 ], {
   env: {
@@ -26,16 +33,26 @@ const server = spawn(process.execPath, [
     LINKI_DB_PATH: dbPath, NEXTAUTH_URL: base,
     NEXTAUTH_SECRET: sessionSecret,
     INTERNAL_API_SECRET: serviceSecret,
-    AUTH_PASSWORD: inviteCode, APP_VERSION: "dev", HEADLESS: "true",
+    AUTH_PASSWORD: inviteCode, APP_VERSION: version, APP_REVISION: revision, HEADLESS: "true",
   },
   stdio: ["ignore", "pipe", "pipe"],
 });
-let serverLog = "";
-for (const stream of [server.stdout, server.stderr]) {
-  stream.on("data", (chunk) => { serverLog = (serverLog + chunk.toString()).slice(-6000); });
+  for (const stream of [child.stdout, child.stderr]) {
+    stream.on("data", (chunk) => { serverLog = (serverLog + chunk.toString()).slice(-6000); });
+  }
+  return child;
 }
-let browser;
-try {
+async function stopServer() {
+  if (!server || server.exitCode !== null || server.signalCode !== null) return;
+  const exited = new Promise((resolve) => server.once("exit", resolve));
+  server.kill("SIGTERM");
+  await Promise.race([exited, delay(3000)]);
+  if (server.exitCode === null && server.signalCode === null) {
+    server.kill("SIGKILL");
+    await exited;
+  }
+}
+async function waitReady() {
   let ready = false;
   for (let i = 0; i < 60; i++) {
     if (server.exitCode !== null) throw new Error("Local test server exited early");
@@ -45,6 +62,11 @@ try {
     await delay(500);
   }
   assert.equal(ready, true, "test server readiness");
+}
+let browser;
+try {
+  server = startServer();
+  await waitReady();
   for (const route of ["/api/targets", "/api/lists", "/api/workflows", "/api/email-health"]) {
     assert.equal((await fetch(base + route)).status, 401, "anonymous denial: " + route);
   }
@@ -70,6 +92,10 @@ try {
         add.run(id, name, "Synthetic company");
         member.run("fixture-list", id);
       }
+      const encrypted = encryptSecret(providerFixture, sessionSecret);
+      db.prepare("INSERT INTO accounts (id,name,email,cookies_json) VALUES (?,?,?,?)").run("secret-fixture","Synthetic account","provider@example.invalid",encrypted);
+      db.prepare("INSERT INTO email_accounts (id,name,from_email,smtp_host,username,password,imap_password) VALUES (?,?,?,?,?,?,?)").run("secret-mail","Synthetic mail","mail@example.invalid","example.invalid","fixture",encrypted,encrypted);
+      db.prepare("INSERT INTO integrations (key,api_key) VALUES (?,?)").run("fixture-secret",encrypted);
       db.prepare("INSERT INTO workflows (id, name) VALUES (?, ?)").run("fixture-workflow", "Fixture workflow");
       db.prepare("INSERT INTO workflow_steps (id, workflow_id, step_order, step_type, delay_seconds) VALUES (?, ?, ?, ?, ?)").run("fixture-step", "fixture-workflow", 1, "delay", 60);
     })();
@@ -92,6 +118,21 @@ try {
   await page.waitForURL((url) => url.pathname === "/");
   assert.equal((await context.request.get(base + "/api/targets")).status(), 200, "authenticated contact API");
   console.log("PASS: anonymous denial and native browser sign-in");
+  const release = await context.request.get(base + "/api/system/update");
+  assert.equal(release.status(), 200);
+  const identity = await release.json();
+  assert.equal(identity.current, version);
+  assert.equal(identity.revision, revision);
+  await page.getByText("v" + version, { exact: true }).waitFor();
+  console.log("PASS: exact native build revision and visible product version");
+  for (const route of ["/api/accounts","/api/email-accounts","/api/email-accounts/secret-mail","/api/integrations"]) {
+    const response=await context.request.get(base+route);
+    assert.equal(response.status(),200);
+    const body=await response.text();
+    assert.ok(!body.includes(providerFixture),"complete provider secret not returned");
+    assert.ok(!body.includes("v1:"),"encrypted provider value not returned");
+  }
+  console.log("PASS: synthetic provider credential non-disclosure through native API");
 
   await page.goto(base + "/contacts");
   await page.getByRole("heading", { name: "Contacts", exact: true }).waitFor();
@@ -137,18 +178,28 @@ try {
   assert.ok(signout.ok(), "signout request");
   assert.equal((await context.request.get(base + "/api/targets")).status(), 401, "session cookie cleared after logout");
   console.log("PASS: invalid credentials rejected and logout clears browser session");
+  await stopServer();
+  server = startServer();
+  await waitReady();
+  await page.goto(base + "/login");
+  await page.getByPlaceholder("you@example.com").fill(email);
+  await page.getByPlaceholder("Your password").fill(password);
+  await page.locator('button[type="submit"]').click();
+  await page.waitForURL((url) => url.pathname === "/");
+  await page.goto(base + "/contacts");
+  await page.getByText("Fixture Alpha", { exact: true }).waitFor();
+  await page.getByText("Fixture Beta", { exact: true }).waitFor();
+  const restartedIdentity = await (await context.request.get(base + "/api/system/update")).json();
+  assert.equal(restartedIdentity.current, version);
+  assert.equal(restartedIdentity.revision, revision);
+  console.log("PASS: persistent synthetic contacts, account and revision after full process restart");
   assert.deepEqual(errors, [], "no browser runtime exceptions");
   console.log("PASS: isolated application smoke; no LinkedIn account or outreach actions");
 } catch (error) {
-  console.error(serverLog.replaceAll(password, "[redacted]").replaceAll(inviteCode, "[redacted]").replaceAll(sessionSecret, "[redacted]").replaceAll(serviceSecret,"[redacted]"));
+  console.error(serverLog.replaceAll(password, "[redacted]").replaceAll(inviteCode, "[redacted]").replaceAll(sessionSecret, "[redacted]").replaceAll(serviceSecret,"[redacted]").replaceAll(providerFixture,"[redacted]"));
   throw error;
 } finally {
   if (browser) await browser.close();
-  if (server.exitCode === null && server.signalCode === null) {
-    const exited = new Promise((resolve) => server.once("exit", resolve));
-    server.kill("SIGTERM");
-    await Promise.race([exited, delay(3000)]);
-    if (server.exitCode === null && server.signalCode === null) server.kill("SIGKILL");
-  }
+  await stopServer();
   await rm(dir, { recursive: true, force: true });
 }
