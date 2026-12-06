@@ -1,0 +1,72 @@
+name: NE-OPS-009 private native Linki build
+on:
+  push:
+    branches: [ops/ne009-native-internal-20261206a]
+    paths: ['.github/workflows/ne009-native-private-image.yml']
+permissions:
+  contents: read
+  packages: write
+jobs:
+  native-internal:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    env:
+      EXPECTED_SOURCE: 'ddb09e5ca6dfa4b7145d8570da51eb7a2ba397a4'
+      INTERNAL_PACKAGE: 'ghcr.io/dxbmark/linki-ne009-native-staff-20261206a'
+      INTERNAL_VERSION: '1.7.4'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: 'ddb09e5ca6dfa4b7145d8570da51eb7a2ba397a4'
+          persist-credentials: false
+      - name: Build reviewed native source and verify exact dependencies
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED_SOURCE"
+          test "$(cat VERSION)" = "$INTERNAL_VERSION"
+          base="$(cat docker-base.lock)"
+          printf '%s\n' "$base" | grep -Eq '(^|/)node(:22\.23\.5-alpine3\.24)?@sha256:[a-f0-9]{64}$'
+          docker buildx build --load --build-arg NODE_BASE="$base" --build-arg APP_VERSION="$INTERNAL_VERSION" --build-arg SOURCE_REVISION="$EXPECTED_SOURCE" --tag ne009-native-exact:base .
+          test "$(docker image inspect --format '{{index .Config.Labels "org.opencontainers.image.revision"}}' ne009-native-exact:base)" = "$EXPECTED_SOURCE"
+          docker run --rm --network none --entrypoint cat ne009-native-exact:base /opt/linki-apk-inventory.txt > "$RUNNER_TEMP/actual-inventory.txt"
+          test "$(sha256sum "$RUNNER_TEMP/actual-inventory.txt" | cut -d' ' -f1)" = "$(cat docker-apk-inventory.sha256)"
+          printf '%s\n' 'FROM ne009-native-exact:base' 'ENV LINKI_DEPLOYMENT_PROFILE=data-only LINKI_ENABLE_INTERNAL_API=false' > "$RUNNER_TEMP/ne009-locked.Dockerfile"
+          docker build --network none -f "$RUNNER_TEMP/ne009-locked.Dockerfile" -t "$INTERNAL_PACKAGE:1.7.4-ddb09e5" "$RUNNER_TEMP"
+          test "$(docker image inspect --format '{{index .Config.Labels "org.opencontainers.image.revision"}}' "$INTERNAL_PACKAGE:1.7.4-ddb09e5")" = "$EXPECTED_SOURCE"
+          docker image inspect --format '{{json .Config.Env}}' "$INTERNAL_PACKAGE:1.7.4-ddb09e5" | node -e 'const a=JSON.parse(require("node:fs").readFileSync(0,"utf8"));if(a.some(s=>/^(NEXTAUTH_SECRET|INTERNAL_API_SECRET|AUTH_PASSWORD)=/.test(s))||!a.includes("LINKI_DEPLOYMENT_PROFILE=data-only")||!a.includes("LINKI_ENABLE_INTERNAL_API=false"))process.exit(1);'
+      - name: Verify private native routes before pushing
+        run: |
+          set -euo pipefail
+          trap 'docker rm -f ne009-native-qa >/dev/null 2>&1 || true; docker volume rm ne009-native-qa >/dev/null 2>&1 || true' EXIT
+          docker volume create ne009-native-qa >/dev/null
+          SESSION_SECRET="$(openssl rand -hex 32)"
+          SERVICE_SECRET="$(openssl rand -hex 32)"
+          echo "::add-mask::$SESSION_SECRET"
+          echo "::add-mask::$SERVICE_SECRET"
+          docker run -d --name ne009-native-qa --network none --cap-drop ALL --security-opt no-new-privileges --mount source=ne009-native-qa,target=/data -e NEXTAUTH_SECRET="$SESSION_SECRET" -e INTERNAL_API_SECRET="$SERVICE_SECRET" -e NEXTAUTH_URL=http://127.0.0.1:3000 -e LINKI_EVALUATION_OWNER_ID=00000000-0000-4000-8000-000000000001 "$INTERNAL_PACKAGE:1.7.4-ddb09e5" >/dev/null
+          test "$(docker inspect ne009-native-qa --format '{{.HostConfig.NetworkMode}}')" = none
+          test "$(docker exec ne009-native-qa id -u)" = 1000
+          ready() { for n in $(seq 1 35); do if docker exec ne009-native-qa node -e "fetch('http://127.0.0.1:3000/api/auth/csrf').then(r=>process.exit(r.ok?0:1),()=>process.exit(1))"; then return 0; fi; sleep 2; done; return 1; }
+          ready
+          docker exec -i ne009-native-qa node - seed < tests/container-runtime-fixture.cjs
+          docker restart ne009-native-qa >/dev/null
+          ready
+          docker exec -i ne009-native-qa node - verify < tests/container-runtime-fixture.cjs
+      - name: Publish privately and verify anonymous pull is denied
+        env:
+          GHCR_SESSION_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          trap 'docker logout ghcr.io >/dev/null 2>&1 || true' EXIT
+          printf '%s' "$GHCR_SESSION_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          docker push "$INTERNAL_PACKAGE:1.7.4-ddb09e5" | tee "$RUNNER_TEMP/ghcr-push"
+          digest="$(sed -n 's/.*digest: \(sha256:[a-f0-9]\{64\}\).*/\1/p' "$RUNNER_TEMP/ghcr-push" | tail -1)"
+          test -n "$digest"
+          echo "PRIVATE_NATIVE_LINKI_IMAGE=$INTERNAL_PACKAGE@$digest"
+          docker buildx imagetools inspect "$INTERNAL_PACKAGE@$digest" >/dev/null
+          docker logout ghcr.io >/dev/null
+          if docker buildx imagetools inspect "$INTERNAL_PACKAGE@$digest" >/dev/null 2>&1; then
+            echo "UNEXPECTED_ANONYMOUS_PULL: do not use the artifact"
+            exit 1
+          fi
+          echo "PASS: authorized manifest is present and anonymous manifest access is denied"
