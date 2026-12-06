@@ -1,5 +1,6 @@
 import type { NextApiRequest, NextApiResponse } from "next";
 import { getDb } from "@/lib/db";
+import { deploymentProfile } from "@/lib/internal-eval-policy";
 import { randomUUID } from "crypto";
 
 export default function handler(req: NextApiRequest, res: NextApiResponse) {
@@ -34,6 +35,11 @@ export default function handler(req: NextApiRequest, res: NextApiResponse) {
   }
 
   if (req.method === "POST") {
+    if (deploymentProfile(process.env.LINKI_DEPLOYMENT_PROFILE) === "internal-operator") {
+      if (!db.prepare("SELECT 1 FROM workflows WHERE id = ?").get(req.query.id)) return res.status(404).json({error:"Workflow not found"});
+      if (db.prepare("SELECT 1 FROM runs WHERE workflow_id = ? AND status IN ('running','paused')").get(req.query.id))
+        return res.status(409).json({error:"Active campaigns are read-only in the internal workspace"});
+    }
     const { step_type, track: trackIn, template_id, template_ids, delay_seconds, connect_note, message_body, email_subject, email_body, email_signature, email_position, message_position, ai_enabled, ai_model, ai_prompt, ai_max_words, ai_language } = req.body;
     if (!step_type) return res.status(400).json({ error: "step_type required" });
 

@@ -1,11 +1,16 @@
 import type { NextApiRequest, NextApiResponse } from "next";
 import { getDb } from "@/lib/db";
+import { deploymentProfile } from "@/lib/internal-eval-policy";
 import { encryptSecret, decryptSecret } from "@/lib/crypto";
 
 export default function handler(req: NextApiRequest, res: NextApiResponse) {
   const db = getDb();
 
   if (req.method === "GET") {
+    if (deploymentProfile(process.env.LINKI_DEPLOYMENT_PROFILE) === "internal-operator") {
+      const rows = db.prepare("SELECT key, updated_at, CASE WHEN length(api_key) > 0 THEN 1 ELSE 0 END AS configured FROM integrations").all() as {key:string; updated_at:string; configured:number}[];
+      return res.json(rows.map(({key,updated_at,configured}) => ({key, updated_at, configured: !!configured, api_key_masked: configured ? "••••••••" : null})));
+    }
     const rows = db.prepare("SELECT key, api_key, updated_at FROM integrations").all() as {
       key: string;
       api_key: string | null;

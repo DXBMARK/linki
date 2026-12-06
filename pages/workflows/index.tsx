@@ -1,4 +1,4 @@
-import { linkiFetch } from "@/lib/app-path";
+import { linkiFetch, managementOnlyUi } from "@/lib/app-path";
 import Head from "next/head";
 import { useState } from "react";
 import { GetServerSideProps } from "next";
@@ -167,10 +167,11 @@ export default function WorkflowsPage({ initialWorkflows }: { initialWorkflows: 
     setLoading(false);
     if (!res.ok) { toast.error("Failed to create campaign"); return; }
     const { id } = await res.json();
-    router.push(`/workflows/${id}?setup=1`);
+    router.push(`/workflows/${id}${managementOnlyUi() ? "" : "?setup=1"}`);
   }
 
   async function deleteWorkflow(id: string) {
+    if (managementOnlyUi()) { setDeleteId(null); toast.info("Deletion is disabled in the internal operator workspace."); return; }
     await linkiFetch(`/api/workflows/${id}`, { method: "DELETE" });
     toast.success("Campaign deleted");
     setWorkflows((prev) => prev.filter((w) => w.id !== id));
@@ -196,12 +197,14 @@ export default function WorkflowsPage({ initialWorkflows }: { initialWorkflows: 
   }
 
   async function pauseRun(workflowId: string, runId: string) {
+    if (managementOnlyUi()) { toast.info("Campaign execution is disabled."); return; }
     await linkiFetch(`/api/runs/${runId}`, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ status: "paused" }) });
     toast.success("Paused");
     setWorkflows((prev) => prev.map((w) => w.id === workflowId ? { ...w, active_status: "paused" } : w));
   }
 
   async function resumeRun(workflowId: string, runId: string) {
+    if (managementOnlyUi()) { toast.info("Campaign execution is disabled."); return; }
     await linkiFetch(`/api/runs/${runId}/start`, { method: "POST" });
     toast.success("Resumed");
     setWorkflows((prev) => prev.map((w) => w.id === workflowId ? { ...w, active_status: "running" } : w));

@@ -1,4 +1,4 @@
-import { linkiFetch } from "@/lib/app-path";
+import { linkiFetch, managementOnlyUi } from "@/lib/app-path";
 import Head from "next/head";
 import { useState, useEffect, useCallback } from "react";
 import { GetServerSideProps } from "next";
@@ -605,7 +605,7 @@ function Wizard({
   const [stepPreviewCosts, setStepPreviewCosts] = useState<Record<number, { input_tokens: number; output_tokens: number; cost_usd: number }>>({});
 
   // Open-core: is the AI writer (a premium/ee feature) available in this build?
-  const [hasPremium, setHasPremium] = useState(true);
+  const [hasPremium, setHasPremium] = useState(false);
   useEffect(() => {
     linkiFetch("/api/premium-status")
       .then((r) => r.ok ? r.json() : null)
@@ -614,7 +614,7 @@ function Wizard({
   }, []);
 
   useEffect(() => {
-    if (!hasPremium) return; // /api/openrouter/models is premium-only
+    if (!hasPremium || managementOnlyUi()) return; // no provider requests in the private operator workspace
     linkiFetch("/api/openrouter/models")
       .then((r) => r.ok ? r.json() : null)
       .then((d) => { if (d?.models) setOrModels(d.models); })
@@ -845,6 +845,7 @@ function Wizard({
   }
 
   async function enrollContacts() {
+    if (managementOnlyUi()) { toast.info("External campaign execution is disabled."); return; }
     if (!activeRunId) { toast.error("No active run"); return; }
     if (selectedTargetIds.size === 0) { toast.error("Select at least one prospect"); return; }
     setLaunching(true);
@@ -876,6 +877,7 @@ function Wizard({
   }
 
   async function launch() {
+    if (managementOnlyUi()) { toast.info("External campaign execution is disabled. Use the campaign editor to save a draft."); return; }
     if (wizardSteps.length === 0) { toast.error("Add at least one step"); return; }
     if (selectedTargetIds.size === 0) { toast.error("Select at least one prospect"); return; }
     await saveStepsToDB();
@@ -912,6 +914,7 @@ function Wizard({
   }
 
   async function sendTestEmail() {
+    if (managementOnlyUi()) { toast.info("Test email sending is disabled."); return; }
     const ws = testEmailIdx !== null ? wizardSteps[testEmailIdx] : null;
     if (!ws || !testEmailAccountId || !testEmailTo) return;
     setTestEmailSending(true);
@@ -2714,6 +2717,7 @@ export default function WorkflowDetailPage({
   const [selectedStep, setSelectedStep] = useState<{ track: string; step_order: number } | "completed" | "failed" | null>(null);
   const [showWizard, setShowWizard] = useState(autoSetup || initial.steps.length === 0);
   const [wizardMode, setWizardMode] = useState<WizardMode>("launch");
+  useEffect(() => { if (managementOnlyUi()) setWizardMode("edit"); }, []);
   const [showStop, setShowStop] = useState(false);
   const [activeTab, setActiveTab] = useState<"prospects" | "analytics">("prospects");
   const [days] = useState(30);
@@ -3066,7 +3070,7 @@ export default function WorkflowDetailPage({
           {!isActive && (
             <button
               className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-sm font-medium bg-primary text-primary-content hover:bg-primary/90 transition-colors"
-              onClick={() => { setWizardMode("launch"); setShowWizard(true); }}
+              onClick={() => { setWizardMode(managementOnlyUi() ? "edit" : "launch"); setShowWizard(true); }}
             >
               <RiAddLine size={14} /> Add Prospects
             </button>

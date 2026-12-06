@@ -4,7 +4,7 @@ import { isAuthenticated } from "@/lib/auth";
 import { getToken } from "next-auth/jwt";
 import { linkiBasePath } from "@/lib/app-path";
 import { linkiAuthOrigin, linkiLoginUrl, linkiSessionTokenOptions } from "@/lib/linki-auth-path";
-import { deploymentProfile, evaluationApi, evaluationOwner, isEvaluationOwner } from "@/lib/internal-eval-policy";
+import { deploymentProfile, evaluationApi, evaluationOwner, isEvaluationOwner, operatorApi, operatorPage } from "@/lib/internal-eval-policy";
 
 // The NextAuth catch-all implements these public authentication flows. Public
 // authentication endpoints do not imply public resource access.
@@ -44,12 +44,14 @@ export async function proxy(req: NextRequest) {
   const profile = deploymentProfile(process.env.LINKI_DEPLOYMENT_PROFILE);
   const secret = process.env.NEXTAUTH_SECRET;
   if (profile === "invalid" || !secret || secret.trim().length < 32) return denied(503, "Deployment profile is not configured");
-  if (profile === "data-only") {
+  if (profile === "data-only" || profile === "internal-operator") {
+    const management = profile === "internal-operator";
+    const deniedReason = management ? "External or unsupported action disabled in internal operator mode" : "Disabled in data-only evaluation";
     const owner = evaluationOwner(process.env.LINKI_EVALUATION_OWNER_ID, secret);
     if (!owner) return denied(503, "Evaluation profile is not configured");
     if (isApi) {
-      const policy = evaluationApi(req.method, path);
-      if (policy === "deny") return denied(403, "Disabled in data-only evaluation");
+      const policy = (management ? operatorApi : evaluationApi)(req.method, path);
+      if (policy === "deny") return denied(403, deniedReason);
       if (policy === "auth") return noStore(NextResponse.next());
       if (isEvaluationOwner(await browserSubject(req, secret), owner)) return noStore(NextResponse.next());
       return denied(401, "Owner session required");
@@ -57,9 +59,10 @@ export async function proxy(req: NextRequest) {
     if (!isEvaluationOwner(await browserSubject(req, secret), owner)) {
       return noStore(NextResponse.redirect(linkiLoginUrl(req.url)));
     }
+    if (management) return operatorPage(req.method, path) ? noStore(NextResponse.next()) : denied(403, deniedReason);
     if (!["GET","HEAD"].includes(req.method) ||
         !(path === "/" || /^\/(?:lists|contacts|companies)(?:\/[^/]+)?\/?$/.test(path))) {
-      return denied(403, "Disabled in data-only evaluation");
+      return denied(403, deniedReason);
     }
     return noStore(NextResponse.next());
   }

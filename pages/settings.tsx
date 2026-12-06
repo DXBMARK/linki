@@ -1,4 +1,4 @@
-import { linkiFetch, linkiPath } from "@/lib/app-path";
+import { linkiFetch, linkiPath, managementOnlyUi } from "@/lib/app-path";
 import Head from "next/head";
 import { useState, useEffect, useSyncExternalStore } from "react";
 import { useRouter } from "next/router";
@@ -242,6 +242,7 @@ function LinkedInTab({ initialAccounts }: { initialAccounts: LiAccount[] }) {
   const [authLoading, setAuthLoading] = useState(false);
 
   function openAuthModal(account: LiAccount) {
+    if (managementOnlyUi()) { toast.info("External LinkedIn authentication is disabled."); return; }
     setAuthModal(account.id);
     setAuthMode("login");
     setLoginStage("creds");
@@ -347,6 +348,7 @@ function LinkedInTab({ initialAccounts }: { initialAccounts: LiAccount[] }) {
   }
 
   async function deleteAccount(id: string) {
+    if (managementOnlyUi()) { toast.info("Account deletion is disabled."); return; }
     if (!confirm("Delete this LinkedIn account?")) return;
     await linkiFetch(`/api/accounts/${id}`, { method: "DELETE" });
     toast.success("Deleted");
@@ -720,6 +722,7 @@ function EmailTab({ initialAccounts }: { initialAccounts: EmailAccount[] }) {
   }
 
   function openAddSender(parent: EmailAccount) {
+    if (managementOnlyUi()) { toast.info("Email account changes are disabled."); return; }
     const count = childrenOf(parent.id).length;
     setSenderParent(parent);
     setSenderForm({ name: `${parent.name} ${count + 2}`, from_email: "", reply_to: "" });
@@ -753,6 +756,7 @@ function EmailTab({ initialAccounts }: { initialAccounts: EmailAccount[] }) {
   }
 
   function openCreate() {
+    if (managementOnlyUi()) { toast.info("Email account changes are disabled."); return; }
     setEditingAccount(null);
     setForm(BLANK_EMAIL_FORM);
     setSmtpUnlocked(true);
@@ -761,6 +765,7 @@ function EmailTab({ initialAccounts }: { initialAccounts: EmailAccount[] }) {
   }
 
   function openDuplicate(a: EmailAccount) {
+    if (managementOnlyUi()) { toast.info("Email account changes are disabled."); return; }
     setSmtpUnlocked(false);
     setImapUnlocked(false);
     setEditingAccount(null);
@@ -792,6 +797,7 @@ function EmailTab({ initialAccounts }: { initialAccounts: EmailAccount[] }) {
   }
 
   function openEdit(a: EmailAccount) {
+    if (managementOnlyUi()) { toast.info("Email account changes are disabled."); return; }
     setSmtpUnlocked(false);
     setImapUnlocked(false);
     setEditingAccount(a);
@@ -892,6 +898,7 @@ function EmailTab({ initialAccounts }: { initialAccounts: EmailAccount[] }) {
   }
 
   async function testConnection(id: string) {
+    if (managementOnlyUi()) { toast.info("External email connections are disabled."); return; }
     setTestingId(id);
     const res = await linkiFetch(`/api/email-accounts/${id}/test`, { method: "POST" });
     setTestingId(null);
@@ -912,6 +919,7 @@ function EmailTab({ initialAccounts }: { initialAccounts: EmailAccount[] }) {
   }
 
   async function deleteAccount(a: EmailAccount) {
+    if (managementOnlyUi()) { toast.info("Email account changes are disabled."); return; }
     const kids = childrenOf(a.id).length;
     const msg = kids > 0
       ? `Delete "${a.name}"? This also removes ${kids} sender${kids > 1 ? "s" : ""} grouped under it.`
@@ -1521,6 +1529,7 @@ function TemplatesTab({ initialTemplates }: { initialTemplates: Template[] }) {
   }
 
   async function del(id: number) {
+    if (managementOnlyUi()) { toast.info("Template deletion is disabled."); return; }
     if (!confirm("Delete this template?")) return;
     await linkiFetch(`/api/templates/${id}`, { method: "DELETE" });
     toast.success("Deleted");
@@ -1669,6 +1678,7 @@ function IntegrationsTab({ hasPremium }: { hasPremium: boolean }) {
 
   async function save(key: string, e: React.FormEvent) {
     e.preventDefault();
+    if (managementOnlyUi()) { toast.info("Integration credentials are read-only in the internal workspace."); return; }
     if (!apiKeyInput.trim()) return;
     setSaving(true);
     const res = await linkiFetch("/api/integrations", {
@@ -1686,6 +1696,7 @@ function IntegrationsTab({ hasPremium }: { hasPremium: boolean }) {
   }
 
   async function remove(key: string) {
+    if (managementOnlyUi()) { toast.info("Integration credentials are read-only in the internal workspace."); return; }
     await linkiFetch(`/api/integrations?key=${key}`, { method: "DELETE" });
     setConfiguredMap((m) => ({ ...m, [key]: { masked: null, configured: false } }));
     toast.success("Integration removed");

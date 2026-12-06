@@ -71,7 +71,7 @@ export default function Sidebar({ onCollapse }: { onCollapse?: (collapsed: boole
   const helpRef = useRef<HTMLDivElement>(null);
   const tourPage = pathToTourPage(router.pathname);
   // Open-core: hide premium-only nav (Todos) in the public build.
-  const [hasPremium, setHasPremium] = useState(true);
+  const [hasPremium, setHasPremium] = useState(false);
   const routeTab: TabKey = router.pathname.startsWith("/dialer") ? "dialer" : "workspace";
   const [tab, setTab] = useState<TabKey>(routeTab);
   const [previousRouteTab, setPreviousRouteTab] = useState<TabKey>(routeTab);
