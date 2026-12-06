@@ -1,0 +1,37 @@
+name: Temporary dependency lock repair evidence
+on:
+  push:
+    branches: [qa/main-protection-acceptance-20261206]
+permissions:
+  contents: read
+jobs:
+  lock-evidence:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
+        with:
+          node-version: '22.23.5'
+      - name: Resolve fixed package from public registry and regenerate lock
+        run: |
+          set -euo pipefail
+          npm view cross-spawn@7.1.1 version dist.integrity dist.shasum dependencies engines license --json --registry=https://registry.npmjs.org/
+          cp package-lock.json /tmp/linki-before-lock.json
+          node -e 'const fs=require("fs"); const p=JSON.parse(fs.readFileSync("package.json")); if(p.overrides["cross-spawn"]!=="7.1.0") throw Error("unexpected baseline");p.overrides["cross-spawn"]="7.1.1";fs.writeFileSync("package.json",JSON.stringify(p,null,2)+"\n");'
+          npm install --package-lock-only --ignore-scripts --no-audit --no-fund --registry=https://registry.npmjs.org/
+          node - <<'NODE'
+          const fs=require("fs"),assert=require("node:assert/strict");
+          const old=JSON.parse(fs.readFileSync("/tmp/linki-before-lock.json")),now=JSON.parse(fs.readFileSync("package-lock.json"));
+          const keys=[...new Set([...Object.keys(old.packages),...Object.keys(now.packages)])];
+          const changed=keys.filter(k=>JSON.stringify(old.packages[k])!==JSON.stringify(now.packages[k]));
+          console.log("LOCK_CHANGED_PATHS="+JSON.stringify(changed));
+          assert.deepEqual(changed,["node_modules/cross-spawn"]);
+          const entry=now.packages["node_modules/cross-spawn"];
+          assert.equal(entry.version,"7.1.1");
+          assert.match(entry.integrity,/^sha512-[A-Za-z0-9+/=]+$/);
+          assert.equal(entry.resolved,"https://registry.npmjs.org/cross-spawn/-/cross-spawn-7.1.1.tgz");
+          console.log("VERIFIED_LOCK_ENTRY="+JSON.stringify(entry));
+          NODE
