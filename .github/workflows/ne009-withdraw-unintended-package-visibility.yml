@@ -1,0 +1,30 @@
+name: Withdraw exact NE-OPS-009 image after registry access check
+on:
+  push:
+    branches: [ops/ne009-native-internal-20261206a]
+    paths: ['.github/workflows/ne009-withdraw-unintended-package-visibility.yml']
+permissions:
+  contents: read
+  packages: write
+jobs:
+  withdraw-own-version:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 7
+    env:
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      EXACT_PACKAGE: 'linki-ne009-native-staff-20261206a'
+      EXACT_DIGEST: 'sha256:a6e636889a5997534af5fdcfc0eef90c0c76950724c2ce356d459b4d8c31ced4'
+    steps:
+      - name: Withdraw only the newly published exact version
+        run: |
+          set -euo pipefail
+          owner_type="$(gh api '/repos/DXBMARK/linki' --jq '.owner.type')"
+          case "$owner_type" in Organization) scope='orgs/DXBMARK';; User) scope='user';; *) exit 2;; esac
+          endpoint="/$scope/packages/container/$EXACT_PACKAGE"
+          test "$(gh api "$endpoint" --jq '.name')" = "$EXACT_PACKAGE"
+          gh api "$endpoint" --jq '"package "+.name+" visibility "+.visibility'
+          version_id="$(gh api "$endpoint/versions" --jq ".[] | select(.name == \"$EXACT_DIGEST\") | .id")"
+          printf '%s\n' "$version_id" | grep -Eq '^[0-9]+$'
+          test "$(gh api "$endpoint/versions/$version_id" --jq '.name')" = "$EXACT_DIGEST"
+          gh api --method DELETE "$endpoint/versions/$version_id" >/dev/null
+          echo "WITHDREW_EXACT_NATIVE_VERSION digest=$EXACT_DIGEST version_id=$version_id"
