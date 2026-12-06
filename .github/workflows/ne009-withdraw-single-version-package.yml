@@ -1,0 +1,30 @@
+name: Withdraw the single-version NE-OPS-009 package
+on:
+  push:
+    branches: [ops/ne009-native-internal-20261206a]
+    paths: ['.github/workflows/ne009-withdraw-single-version-package.yml']
+permissions:
+  contents: read
+  packages: write
+jobs:
+  withdraw:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 6
+    env:
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      ONLY_PACKAGE: linki-ne009-native-staff-20261206a
+      ONLY_DIGEST: sha256:a6e636889a5997534af5fdcfc0eef90c0c76950724c2ce356d459b4d8c31ced4
+    steps:
+      - name: Roll back only the newly created single-version artifact
+        run: |
+          set -euo pipefail
+          owner_kind="$(gh api '/repos/DXBMARK/linki' --jq '.owner.type')"
+          case "$owner_kind" in Organization) area=orgs/DXBMARK;; User) area=user;; *) exit 2;; esac
+          endpoint="/$area/packages/container/$ONLY_PACKAGE"
+          test "$(gh api "$endpoint" --jq '.name')" = "$ONLY_PACKAGE"
+          test "$(gh api "$endpoint" --jq '.visibility')" = public
+          gh api "$endpoint/versions" > "$RUNNER_TEMP/only-package-versions.json"
+          jq -e --arg digest "$ONLY_DIGEST" 'length == 1 and .[0].name == $digest' "$RUNNER_TEMP/only-package-versions.json" >/dev/null
+          gh api --method DELETE "$endpoint" >/dev/null
+          if gh api "$endpoint" > /dev/null 2>&1; then echo "Package still present"; exit 1; fi
+          echo "WITHDREW_NEW_SINGLE_VERSION_PACKAGE $ONLY_PACKAGE $ONLY_DIGEST"
