@@ -15,7 +15,10 @@ if (basePath !== "" && basePath !== "/leadops/linki") {
 const nextConfig: NextConfig = {
   reactStrictMode: true,
   basePath,
-  env: { NEXT_PUBLIC_LINKI_BASE_PATH: basePath },
+  env: {
+    NEXT_PUBLIC_LINKI_BASE_PATH: basePath,
+    NEXT_PUBLIC_LINKI_INTERNAL_OPERATOR: process.env.LINKI_DEPLOYMENT_PROFILE === "internal-operator" ? "1" : "0",
+  },
   serverExternalPackages: ["better-sqlite3", "playwright", "playwright-extra", "puppeteer-extra-plugin-stealth"],
 
   // OAuth discovery for the hosted MCP server must live at /.well-known/* (RFC 8414 / 9728).

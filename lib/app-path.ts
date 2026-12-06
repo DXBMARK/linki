@@ -13,5 +13,5 @@ export function linkiFetch(path: `/api/${string}`, init?: RequestInit): Promise<
 
 // An informational UI hint only. The server independently checks all permissions.
 export function managementOnlyUi(): boolean {
-  return typeof document !== "undefined" && document.documentElement.dataset.linkiProfile === "internal-operator";
+  return process.env.NEXT_PUBLIC_LINKI_INTERNAL_OPERATOR === "1";
 }
