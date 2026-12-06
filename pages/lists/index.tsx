@@ -122,7 +122,8 @@ export default function ListsPage({ initialLists }: { initialLists: List[] }) {
 
   async function deleteList(id: string) {
     if (!confirm("Delete this list and all its leads?")) return;
-    await linkiFetch(`/api/lists/${id}`, { method: "DELETE" });
+    const res = await linkiFetch(`/api/lists/${id}`, { method: "DELETE" });
+    if (!res.ok) { toast.error((await res.json().catch(() => ({}))).error ?? "List could not be deleted"); return; }
     toast.success("List deleted");
     setLists((prev) => prev.filter((l) => l.id !== id));
   }

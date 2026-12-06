@@ -34,6 +34,53 @@ try{
  const created=await ctx.request.post(base+'/api/workflows',{data:{name:'Isolated operator draft'}});
  assert.ok(created.ok());const {id}=await created.json();assert.match(id,/^[a-f0-9-]{36}$/);
  const detail=await page.goto(base+'/workflows/'+id,{waitUntil:'domcontentloaded'});assert.equal(detail?.status(),200);await page.getByText('Isolated operator draft',{exact:true}).first().waitFor({timeout:8000});
+ async function record(route, body) {
+   const x=await ctx.request.post(base+route,{data:body});
+   assert.ok(x.ok(),route+' create '+x.status()+' '+await x.text());
+   const row=await x.json();assert.match(row.id,/^[a-f0-9-]{36}$/);return row.id;
+ }
+ async function expectSaved(route,method,body,expected) {
+   const req=await ctx.request[method](base+route,{data:body});
+   assert.ok(req.ok(),route+' update '+req.status()+' '+await req.text());
+   const out=await ctx.request.get(base+route);assert.ok(out.ok(),route+' read');
+   const row=await out.json();for(const [key,value] of Object.entries(expected))assert.equal(row[key],value,route+' '+key);
+ }
+ async function remove(route) {
+   assert.ok((await ctx.request.delete(base+route)).ok(),route+' delete');
+   assert.equal((await ctx.request.get(base+route)).status(),404,route+' removed after fetch');
+ }
+ const comp=await record('/api/companies',{name:'Fixture company',domain:'fixture.invalid'});
+ await expectSaved('/api/companies/'+comp,'put',{name:'Fixture company edited'},{name:'Fixture company edited'});
+ assert.equal((await page.goto(base+'/companies/'+comp,{waitUntil:'domcontentloaded'})).status(),200);
+ await page.getByText('Fixture company edited',{exact:true}).first().waitFor({timeout:8000});
+ const list=await record('/api/lists',{name:'Fixture list'});
+ await expectSaved('/api/lists/'+list,'put',{name:'Fixture list edited'},{name:'Fixture list edited'});
+ const contact=await record('/api/targets',{full_name:'Fixture contact',email:'contact@fixture.invalid'});
+ await expectSaved('/api/targets/'+contact,'patch',{notes:'Manual fixture note'},{notes:'Manual fixture note'});
+ assert.equal((await ctx.request.patch(base+'/api/targets/'+contact,{data:{email_status:'verified'}})).status(),400);
+ const wrongMove=await ctx.request.post(base+'/api/lists/'+list+'/move-targets',{data:{target_ids:[contact],destination_list_id:await record('/api/lists',{name:'Fixture destination'})}});
+ assert.equal(wrongMove.status(),409,'cannot move a nonmember');
+ const add=await ctx.request.post(base+'/api/lists/'+list+'/add-members',{data:{contact_ids:[contact]}});assert.equal(add.status(),200);assert.equal((await add.json()).added,1);
+ const proofDb=new Database(file);
+ proofDb.exec("CREATE TABLE authorized_reference_receipts (list_id TEXT NOT NULL, target_id TEXT NOT NULL)");
+ proofDb.prepare("INSERT INTO authorized_reference_receipts VALUES (?,?)").run(list,contact);
+ assert.equal((await ctx.request.delete(base+'/api/lists/'+list)).status(),409,'signed cohort protected');
+ assert.equal((await ctx.request.delete(base+'/api/targets/'+contact)).status(),409,'signed contact protected');
+ proofDb.exec("DROP TABLE authorized_reference_receipts");proofDb.close(); // dispose only this test's own table
+ const template=await record('/api/templates',{name:'Fixture template',body:'Fixture template body'});
+ await expectSaved('/api/templates/'+template,'put',{name:'Fixture template edited'},{name:'Fixture template edited'});
+ const account=await record('/api/accounts',{name:'Fixture local account',email:'local@fixture.invalid'});
+ await expectSaved('/api/accounts/'+account,'put',{name:'Fixture account edited'},{name:'Fixture account edited'});
+ const mailbox=await record('/api/email-accounts',{name:'Fixture mail config',from_email:'sender@fixture.invalid',smtp_host:'smtp.fixture.invalid',username:'fixture',password:randomBytes(18).toString('hex')});
+ await expectSaved('/api/email-accounts/'+mailbox,'put',{name:'Fixture mail config edited'},{name:'Fixture mail config edited'});
+ const integration=await ctx.request.post(base+'/api/integrations',{data:{key:'apollo',api_key:randomBytes(16).toString('hex')}});
+ assert.ok(integration.ok());const configs=await (await ctx.request.get(base+'/api/integrations')).json();
+ assert.equal(configs.find(r=>r.key==='apollo')?.api_key_masked,'••••••••','no key suffix returned');
+ assert.ok((await ctx.request.delete(base+'/api/integrations?key=apollo')).ok());
+ assert.deepEqual(await (await ctx.request.get(base+'/api/integrations')).json(),[]);
+ await expectSaved('/api/workflows/'+id,'put',{name:'Fixture campaign edited'},{name:'Fixture campaign edited'});
+ for(const route of ['/api/email-accounts/'+mailbox,'/api/accounts/'+account,'/api/templates/'+template,'/api/targets/'+contact,'/api/lists/'+list,'/api/companies/'+comp,'/api/workflows/'+id])await remove(route);
+ console.log('PASS companies, contacts, lists, templates, accounts, email setup, workflows, metadata-only integration; signed refs protected');
  assert.equal((await ctx.request.post(base+'/api/runs/'+id+'/start')).status(),403);
  assert.equal((await ctx.request.post(base+'/api/lists/'+id+'/import')).status(),403);
  assert.equal((await ctx.request.post(base+'/api/accounts/'+id+'/authenticate')).status(),403);

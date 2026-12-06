@@ -44,18 +44,21 @@ const managementRead = new Set([
   '/api/dialer/analytics', '/api/dialer/scripts', '/api/tour', '/api/activity-logs', '/api/imports',
 ]);
 const byId = new RegExp('^/api/(?:accounts|email-accounts|companies)/' + id + '$');
-const localList = new RegExp('^/api/lists/' + id + '/(?:analyze|conflicts)$');
-const template = /^\/api\/templates\/\d{1,10}$/;
+const localList = new RegExp('^/api/lists/' + id + '/(?:analyze|conflicts|import-status)$');
+const localMembership = new RegExp('^/api/lists/' + id + '/(?:add-members|remove-members|move-targets)$');
+const localListTargets = new RegExp('^/api/lists/' + id + '/targets$');
+const template = new RegExp('^/api/templates/' + id + '$');
 const workflow = new RegExp('^/api/workflows/' + id + '$');
 const workflowRead = new RegExp('^/api/workflows/' + id + '/(?:steps|stats|analytics|prospects|enrollments)$');
 const workflowSteps = new RegExp('^/api/workflows/' + id + '/steps$');
 const workflowStep = new RegExp('^/api/workflows/' + id + '/steps/' + id + '$');
 const duplicateWorkflow = new RegExp('^/api/workflows/' + id + '/duplicate$');
 const localAccount = new RegExp('^/api/accounts/' + id + '$');
+const localEmail = new RegExp('^/api/email-accounts/' + id + '$');
 const localCompany = new RegExp('^/api/companies/' + id + '$');
 const localListDetail = new RegExp('^/api/lists/' + id + '$');
 const targetHours = new RegExp('^/api/targets/' + id + '/hours$');
-const localPost = new Set(['/api/accounts', '/api/companies', '/api/templates', '/api/workflows', '/api/tour', '/api/dialer/scripts']);
+const localPost = new Set(['/api/accounts', '/api/companies', '/api/templates', '/api/workflows', '/api/tour', '/api/dialer/scripts', '/api/dialer', '/api/email-accounts', '/api/integrations', '/api/activity-logs']);
 
 export function operatorPage(method: string, pathname: string): boolean {
   if (method !== 'GET' && method !== 'HEAD') return false;
@@ -69,12 +72,12 @@ export function operatorApi(method: string, pathname: string): ApiPolicy {
     managementRead.has(pathname) || byId.test(pathname) || localList.test(pathname) ||
     template.test(pathname) || workflow.test(pathname) || workflowRead.test(pathname) || targetHours.test(pathname)
   )) return 'owner';
-  if (method === 'POST' && (localPost.has(pathname) || duplicateWorkflow.test(pathname) || workflowSteps.test(pathname))) return 'owner';
+  if (method === 'POST' && (localPost.has(pathname) || duplicateWorkflow.test(pathname) || workflowSteps.test(pathname) || localMembership.test(pathname))) return 'owner';
   if (method === 'PUT' && (
     workflow.test(pathname) || localAccount.test(pathname) || localCompany.test(pathname) ||
-    localListDetail.test(pathname) || template.test(pathname) || targetHours.test(pathname) || workflowStep.test(pathname)
+    localListDetail.test(pathname) || template.test(pathname) || targetHours.test(pathname) || workflowStep.test(pathname) || localEmail.test(pathname) || pathname === '/api/settings/import-cap'
   )) return 'owner';
-  if (method === 'PATCH' && (workflow.test(pathname) || pathname === '/api/dialer/scripts')) return 'owner';
-  if (method === 'DELETE' && workflowStep.test(pathname)) return 'owner';
+  if (method === 'PATCH' && (workflow.test(pathname) || target.test(pathname) || pathname === '/api/dialer/scripts' || pathname === '/api/activity-logs')) return 'owner';
+  if (method === 'DELETE' && (workflowStep.test(pathname) || workflow.test(pathname) || localListDetail.test(pathname) || localListTargets.test(pathname) || localAccount.test(pathname) || localEmail.test(pathname) || localCompany.test(pathname) || template.test(pathname) || target.test(pathname) || ['/api/targets','/api/dialer/scripts','/api/activity-logs','/api/integrations'].includes(pathname))) return 'owner';
   return 'deny';
 }

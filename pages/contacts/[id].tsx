@@ -616,7 +616,7 @@ export default function ContactDetailPage({
             </div>
             <div className="flex items-center gap-1.5 shrink-0">
               {email && (
-                <button onClick={() => setShowEmailModal(true)}
+                <button data-linki-external="" onClick={() => setShowEmailModal(true)}
                   className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium bg-primary/10 text-primary border border-primary/20 hover:bg-primary/20 transition-colors">
                   <RiMailLine size={14} /> Send email
                 </button>
@@ -742,7 +742,7 @@ export default function ContactDetailPage({
               ) : phone ? (
                 <div className="flex items-center gap-1.5 text-sm text-base-content/80">
                   <RiPhoneLine size={13} className="text-base-content/40 shrink-0" />
-                  <a href={`tel:${phone}`} className="hover:text-primary transition-colors">{phone}</a>
+                  <a data-linki-external="" href={`tel:${phone}`} className="hover:text-primary transition-colors">{phone}</a>
                 </div>
               ) : (
                 <button

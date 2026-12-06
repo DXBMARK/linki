@@ -16,7 +16,7 @@ the authenticated operator; it is not a permission to extract client lists.
 External providers, auth/session imports, remote inbox threads, run creation/
 start/enrollment, SMTP or LinkedIn sending, premium-only routes, and external
 worker side effects stay disabled. Global runner and update polling still start
-only in the normal profile. Deletion of entire campaigns/accounts stays denied.
+only in the normal profile. Local deletion is available for standalone records. Conflicts protect campaign history, dependent senders, templates in use and cohorts with signed intake evidence. Integration setup is local and write-only: API responses report only configured state.
 The browser-facing status is not an authorization boundary: the server deny
 list does not rely on any visual control or environment sent to the browser.
 

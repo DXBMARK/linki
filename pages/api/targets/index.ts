@@ -1,3 +1,4 @@
+import { operatorOnly, safeIds, signedReference } from "@/lib/operator-local";
 import type { NextApiRequest, NextApiResponse } from "next";
 import { getDb } from "@/lib/db";
 import { randomUUID } from "crypto";
@@ -117,6 +118,11 @@ export default function handler(req: NextApiRequest, res: NextApiResponse) {
     const db = getDb();
     const body = req.body as Record<string, unknown>;
     const list_id = body.list_id;
+    if (operatorOnly() && list_id) {
+      if (typeof list_id !== "string" || !safeIds([list_id])) return res.status(400).json({error:"Invalid list ID"});
+      if (!db.prepare("SELECT 1 FROM lists WHERE id = ?").get(list_id)) return res.status(404).json({error:"List not found"});
+      if (signedReference(db,"list_id",[list_id])) return res.status(409).json({error:"Signed list membership can only change through approved intake"});
+    }
     // Columns a contact can be created with (everything else is owned by enrichment/automation)
     const COLS = [
       "linkedin_url", "sales_nav_url", "first_name", "last_name", "full_name", "title", "company",
@@ -134,15 +140,20 @@ export default function handler(req: NextApiRequest, res: NextApiResponse) {
     }
     const id = randomUUID();
     try {
-      db.prepare(`INSERT INTO targets (id, ${COLS.join(", ")}) VALUES (?, ${COLS.map(() => "?").join(", ")})`)
-        .run(id, ...COLS.map((c) => vals[c]));
+      db.transaction(() => {
+        db.prepare(`INSERT INTO targets (id, ${COLS.join(", ")}) VALUES (?, ${COLS.map(() => "?").join(", ")})`)
+          .run(id, ...COLS.map((c) => vals[c]));
+        if (operatorOnly() && typeof list_id === "string" && list_id) {
+          db.prepare("INSERT INTO list_targets (list_id, target_id) VALUES (?, ?)").run(list_id, id);
+        }
+      })();
     } catch (e: unknown) {
       if (e instanceof Error && e.message.includes("UNIQUE")) {
         return res.status(409).json({ error: "A contact with this LinkedIn URL already exists" });
       }
       throw e;
     }
-    if (list_id) {
+    if (list_id && !operatorOnly()) {
       try {
         db.prepare("INSERT OR IGNORE INTO list_targets (list_id, target_id) VALUES (?, ?)").run(list_id, id);
       } catch { /* ignore */ }
@@ -153,10 +164,15 @@ export default function handler(req: NextApiRequest, res: NextApiResponse) {
   if (req.method === "DELETE") {
     const db = getDb();
     const { target_ids } = req.body as { target_ids?: string[] };
+    if (operatorOnly() && !safeIds(target_ids)) return res.status(400).json({error:"Select at most 5000 valid contact IDs"});
     if (!Array.isArray(target_ids) || target_ids.length === 0) {
       return res.status(400).json({ error: "target_ids must be a non-empty array" });
     }
+    if (signedReference(db,"target_id",target_ids)) return res.status(409).json({error:"A selected contact is part of signed intake evidence"});
     const placeholders = target_ids.map(() => "?").join(",");
+    if (operatorOnly() && (db.prepare(`SELECT 1 FROM logs WHERE target_id IN (${placeholders}) LIMIT 1`).get(...target_ids) ||
+      db.prepare(`SELECT 1 FROM run_profiles WHERE target_id IN (${placeholders}) LIMIT 1`).get(...target_ids)))
+      return res.status(409).json({error:"At least one selected contact has campaign history; nothing was deleted"});
     // run_profiles/logs have no ON DELETE CASCADE — clear them first so the FK
     // constraint doesn't block the delete. run_profile_tracks cascade off run_profiles.
     const result = db.transaction(() => {

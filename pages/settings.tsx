@@ -348,9 +348,9 @@ function LinkedInTab({ initialAccounts }: { initialAccounts: LiAccount[] }) {
   }
 
   async function deleteAccount(id: string) {
-    if (managementOnlyUi()) { toast.info("Account deletion is disabled."); return; }
     if (!confirm("Delete this LinkedIn account?")) return;
-    await linkiFetch(`/api/accounts/${id}`, { method: "DELETE" });
+    const res = await linkiFetch(`/api/accounts/${id}`, { method: "DELETE" });
+    if (!res.ok) { toast.error((await res.json().catch(() => ({}))).error ?? "Account could not be deleted"); return; }
     toast.success("Deleted");
     setAccounts((prev) => prev.filter((a) => a.id !== id));
   }
@@ -412,7 +412,7 @@ function LinkedInTab({ initialAccounts }: { initialAccounts: LiAccount[] }) {
                 </span>
                 <button
                   className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-medium bg-primary/10 text-primary border border-primary/20 hover:bg-primary/20 transition-colors"
-                  onClick={() => openAuthModal(a)}
+                  data-linki-external="" onClick={() => openAuthModal(a)}
                 >
                   <RiShieldKeyholeLine size={12} /> Authenticate
                 </button>
@@ -722,7 +722,6 @@ function EmailTab({ initialAccounts }: { initialAccounts: EmailAccount[] }) {
   }
 
   function openAddSender(parent: EmailAccount) {
-    if (managementOnlyUi()) { toast.info("Email account changes are disabled."); return; }
     const count = childrenOf(parent.id).length;
     setSenderParent(parent);
     setSenderForm({ name: `${parent.name} ${count + 2}`, from_email: "", reply_to: "" });
@@ -756,7 +755,6 @@ function EmailTab({ initialAccounts }: { initialAccounts: EmailAccount[] }) {
   }
 
   function openCreate() {
-    if (managementOnlyUi()) { toast.info("Email account changes are disabled."); return; }
     setEditingAccount(null);
     setForm(BLANK_EMAIL_FORM);
     setSmtpUnlocked(true);
@@ -765,7 +763,6 @@ function EmailTab({ initialAccounts }: { initialAccounts: EmailAccount[] }) {
   }
 
   function openDuplicate(a: EmailAccount) {
-    if (managementOnlyUi()) { toast.info("Email account changes are disabled."); return; }
     setSmtpUnlocked(false);
     setImapUnlocked(false);
     setEditingAccount(null);
@@ -797,7 +794,6 @@ function EmailTab({ initialAccounts }: { initialAccounts: EmailAccount[] }) {
   }
 
   function openEdit(a: EmailAccount) {
-    if (managementOnlyUi()) { toast.info("Email account changes are disabled."); return; }
     setSmtpUnlocked(false);
     setImapUnlocked(false);
     setEditingAccount(a);
@@ -919,13 +915,13 @@ function EmailTab({ initialAccounts }: { initialAccounts: EmailAccount[] }) {
   }
 
   async function deleteAccount(a: EmailAccount) {
-    if (managementOnlyUi()) { toast.info("Email account changes are disabled."); return; }
     const kids = childrenOf(a.id).length;
     const msg = kids > 0
       ? `Delete "${a.name}"? This also removes ${kids} sender${kids > 1 ? "s" : ""} grouped under it.`
       : `Delete this email account?`;
     if (!confirm(msg)) return;
-    await linkiFetch(`/api/email-accounts/${a.id}`, { method: "DELETE" });
+    const res = await linkiFetch(`/api/email-accounts/${a.id}`, { method: "DELETE" });
+    if (!res.ok) { toast.error((await res.json().catch(() => ({}))).error ?? "Mailbox could not be deleted"); return; }
     toast.success("Deleted");
     refresh();
   }
@@ -988,7 +984,7 @@ function EmailTab({ initialAccounts }: { initialAccounts: EmailAccount[] }) {
                     )}
                     <button
                       className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-medium bg-primary/10 text-primary border border-primary/20 hover:bg-primary/20 transition-colors disabled:opacity-50"
-                      onClick={() => testConnection(a.id)}
+                      data-linki-external="" onClick={() => testConnection(a.id)}
                       disabled={testingId === a.id}
                     >
                       {testingId === a.id ? <span className="loading loading-spinner loading-xs" /> : <RiShieldCheckLine size={12} />}
@@ -1456,7 +1452,7 @@ function EmailTab({ initialAccounts }: { initialAccounts: EmailAccount[] }) {
                     )}
                     <button
                       className="inline-flex items-center gap-1 px-2 py-1 rounded-md text-[11px] font-medium bg-primary/10 text-primary border border-primary/20 hover:bg-primary/20 transition-colors disabled:opacity-50"
-                      onClick={() => testConnection(s.id)}
+                      data-linki-external="" onClick={() => testConnection(s.id)}
                       disabled={testingId === s.id}
                     >
                       {testingId === s.id ? <span className="loading loading-spinner loading-xs" /> : <RiShieldCheckLine size={11} />}
@@ -1529,9 +1525,9 @@ function TemplatesTab({ initialTemplates }: { initialTemplates: Template[] }) {
   }
 
   async function del(id: number) {
-    if (managementOnlyUi()) { toast.info("Template deletion is disabled."); return; }
     if (!confirm("Delete this template?")) return;
-    await linkiFetch(`/api/templates/${id}`, { method: "DELETE" });
+    const res = await linkiFetch(`/api/templates/${id}`, { method: "DELETE" });
+    if (!res.ok) { toast.error((await res.json().catch(() => ({}))).error ?? "Template could not be deleted"); return; }
     toast.success("Deleted");
     setTemplates((prev) => prev.filter((t) => t.id !== id));
   }
@@ -1678,7 +1674,6 @@ function IntegrationsTab({ hasPremium }: { hasPremium: boolean }) {
 
   async function save(key: string, e: React.FormEvent) {
     e.preventDefault();
-    if (managementOnlyUi()) { toast.info("Integration credentials are read-only in the internal workspace."); return; }
     if (!apiKeyInput.trim()) return;
     setSaving(true);
     const res = await linkiFetch("/api/integrations", {
@@ -1688,7 +1683,7 @@ function IntegrationsTab({ hasPremium }: { hasPremium: boolean }) {
     });
     setSaving(false);
     if (!res.ok) { toast.error("Failed to save"); return; }
-    const masked = "••••••••" + apiKeyInput.trim().slice(-4);
+    const masked = managementOnlyUi() ? "••••••••" : "••••••••" + apiKeyInput.trim().slice(-4);
     setConfiguredMap((m) => ({ ...m, [key]: { masked, configured: true } }));
     setEditingKey(null);
     setApiKeyInput("");
@@ -1696,8 +1691,8 @@ function IntegrationsTab({ hasPremium }: { hasPremium: boolean }) {
   }
 
   async function remove(key: string) {
-    if (managementOnlyUi()) { toast.info("Integration credentials are read-only in the internal workspace."); return; }
-    await linkiFetch(`/api/integrations?key=${key}`, { method: "DELETE" });
+    const res = await linkiFetch(`/api/integrations?key=${key}`, { method: "DELETE" });
+    if (!res.ok) { toast.error("Could not remove integration settings"); return; }
     setConfiguredMap((m) => ({ ...m, [key]: { masked: null, configured: false } }));
     toast.success("Integration removed");
   }
@@ -1977,7 +1972,7 @@ function GeneralTab({ hasPremium }: { hasPremium: boolean }) {
           <RiLockPasswordLine size={13} className="text-base-content/40" />
           <p className="text-xs font-medium text-base-content/40 uppercase tracking-wide">Change password</p>
         </div>
-        <form onSubmit={handleChangePassword} className="flex flex-col gap-3">
+        <form data-linki-external="" onSubmit={handleChangePassword} className="flex flex-col gap-3">
           <div>
             <label className="label text-xs text-base-content/50 pb-1">Current password</label>
             <input type="password" className="input input-bordered input-sm w-full bg-base-300/50" placeholder="Current password" value={form.currentPassword} onChange={(e) => setForm({ ...form, currentPassword: e.target.value })} required />

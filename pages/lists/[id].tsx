@@ -525,7 +525,7 @@ export default function ListDetailPage({
               : `${targets.length}`} leads
           </span>
           {initialList.sales_nav_url && (
-            <button className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-sm font-medium text-base-content/60 hover:text-base-content hover:bg-base-300/50 transition-colors" onClick={() => setShowSync(true)}>
+            <button className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-sm font-medium text-base-content/60 hover:text-base-content hover:bg-base-300/50 transition-colors" data-linki-external="" onClick={() => setShowSync(true)}>
               <RiRefreshLine size={15} /> Sync Status
             </button>
           )}
@@ -955,7 +955,7 @@ export default function ListDetailPage({
                   <button
                     type="button"
                     className="flex items-start gap-3 p-3 rounded-lg border border-base-300/60 hover:border-primary/50 hover:bg-base-300/30 transition-colors text-left"
-                    onClick={() => setImportSource("sales_nav")}
+                    data-linki-external="" onClick={() => setImportSource("sales_nav")}
                   >
                     <RiSearchLine size={18} className="text-primary mt-0.5" />
                     <span>
@@ -978,7 +978,7 @@ export default function ListDetailPage({
                     <button
                       type="button"
                       className="flex items-start gap-3 p-3 rounded-lg border border-base-300/60 hover:border-primary/50 hover:bg-base-300/30 transition-colors text-left"
-                      onClick={openApolloImport}
+                      data-linki-external="" onClick={openApolloImport}
                     >
                       <RiSparklingLine size={18} className="text-primary mt-0.5" />
                       <span>
@@ -1207,7 +1207,7 @@ export default function ListDetailPage({
                 </button>
                 <button
                   className="inline-flex items-center gap-1.5 px-4 py-1.5 rounded-lg text-sm font-medium bg-primary text-primary-content hover:bg-primary/90 transition-colors disabled:opacity-40"
-                  onClick={enrichWithApollo}
+                  data-linki-external="" onClick={enrichWithApollo}
                   disabled={pool.length === 0}
                 >
                   <RiSparklingLine size={14} />

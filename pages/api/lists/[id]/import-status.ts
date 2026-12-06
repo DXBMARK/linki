@@ -1,3 +1,4 @@
+import { operatorOnly } from "@/lib/operator-local";
 import type { NextApiRequest, NextApiResponse } from "next";
 import { getDb } from "@/lib/db";
 import { getDailyImportCap } from "@/lib/import-jobs";
@@ -43,8 +44,9 @@ export default function handler(req: NextApiRequest, res: NextApiResponse) {
 
   return res.json({
     ...current,
+    ...(operatorOnly() ? {error:null} : {}),
     dailyCap,
-    batches,
+    batches: operatorOnly() ? batches.map(b => ({...b,error:null})) : batches,
     // Plan summary: is this list being split across days? (LinkedIn only)
     plan: isLinkedin
       ? { total, importedSoFar, remaining, exceedsCap: total > dailyCap, dailyCap }

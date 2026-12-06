@@ -1,3 +1,4 @@
+import { operatorOnly, safeIds, signedReference } from "@/lib/operator-local";
 import type { NextApiRequest, NextApiResponse } from "next";
 import { getDb } from "@/lib/db";
 
@@ -19,6 +20,10 @@ export default function handler(req: NextApiRequest, res: NextApiResponse) {
     exclude_location_substrings?: string[];
     dry_run?: boolean;
   };
+
+  if (operatorOnly() && (!safeIds(contact_ids) || titles?.length || title_patterns?.length || exclude_location_substrings?.length))
+    return res.status(400).json({error:"Select at most 5000 exact contact IDs"});
+  if (signedReference(db,"list_id",[req.query.id as string])) return res.status(409).json({error:"Signed list membership can only change through approved intake"});
 
   const conditions: string[] = [];
   const params: unknown[] = [list_id];

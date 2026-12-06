@@ -1,3 +1,4 @@
+import { operatorOnly, safeIds, signedReference } from "@/lib/operator-local";
 import type { NextApiRequest, NextApiResponse } from "next";
 import { getDb } from "@/lib/db";
 
@@ -14,6 +15,8 @@ export default function handler(req: NextApiRequest, res: NextApiResponse) {
   if (!list) return res.status(404).json({ error: "List not found" });
 
   const { contact_ids } = req.body as { contact_ids?: string[] };
+  if (operatorOnly() && !safeIds(contact_ids)) return res.status(400).json({error:"Select at most 5000 valid contact IDs"});
+  if (signedReference(db,"list_id",[req.query.id as string])) return res.status(409).json({error:"Signed list membership can only change through approved intake"});
   if (!Array.isArray(contact_ids) || contact_ids.length === 0) {
     return res.status(400).json({ error: "contact_ids[] is required." });
   }

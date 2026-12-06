@@ -19,6 +19,8 @@ test('operator can read metadata and manage local drafts without remote activati
   ['GET','/api/settings/import-cap'],['GET','/api/dashboard/stats'],['GET','/api/inbox'],
   ['POST','/api/workflows'],['PUT','/api/workflows/'+id],['POST','/api/workflows/'+id+'/steps'],
   ['DELETE','/api/workflows/'+id+'/steps/'+id],['POST','/api/accounts'],['PUT','/api/accounts/'+id],
+  ['POST','/api/integrations'],['DELETE','/api/accounts/'+id],['PATCH','/api/targets/'+id],['PUT','/api/templates/'+id],
+  ['DELETE','/api/lists/'+id],['POST','/api/lists/'+id+'/add-members'],
  ])assert.equal(operatorApi(m,p),'owner',m+' '+p);
 });
 test('external and unsupported routes remain closed even for owner',()=>{
@@ -28,6 +30,6 @@ test('external and unsupported routes remain closed even for owner',()=>{
   ['POST','/api/email-accounts/'+id+'/send-test'],['POST','/api/email-accounts/'+id+'/test'],['POST','/api/runs'],
   ['POST','/api/runs/'+id+'/enroll'],['POST','/api/runs/'+id+'/start'],['POST','/api/inbox/reply'],
   ['POST','/api/lists/'+id+'/import'],['POST','/api/lists/'+id+'/apollo-enrich'],['POST','/api/lists/'+id+'/enrich'],['GET','/api/targets/'+id+'/emails'],
-  ['POST','/api/integrations'],['DELETE','/api/accounts/'+id],['POST','/api/auth/signup'],['GET','/api/mcp'],['GET','/api/openrouter/models'],
+  ['POST','/api/auth/signup'],['GET','/api/mcp'],['GET','/api/openrouter/models'],
  ])assert.equal(operatorApi(m,p),'deny',m+' '+p);
 });

@@ -1,3 +1,4 @@
+import { operatorOnly } from "@/lib/operator-local";
 import type { NextApiRequest, NextApiResponse } from "next";
 import { getDb } from "@/lib/db";
 
@@ -37,6 +38,8 @@ export default function handler(req: NextApiRequest, res: NextApiResponse) {
   }
 
   if (req.method === "DELETE") {
+    if (operatorOnly() && db.prepare("SELECT 1 FROM runs WHERE account_id = ?").get(id))
+      return res.status(409).json({error:"This record has campaign history. Archive it or remove the reference first."});
     db.prepare("DELETE FROM accounts WHERE id = ?").run(id);
     return res.status(204).end();
   }

@@ -1,3 +1,4 @@
+import { operatorOnly, signedReference } from "@/lib/operator-local";
 import type { NextApiRequest, NextApiResponse } from "next";
 import { getDb } from "@/lib/db";
 
@@ -21,6 +22,8 @@ export default function handler(req: NextApiRequest, res: NextApiResponse) {
   }
 
   if (req.method === "PATCH") {
+    if (signedReference(db,"target_id",[id])) return res.status(409).json({error:"This contact is part of signed intake evidence"});
+    if (operatorOnly() && req.body?.email_status !== undefined) return res.status(400).json({error:"Verification status is produced by the verification pipeline"});
     const target = db.prepare("SELECT id FROM targets WHERE id = ?").get(id);
     if (!target) return res.status(404).json({ error: "Not found" });
 
@@ -56,6 +59,10 @@ export default function handler(req: NextApiRequest, res: NextApiResponse) {
   }
 
   if (req.method === "DELETE") {
+    if (signedReference(db,"target_id",[id])) return res.status(409).json({error:"This record is part of signed intake evidence"});
+    if (operatorOnly() && (db.prepare("SELECT 1 FROM logs WHERE target_id = ?").get(id) ||
+        db.prepare("SELECT 1 FROM run_profiles WHERE target_id = ?").get(id)))
+      return res.status(409).json({error:"This contact has campaign history and cannot be deleted directly"});
     const target = db.prepare("SELECT id FROM targets WHERE id = ?").get(id);
     if (!target) return res.status(404).json({ error: "Not found" });
     // Some references (run_profiles, logs) have no ON DELETE CASCADE — clear them first so the

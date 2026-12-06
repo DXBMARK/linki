@@ -1766,7 +1766,7 @@ function Wizard({
             ) : isAddContacts ? (
               <button
                 className="inline-flex items-center gap-1.5 px-6 py-1.5 rounded-lg text-sm font-medium bg-primary text-primary-content hover:bg-primary/90 transition-colors disabled:opacity-40"
-                onClick={enrollContacts}
+                data-linki-external="" onClick={enrollContacts}
                 disabled={launching || !prospectsReady || selectedTargetIds.size === 0}
               >
                 {launching
@@ -1796,7 +1796,7 @@ function Wizard({
             ) : (
               <button
                 className="inline-flex items-center gap-1.5 px-8 py-1.5 rounded-lg text-sm font-medium bg-primary text-primary-content hover:bg-primary/90 transition-colors disabled:opacity-40"
-                onClick={launch}
+                data-linki-external="" onClick={launch}
                 disabled={launching}
               >
                 {launching
@@ -2105,7 +2105,7 @@ function Wizard({
                         <button type="button" onClick={() => { setEmailPreviewIdx(idx); setConfigIdx(null); }} className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg text-sm font-medium bg-base-300/60 text-base-content/70 hover:bg-base-300 transition-colors border border-base-300/50">
                           <RiEyeLine size={14} /> Preview
                         </button>
-                        <button type="button" onClick={() => { setTestEmailIdx(idx); setTestEmailAccountId(emailAccounts.find((e) => e.is_verified)?.id ?? ""); setConfigIdx(null); }} className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg text-sm font-medium bg-warning/10 text-warning border border-warning/20 hover:bg-warning/20 transition-colors">
+                        <button type="button" data-linki-external="" onClick={() => { setTestEmailIdx(idx); setTestEmailAccountId(emailAccounts.find((e) => e.is_verified)?.id ?? ""); setConfigIdx(null); }} className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg text-sm font-medium bg-warning/10 text-warning border border-warning/20 hover:bg-warning/20 transition-colors">
                           <RiMailSendLine size={14} /> Send test
                         </button>
                       </div>
@@ -2395,7 +2395,7 @@ function Wizard({
               </button>
               <button
                 type="button"
-                onClick={sendTestEmail}
+                data-linki-external="" onClick={sendTestEmail}
                 disabled={testEmailSending || !testEmailAccountId || !testEmailTo}
                 className="inline-flex items-center gap-1.5 px-4 py-1.5 rounded-lg text-sm font-medium bg-warning text-warning-content hover:bg-warning/90 transition-colors disabled:opacity-40"
               >
@@ -3031,7 +3031,7 @@ export default function WorkflowDetailPage({
               </button>
               <button
                 className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-sm font-medium bg-base-200 text-base-content/70 border border-base-300/60 hover:border-base-300 hover:text-base-content transition-colors"
-                onClick={() => { setWizardMode("add-contacts"); setShowWizard(true); }}
+                data-linki-external="" onClick={() => { setWizardMode("add-contacts"); setShowWizard(true); }}
               >
                 <RiAddLine size={14} /> Add contacts
               </button>
@@ -3053,7 +3053,7 @@ export default function WorkflowDetailPage({
               </button>
               <button
                 className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-sm font-medium bg-base-200 text-base-content/70 border border-base-300/60 hover:border-base-300 hover:text-base-content transition-colors"
-                onClick={() => { setWizardMode("add-contacts"); setShowWizard(true); }}
+                data-linki-external="" onClick={() => { setWizardMode("add-contacts"); setShowWizard(true); }}
               >
                 <RiAddLine size={14} /> Add contacts
               </button>

@@ -1,3 +1,4 @@
+import { operatorOnly } from "@/lib/operator-local";
 import type { NextApiRequest, NextApiResponse } from "next";
 import { getDb } from "@/lib/db";
 import { encryptSecret } from "@/lib/crypto";
@@ -109,6 +110,8 @@ export default function handler(req: NextApiRequest, res: NextApiResponse) {
   }
 
   if (req.method === "DELETE") {
+    if (operatorOnly() && db.prepare("SELECT 1 FROM email_accounts WHERE parent_account_id = ?").get(id))
+      return res.status(409).json({error:"Remove the linked sender accounts first"});
     db.prepare("DELETE FROM email_accounts WHERE id = ?").run(id);
     return res.json({ ok: true });
   }

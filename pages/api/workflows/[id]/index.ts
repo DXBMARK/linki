@@ -1,3 +1,4 @@
+import { operatorOnly } from "@/lib/operator-local";
 import type { NextApiRequest, NextApiResponse } from "next";
 import { getDb } from "@/lib/db";
 
@@ -45,6 +46,8 @@ export default function handler(req: NextApiRequest, res: NextApiResponse) {
   }
 
   if (req.method === "DELETE") {
+    if (operatorOnly() && db.prepare("SELECT 1 FROM runs WHERE workflow_id = ?").get(id))
+      return res.status(409).json({error:"This record has campaign history. Archive it or remove the reference first."});
     db.prepare("DELETE FROM runs WHERE workflow_id = ?").run(id);
     db.prepare("DELETE FROM workflows WHERE id = ?").run(id);
     return res.json({ ok: true });

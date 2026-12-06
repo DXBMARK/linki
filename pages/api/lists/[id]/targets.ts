@@ -1,3 +1,4 @@
+import { operatorOnly, safeIds, signedReference } from "@/lib/operator-local";
 import type { NextApiRequest, NextApiResponse } from "next";
 import { getDb } from "@/lib/db";
 
@@ -12,6 +13,8 @@ export default function handler(req: NextApiRequest, res: NextApiResponse) {
   const db = getDb();
   const listId = req.query.id as string;
   const { target_ids } = req.body as { target_ids: string[] };
+  if (operatorOnly() && !safeIds(target_ids)) return res.status(400).json({error:"Select at most 5000 valid contact IDs"});
+  if (signedReference(db,"list_id",[req.query.id as string])) return res.status(409).json({error:"Signed list membership can only change through approved intake"});
 
   if (!Array.isArray(target_ids) || target_ids.length === 0) {
     return res.status(400).json({ error: "target_ids must be a non-empty array" });

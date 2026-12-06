@@ -171,8 +171,8 @@ export default function WorkflowsPage({ initialWorkflows }: { initialWorkflows: 
   }
 
   async function deleteWorkflow(id: string) {
-    if (managementOnlyUi()) { setDeleteId(null); toast.info("Deletion is disabled in the internal operator workspace."); return; }
-    await linkiFetch(`/api/workflows/${id}`, { method: "DELETE" });
+    const res = await linkiFetch(`/api/workflows/${id}`, { method: "DELETE" });
+    if (!res.ok) { toast.error((await res.json().catch(() => ({}))).error ?? "Could not delete campaign"); return; }
     toast.success("Campaign deleted");
     setWorkflows((prev) => prev.filter((w) => w.id !== id));
     setDeleteId(null);

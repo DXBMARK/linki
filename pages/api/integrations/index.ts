@@ -3,6 +3,8 @@ import { getDb } from "@/lib/db";
 import { deploymentProfile } from "@/lib/internal-eval-policy";
 import { encryptSecret, decryptSecret } from "@/lib/crypto";
 
+const operatorProviders = new Set(["apollo", "openrouter", "claude"]);
+
 export default function handler(req: NextApiRequest, res: NextApiResponse) {
   const db = getDb();
 
@@ -31,7 +33,8 @@ export default function handler(req: NextApiRequest, res: NextApiResponse) {
   if (req.method === "POST") {
     const { key, api_key } = req.body;
     if (!key) return res.status(400).json({ error: "key required" });
-    if (!api_key) return res.status(400).json({ error: "api_key required" });
+    if (deploymentProfile(process.env.LINKI_DEPLOYMENT_PROFILE) === "internal-operator" && (typeof key !== "string" || !operatorProviders.has(key))) return res.status(400).json({error:"Unsupported integration"});
+    if (typeof api_key !== "string" || !api_key.trim() || api_key.length > 8192) return res.status(400).json({ error: "A valid API key is required" });
     db.prepare(`
       INSERT INTO integrations (key, api_key, updated_at)
       VALUES (?, ?, datetime('now'))
@@ -43,6 +46,7 @@ export default function handler(req: NextApiRequest, res: NextApiResponse) {
   if (req.method === "DELETE") {
     const { key } = req.query;
     if (!key) return res.status(400).json({ error: "key required" });
+    if (deploymentProfile(process.env.LINKI_DEPLOYMENT_PROFILE) === "internal-operator" && (typeof key !== "string" || !operatorProviders.has(key))) return res.status(400).json({error:"Unsupported integration"});
     db.prepare("DELETE FROM integrations WHERE key = ?").run(key);
     return res.json({ ok: true });
   }

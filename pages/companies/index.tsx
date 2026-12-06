@@ -93,7 +93,8 @@ export default function CompaniesPage({ initialCompanies }: { initialCompanies: 
 
   async function deleteCompany(id: string) {
     if (!confirm("Delete this company? Contacts will be unlinked but not deleted.")) return;
-    await linkiFetch(`/api/companies/${id}`, { method: "DELETE" });
+    const res = await linkiFetch(`/api/companies/${id}`, { method: "DELETE" });
+    if (!res.ok) { toast.error((await res.json().catch(() => ({}))).error ?? "Company could not be deleted"); return; }
     toast.success("Deleted");
     setCompanies((prev) => prev.filter((c) => c.id !== id));
   }
