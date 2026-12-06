@@ -1,8 +1,8 @@
 'use strict';
-const {createServer,request}=require('node:http');
-const {createPublicKey,verify}=require('node:crypto');
-const {readFileSync}=require('node:fs');
-const {createRequire}=require('node:module');
+const {createServer,request}=process.getBuiltinModule('node:http');
+const {createPublicKey,verify}=process.getBuiltinModule('node:crypto');
+const {readFileSync}=process.getBuiltinModule('node:fs');
+const {createRequire}=process.getBuiltinModule('node:module');
 const PREFIX='/leadops/linki';
 const SESSION='__Secure-linki-auth.session-token';
 const AUTH='cf-access-jwt-assertion';
