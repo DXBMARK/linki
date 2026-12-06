@@ -1,3 +1,4 @@
+import { linkiFetch, linkiPath, managementOnlyUi } from "@/lib/app-path";
 import Head from "next/head";
 import { useState, useEffect, useSyncExternalStore } from "react";
 import { useRouter } from "next/router";
@@ -163,7 +164,7 @@ export default function SettingsPage({
   // providers inside it are filtered out of the free build (see IntegrationsTab).
   const [hasPremium, setHasPremium] = useState(true);
   useEffect(() => {
-    fetch("/api/premium-status").then((r) => r.ok ? r.json() : null)
+    linkiFetch("/api/premium-status").then((r) => r.ok ? r.json() : null)
       .then((d) => { if (d) setHasPremium(!!d.hasPremium); }).catch(() => {});
   }, []);
   const visibleTabs = TABS;
@@ -241,6 +242,7 @@ function LinkedInTab({ initialAccounts }: { initialAccounts: LiAccount[] }) {
   const [authLoading, setAuthLoading] = useState(false);
 
   function openAuthModal(account: LiAccount) {
+    if (managementOnlyUi()) { toast.info("External LinkedIn authentication is disabled."); return; }
     setAuthModal(account.id);
     setAuthMode("login");
     setLoginStage("creds");
@@ -267,7 +269,7 @@ function LinkedInTab({ initialAccounts }: { initialAccounts: LiAccount[] }) {
         : loginStage === "approve"
           ? { step: "await" }
           : { step: "verify", code: loginForm.code };
-    const res = await fetch(`/api/accounts/${authModal}/login`, {
+    const res = await linkiFetch(`/api/accounts/${authModal}/login`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(body),
@@ -297,7 +299,7 @@ function LinkedInTab({ initialAccounts }: { initialAccounts: LiAccount[] }) {
   }
 
   async function refresh() {
-    const res = await fetch("/api/accounts");
+    const res = await linkiFetch("/api/accounts");
     setAccounts(await res.json());
   }
 
@@ -326,12 +328,12 @@ function LinkedInTab({ initialAccounts }: { initialAccounts: LiAccount[] }) {
     e.preventDefault();
     setLoading(true);
     const res = editingAccount
-      ? await fetch(`/api/accounts/${editingAccount.id}`, {
+      ? await linkiFetch(`/api/accounts/${editingAccount.id}`, {
           method: "PUT",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify(form),
         })
-      : await fetch("/api/accounts", {
+      : await linkiFetch("/api/accounts", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify(form),
@@ -347,7 +349,8 @@ function LinkedInTab({ initialAccounts }: { initialAccounts: LiAccount[] }) {
 
   async function deleteAccount(id: string) {
     if (!confirm("Delete this LinkedIn account?")) return;
-    await fetch(`/api/accounts/${id}`, { method: "DELETE" });
+    const res = await linkiFetch(`/api/accounts/${id}`, { method: "DELETE" });
+    if (!res.ok) { toast.error((await res.json().catch(() => ({}))).error ?? "Account could not be deleted"); return; }
     toast.success("Deleted");
     setAccounts((prev) => prev.filter((a) => a.id !== id));
   }
@@ -356,7 +359,7 @@ function LinkedInTab({ initialAccounts }: { initialAccounts: LiAccount[] }) {
     e.preventDefault();
     if (!authModal) return;
     setAuthLoading(true);
-    const res = await fetch(`/api/accounts/${authModal}/authenticate`, {
+    const res = await linkiFetch(`/api/accounts/${authModal}/authenticate`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(authForm),
@@ -409,7 +412,7 @@ function LinkedInTab({ initialAccounts }: { initialAccounts: LiAccount[] }) {
                 </span>
                 <button
                   className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-medium bg-primary/10 text-primary border border-primary/20 hover:bg-primary/20 transition-colors"
-                  onClick={() => openAuthModal(a)}
+                  data-linki-external="" onClick={() => openAuthModal(a)}
                 >
                   <RiShieldKeyholeLine size={12} /> Authenticate
                 </button>
@@ -710,7 +713,7 @@ function EmailTab({ initialAccounts }: { initialAccounts: EmailAccount[] }) {
   const pageParents = parents.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE);
 
   async function refresh() {
-    const res = await fetch("/api/email-accounts");
+    const res = await linkiFetch("/api/email-accounts");
     const data = await res.json() as EmailAccount[];
     setAccounts(data);
     setViewingParent((parent) => parent && data.some((a) => a.parent_account_id === parent.id) ? parent : null);
@@ -734,7 +737,7 @@ function EmailTab({ initialAccounts }: { initialAccounts: EmailAccount[] }) {
       return;
     }
     setSenderLoading(true);
-    const res = await fetch("/api/email-accounts", {
+    const res = await linkiFetch("/api/email-accounts", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
@@ -868,14 +871,14 @@ function EmailTab({ initialAccounts }: { initialAccounts: EmailAccount[] }) {
 
     let res: Response;
     if (editingAccount) {
-      res = await fetch(`/api/email-accounts/${editingAccount.id}`, {
+      res = await linkiFetch(`/api/email-accounts/${editingAccount.id}`, {
         method: "PUT",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(body),
       });
     } else {
       if (!form.password) { toast.error("SMTP password is required"); setLoading(false); return; }
-      res = await fetch("/api/email-accounts", {
+      res = await linkiFetch("/api/email-accounts", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ ...body, password: form.password }),
@@ -891,8 +894,9 @@ function EmailTab({ initialAccounts }: { initialAccounts: EmailAccount[] }) {
   }
 
   async function testConnection(id: string) {
+    if (managementOnlyUi()) { toast.info("External email connections are disabled."); return; }
     setTestingId(id);
-    const res = await fetch(`/api/email-accounts/${id}/test`, { method: "POST" });
+    const res = await linkiFetch(`/api/email-accounts/${id}/test`, { method: "POST" });
     setTestingId(null);
     const data = await res.json();
     if (data.smtp?.ok === false) {
@@ -916,7 +920,8 @@ function EmailTab({ initialAccounts }: { initialAccounts: EmailAccount[] }) {
       ? `Delete "${a.name}"? This also removes ${kids} sender${kids > 1 ? "s" : ""} grouped under it.`
       : `Delete this email account?`;
     if (!confirm(msg)) return;
-    await fetch(`/api/email-accounts/${a.id}`, { method: "DELETE" });
+    const res = await linkiFetch(`/api/email-accounts/${a.id}`, { method: "DELETE" });
+    if (!res.ok) { toast.error((await res.json().catch(() => ({}))).error ?? "Mailbox could not be deleted"); return; }
     toast.success("Deleted");
     refresh();
   }
@@ -979,7 +984,7 @@ function EmailTab({ initialAccounts }: { initialAccounts: EmailAccount[] }) {
                     )}
                     <button
                       className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-medium bg-primary/10 text-primary border border-primary/20 hover:bg-primary/20 transition-colors disabled:opacity-50"
-                      onClick={() => testConnection(a.id)}
+                      data-linki-external="" onClick={() => testConnection(a.id)}
                       disabled={testingId === a.id}
                     >
                       {testingId === a.id ? <span className="loading loading-spinner loading-xs" /> : <RiShieldCheckLine size={12} />}
@@ -1447,7 +1452,7 @@ function EmailTab({ initialAccounts }: { initialAccounts: EmailAccount[] }) {
                     )}
                     <button
                       className="inline-flex items-center gap-1 px-2 py-1 rounded-md text-[11px] font-medium bg-primary/10 text-primary border border-primary/20 hover:bg-primary/20 transition-colors disabled:opacity-50"
-                      onClick={() => testConnection(s.id)}
+                      data-linki-external="" onClick={() => testConnection(s.id)}
                       disabled={testingId === s.id}
                     >
                       {testingId === s.id ? <span className="loading loading-spinner loading-xs" /> : <RiShieldCheckLine size={11} />}
@@ -1496,7 +1501,7 @@ function TemplatesTab({ initialTemplates }: { initialTemplates: Template[] }) {
   const [loading, setLoading] = useState(false);
 
   async function refresh() {
-    const res = await fetch("/api/templates");
+    const res = await linkiFetch("/api/templates");
     setTemplates(await res.json());
   }
 
@@ -1506,8 +1511,8 @@ function TemplatesTab({ initialTemplates }: { initialTemplates: Template[] }) {
   async function save(e: React.FormEvent) {
     e.preventDefault();
     setLoading(true);
-    const url = editing ? `/api/templates/${editing.id}` : "/api/templates";
-    const res = await fetch(url, {
+    const url: `/api/${string}` = editing ? `/api/templates/${editing.id}` : "/api/templates";
+    const res = await linkiFetch(url, {
       method: editing ? "PUT" : "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(form),
@@ -1521,7 +1526,8 @@ function TemplatesTab({ initialTemplates }: { initialTemplates: Template[] }) {
 
   async function del(id: number) {
     if (!confirm("Delete this template?")) return;
-    await fetch(`/api/templates/${id}`, { method: "DELETE" });
+    const res = await linkiFetch(`/api/templates/${id}`, { method: "DELETE" });
+    if (!res.ok) { toast.error((await res.json().catch(() => ({}))).error ?? "Template could not be deleted"); return; }
     toast.success("Deleted");
     setTemplates((prev) => prev.filter((t) => t.id !== id));
   }
@@ -1656,7 +1662,7 @@ function IntegrationsTab({ hasPremium }: { hasPremium: boolean }) {
   const [saving, setSaving] = useState(false);
 
   useEffect(() => {
-    fetch("/api/integrations")
+    linkiFetch("/api/integrations")
       .then((r) => r.json())
       .then((rows: { key: string; api_key_masked: string | null; configured: boolean }[]) => {
         const m: Record<string, { masked: string | null; configured: boolean }> = {};
@@ -1670,14 +1676,14 @@ function IntegrationsTab({ hasPremium }: { hasPremium: boolean }) {
     e.preventDefault();
     if (!apiKeyInput.trim()) return;
     setSaving(true);
-    const res = await fetch("/api/integrations", {
+    const res = await linkiFetch("/api/integrations", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ key, api_key: apiKeyInput.trim() }),
     });
     setSaving(false);
     if (!res.ok) { toast.error("Failed to save"); return; }
-    const masked = "••••••••" + apiKeyInput.trim().slice(-4);
+    const masked = managementOnlyUi() ? "••••••••" : "••••••••" + apiKeyInput.trim().slice(-4);
     setConfiguredMap((m) => ({ ...m, [key]: { masked, configured: true } }));
     setEditingKey(null);
     setApiKeyInput("");
@@ -1685,7 +1691,8 @@ function IntegrationsTab({ hasPremium }: { hasPremium: boolean }) {
   }
 
   async function remove(key: string) {
-    await fetch(`/api/integrations?key=${key}`, { method: "DELETE" });
+    const res = await linkiFetch(`/api/integrations?key=${key}`, { method: "DELETE" });
+    if (!res.ok) { toast.error("Could not remove integration settings"); return; }
     setConfiguredMap((m) => ({ ...m, [key]: { masked: null, configured: false } }));
     toast.success("Integration removed");
   }
@@ -1776,7 +1783,7 @@ function IntegrationsTab({ hasPremium }: { hasPremium: boolean }) {
 // AI agent. Premium-only (ee/mcp) — hidden entirely when hasPremium is false.
 
 function subscribeOrigin() { return () => {}; }
-function browserMcpUrl() { return `${window.location.origin}/api/mcp`; }
+function browserMcpUrl() { return `${window.location.origin}${linkiPath("/api/mcp")}`; }
 
 function McpCard() {
   const [expanded, setExpanded] = useState(false);
@@ -1866,13 +1873,13 @@ function GeneralTab({ hasPremium }: { hasPremium: boolean }) {
   const [capSaving, setCapSaving] = useState(false);
 
   useEffect(() => {
-    fetch("/api/settings/import-cap").then((r) => r.json()).then((d) => setImportCap(d.cap ?? 1500)).catch(() => {});
+    linkiFetch("/api/settings/import-cap").then((r) => r.json()).then((d) => setImportCap(d.cap ?? 1500)).catch(() => {});
   }, []);
 
   async function saveImportCap(e: React.FormEvent) {
     e.preventDefault();
     setCapSaving(true);
-    const res = await fetch("/api/settings/import-cap", {
+    const res = await linkiFetch("/api/settings/import-cap", {
       method: "PUT",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ cap: Number(importCap) }),
@@ -1886,7 +1893,7 @@ function GeneralTab({ hasPremium }: { hasPremium: boolean }) {
     e.preventDefault();
     if (form.newPassword !== form.confirmPassword) { toast.error("Passwords don't match"); return; }
     setLoading(true);
-    const res = await fetch("/api/auth/change-password", {
+    const res = await linkiFetch("/api/auth/change-password", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ currentPassword: form.currentPassword, newPassword: form.newPassword }),
@@ -1942,13 +1949,18 @@ function GeneralTab({ hasPremium }: { hasPremium: boolean }) {
           className="w-full px-3 py-1.5 rounded-lg text-sm bg-base-300 border border-base-300/80 text-base-content focus:outline-none focus:border-primary/50 cursor-pointer"
           defaultValue=""
           onChange={(e) => {
-            const page = e.target.value as TourPage;
-            if (!page) return;
-            e.target.value = "";
-            if (page === "settings") {
-              replayPageTour(page);
-            } else {
-              router.push(page === "dashboard" ? "/" : `/${page}`).then(() => setTimeout(() => replayPageTour(page), 400));
+            const selection = e.currentTarget.value;
+            e.currentTarget.value = "";
+            const navigate = (path: string, page: TourPage) =>
+              void router.push(path).then(() => setTimeout(() => replayPageTour(page), 400));
+            switch (selection) {
+              case "dashboard": navigate("/", "dashboard"); break;
+              case "lists": navigate("/lists", "lists"); break;
+              case "contacts": navigate("/contacts", "contacts"); break;
+              case "companies": navigate("/companies", "companies"); break;
+              case "workflows": navigate("/workflows", "workflows"); break;
+              case "inbox": navigate("/inbox", "inbox"); break;
+              case "settings": replayPageTour("settings"); break;
             }
           }}
         >
@@ -1965,7 +1977,7 @@ function GeneralTab({ hasPremium }: { hasPremium: boolean }) {
           <RiLockPasswordLine size={13} className="text-base-content/40" />
           <p className="text-xs font-medium text-base-content/40 uppercase tracking-wide">Change password</p>
         </div>
-        <form onSubmit={handleChangePassword} className="flex flex-col gap-3">
+        <form data-linki-external="" onSubmit={handleChangePassword} className="flex flex-col gap-3">
           <div>
             <label className="label text-xs text-base-content/50 pb-1">Current password</label>
             <input type="password" className="input input-bordered input-sm w-full bg-base-300/50" placeholder="Current password" value={form.currentPassword} onChange={(e) => setForm({ ...form, currentPassword: e.target.value })} required />

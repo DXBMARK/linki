@@ -1,3 +1,4 @@
+import { linkiFetch } from "@/lib/app-path";
 import Head from "next/head";
 import Link from "next/link";
 import { useState, useEffect, useRef } from "react";
@@ -108,7 +109,7 @@ function ReplyModal({ reply, onClose, onActionDone, hasPremium }: ReplyModalProp
     if (!reply.reply_id) return;
     setActing("reclassify");
     try {
-      const r = await fetch(`/api/inbox/${reply.reply_id}/reclassify`, { method: "POST" });
+      const r = await linkiFetch(`/api/inbox/${reply.reply_id}/reclassify`, { method: "POST" });
       const d = await r.json();
       if (!r.ok) throw new Error(d.error ?? "Reclassify failed");
       toast.success("Reclassified");
@@ -125,7 +126,7 @@ function ReplyModal({ reply, onClose, onActionDone, hasPremium }: ReplyModalProp
     if (!reply.reply_id) return;
     setActing("cancel");
     try {
-      const r = await fetch(`/api/inbox/${reply.reply_id}/cancel-followup`, { method: "POST" });
+      const r = await linkiFetch(`/api/inbox/${reply.reply_id}/cancel-followup`, { method: "POST" });
       const d = await r.json();
       if (!r.ok) throw new Error(d.error ?? "Cancel failed");
       toast.success("Follow-up cancelled");
@@ -142,7 +143,7 @@ function ReplyModal({ reply, onClose, onActionDone, hasPremium }: ReplyModalProp
     if (!reply.email_account_id || !reply.email) return;
     const controller = new AbortController();
     const params = new URLSearchParams({ targetId: reply.id, emailAccountId: reply.email_account_id });
-    fetch(`/api/inbox/thread?${params}`, { signal: controller.signal })
+    linkiFetch(`/api/inbox/thread?${params}`, { signal: controller.signal })
       .then((r) => {
         if (!r.ok) throw new Error("Failed to load thread");
         return r.json();
@@ -169,7 +170,7 @@ function ReplyModal({ reply, onClose, onActionDone, hasPremium }: ReplyModalProp
     if (!replyText.trim() || !reply.email || !reply.email_account_id) return;
     setSending(true);
     try {
-      const r = await fetch("/api/inbox/reply", {
+      const r = await linkiFetch("/api/inbox/reply", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
@@ -252,7 +253,7 @@ function ReplyModal({ reply, onClose, onActionDone, hasPremium }: ReplyModalProp
             <div className="flex items-center gap-2 pt-0.5">
               {hasPremium && (
                 <button
-                  onClick={handleReclassify}
+                  data-linki-external="" onClick={handleReclassify}
                   disabled={acting !== null}
                   className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-medium bg-base-300/50 text-base-content/70 hover:bg-base-300 disabled:opacity-40 transition-colors"
                 >
@@ -262,7 +263,7 @@ function ReplyModal({ reply, onClose, onActionDone, hasPremium }: ReplyModalProp
               )}
               {scheduledFor && (
                 <button
-                  onClick={handleCancelFollowup}
+                  data-linki-external="" onClick={handleCancelFollowup}
                   disabled={acting !== null}
                   className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-medium bg-error/10 text-error hover:bg-error/20 disabled:opacity-40 transition-colors"
                 >
@@ -330,7 +331,7 @@ function ReplyModal({ reply, onClose, onActionDone, hasPremium }: ReplyModalProp
             />
             <div className="flex justify-end">
               <button
-                onClick={handleSend}
+                data-linki-external="" onClick={handleSend}
                 disabled={!replyText.trim() || sending}
                 className="inline-flex items-center gap-1.5 px-4 py-1.5 rounded-lg text-sm font-medium bg-primary text-primary-content hover:bg-primary/90 disabled:opacity-40 disabled:cursor-not-allowed transition-colors"
               >
@@ -360,14 +361,14 @@ export default function InboxPage() {
   // shown; only the AI action controls are gated behind an upgrade.
   const [hasPremium, setHasPremium] = useState(true);
   useEffect(() => {
-    fetch("/api/premium-status").then((r) => r.ok ? r.json() : null)
+    linkiFetch("/api/premium-status").then((r) => r.ok ? r.json() : null)
       .then((d) => { if (d) setHasPremium(!!d.hasPremium); }).catch(() => {});
   }, []);
 
   async function handleBackfill() {
     setBackfilling(true);
     try {
-      const r = await fetch("/api/inbox/backfill", { method: "POST" });
+      const r = await linkiFetch("/api/inbox/backfill", { method: "POST" });
       const d = await r.json();
       if (!r.ok) throw new Error(d.error ?? "Backfill failed");
       toast.success(
@@ -386,7 +387,7 @@ export default function InboxPage() {
   async function handleReclassifyAll() {
     setReclassifyingAll(true);
     try {
-      const r = await fetch("/api/inbox/reclassify-all", { method: "POST" });
+      const r = await linkiFetch("/api/inbox/reclassify-all", { method: "POST" });
       const d = await r.json();
       if (!r.ok) throw new Error(d.error ?? "Reclassify failed");
       toast.success(
@@ -406,7 +407,7 @@ export default function InboxPage() {
     setLoading(true);
     const params = new URLSearchParams();
     if (channel !== "all") params.set("channel", channel);
-    fetch(`/api/inbox?${params}`)
+    linkiFetch(`/api/inbox?${params}`)
       .then((r) => r.json())
       .then((d) => setReplies(d.replies ?? []))
       .finally(() => setLoading(false));
@@ -463,7 +464,7 @@ export default function InboxPage() {
           {hasPremium ? (
             <>
               <button
-                onClick={handleBackfill}
+                data-linki-external="" onClick={handleBackfill}
                 disabled={backfilling}
                 title="Fetch + classify historic replies that predate the classifier (no dispatch)"
                 className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium bg-base-200 border border-base-300/50 text-base-content/70 hover:bg-base-300/50 disabled:opacity-40 disabled:cursor-not-allowed transition-colors"
@@ -472,7 +473,7 @@ export default function InboxPage() {
                 {backfilling ? "Backfilling…" : "Backfill"}
               </button>
               <button
-                onClick={handleReclassifyAll}
+                data-linki-external="" onClick={handleReclassifyAll}
                 disabled={reclassifyingAll}
                 title="Re-run the classifier on unclassified or failed replies (no dispatch)"
                 className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium bg-base-200 border border-base-300/50 text-base-content/70 hover:bg-base-300/50 disabled:opacity-40 disabled:cursor-not-allowed transition-colors"

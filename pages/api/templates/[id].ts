@@ -1,3 +1,4 @@
+import { operatorOnly } from "@/lib/operator-local";
 import type { NextApiRequest, NextApiResponse } from "next";
 import { getDb } from "@/lib/db";
 
@@ -20,6 +21,9 @@ export default function handler(req: NextApiRequest, res: NextApiResponse) {
   }
 
   if (req.method === "DELETE") {
+    if (operatorOnly() && (db.prepare("SELECT 1 FROM workflow_steps WHERE template_id = ?").get(id) ||
+         db.prepare("SELECT 1 FROM workflow_step_templates WHERE template_id = ?").get(id)))
+      return res.status(409).json({error:"Template is used by a workflow step"});
     db.prepare("DELETE FROM templates WHERE id = ?").run(id);
     return res.status(204).end();
   }

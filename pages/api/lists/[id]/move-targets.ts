@@ -1,3 +1,4 @@
+import { operatorOnly, safeIds, signedReference } from "@/lib/operator-local";
 import type { NextApiRequest, NextApiResponse } from "next";
 import { getDb } from "@/lib/db";
 
@@ -16,6 +17,7 @@ export default function handler(req: NextApiRequest, res: NextApiResponse) {
     target_ids: string[];
     destination_list_id: string;
   };
+  if (operatorOnly() && (!safeIds(target_ids)||!safeIds([destination_list_id]))) return res.status(400).json({error:"Select valid source contacts and a destination list"});
 
   if (!Array.isArray(target_ids) || target_ids.length === 0)
     return res.status(400).json({ error: "target_ids must be a non-empty array" });
@@ -27,19 +29,25 @@ export default function handler(req: NextApiRequest, res: NextApiResponse) {
   const dest = db.prepare("SELECT id FROM lists WHERE id = ?").get(destination_list_id);
   if (!dest) return res.status(404).json({ error: "Destination list not found" });
 
-  const placeholders = target_ids.map(() => "?").join(",");
+  const selected = [...new Set(target_ids)];
+  const placeholders = selected.map(() => "?").join(",");
+  if (operatorOnly()) {
+    if (signedReference(db,"list_id",[sourceListId,destination_list_id])) return res.status(409).json({error:"Signed list membership can only change through approved intake"});
+    const row=db.prepare(`SELECT COUNT(*) AS n FROM list_targets WHERE list_id=? AND target_id IN (${placeholders})`).get(sourceListId,...selected) as {n:number};
+    if(row.n!==selected.length)return res.status(409).json({error:"At least one contact is not in the source list"});
+  }
 
   db.transaction(() => {
     db.prepare(
       `DELETE FROM list_targets WHERE list_id = ? AND target_id IN (${placeholders})`
-    ).run(sourceListId, ...target_ids);
+    ).run(sourceListId, ...selected);
 
-    for (const tid of target_ids) {
+    for (const tid of selected) {
       db.prepare(
         `INSERT OR IGNORE INTO list_targets (list_id, target_id) VALUES (?, ?)`
       ).run(destination_list_id, tid);
     }
   })();
 
-  return res.json({ moved: target_ids.length });
+  return res.json({ moved: selected.length });
 }

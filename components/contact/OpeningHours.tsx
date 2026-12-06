@@ -1,3 +1,4 @@
+import { linkiFetch } from "@/lib/app-path";
 import { useEffect, useState } from "react";
 import { toast } from "sonner";
 import { RiCloseLine, RiAddLine } from "react-icons/ri";
@@ -19,12 +20,12 @@ export default function OpeningHours({ targetId, initialTimezone }: { targetId: 
   const [to, setTo] = useState("12:00");
 
   useEffect(() => {
-    fetch(`/api/targets/${targetId}/hours`).then((r) => r.ok ? r.json() : null)
+    linkiFetch(`/api/targets/${targetId}/hours`).then((r) => r.ok ? r.json() : null)
       .then((d) => { if (d) setSlots(d.slots); }).catch(() => {});
   }, [targetId]);
 
   async function saveSlots(next: Slot[]) {
-    const res = await fetch(`/api/targets/${targetId}/hours`, {
+    const res = await linkiFetch(`/api/targets/${targetId}/hours`, {
       method: "PUT",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ slots: next }),
@@ -34,7 +35,7 @@ export default function OpeningHours({ targetId, initialTimezone }: { targetId: 
   }
 
   async function saveTz() {
-    const res = await fetch(`/api/targets/${targetId}`, {
+    const res = await linkiFetch(`/api/targets/${targetId}`, {
       method: "PATCH",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ timezone: tz }),

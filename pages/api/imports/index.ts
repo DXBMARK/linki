@@ -1,5 +1,6 @@
 import type { NextApiRequest, NextApiResponse } from "next";
 import { getDb } from "@/lib/db";
+import { deploymentProfile } from "@/lib/internal-eval-policy";
 import { getDailyImportCap, importedToday } from "@/lib/import-jobs";
 
 /** GET — all import jobs (active first), with list names, for the Jobs panel. */
@@ -25,7 +26,8 @@ export default function handler(req: NextApiRequest, res: NextApiResponse) {
   `).all();
 
   return res.json({
-    jobs,
+    jobs: deploymentProfile(process.env.LINKI_DEPLOYMENT_PROFILE) === "internal-operator"
+      ? jobs.map(job => ({...(job as object), error:null})) : jobs,
     dailyCap: getDailyImportCap(db),
     importedToday: importedToday(db),
   });

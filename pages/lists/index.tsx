@@ -1,3 +1,4 @@
+import { linkiFetch } from "@/lib/app-path";
 import Head from "next/head";
 import { useState, useEffect, useRef } from "react";
 import { GetServerSideProps } from "next";
@@ -69,7 +70,7 @@ export default function ListsPage({ initialLists }: { initialLists: List[] }) {
     let alive = true;
     async function poll() {
       try {
-        const r = await fetch("/api/imports");
+        const r = await linkiFetch("/api/imports");
         const data = await r.json();
         if (!alive) return;
         setJobs(data.jobs ?? []);
@@ -78,7 +79,7 @@ export default function ListsPage({ initialLists }: { initialLists: List[] }) {
         // A batch just finished → refresh list counts
         const running = (data.jobs ?? []).filter((j: ImportJob) => j.status === "running").length;
         if (running < prevRunningRef.current) {
-          fetch("/api/lists").then((lr) => lr.json()).then((d) => { if (alive) setLists(d); }).catch(() => {});
+          linkiFetch("/api/lists").then((lr) => lr.json()).then((d) => { if (alive) setLists(d); }).catch(() => {});
         }
         prevRunningRef.current = running;
       } catch { /* ignore */ }
@@ -90,7 +91,7 @@ export default function ListsPage({ initialLists }: { initialLists: List[] }) {
 
   async function cancelImport(id: string) {
     if (!confirm("Cancel this import? A running batch stops at its next page.")) return;
-    await fetch(`/api/imports/${id}/cancel`, { method: "POST" });
+    await linkiFetch(`/api/imports/${id}/cancel`, { method: "POST" });
     toast.success("Import canceled");
   }
 
@@ -99,14 +100,14 @@ export default function ListsPage({ initialLists }: { initialLists: List[] }) {
   for (const j of jobs) if (j.status === "running") runningByList[j.list_id] = j;
 
   async function refresh() {
-    const res = await fetch("/api/lists");
+    const res = await linkiFetch("/api/lists");
     setLists(await res.json());
   }
 
   async function createList(e: React.FormEvent) {
     e.preventDefault();
     setLoading(true);
-    const res = await fetch("/api/lists", {
+    const res = await linkiFetch("/api/lists", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(form),
@@ -121,7 +122,8 @@ export default function ListsPage({ initialLists }: { initialLists: List[] }) {
 
   async function deleteList(id: string) {
     if (!confirm("Delete this list and all its leads?")) return;
-    await fetch(`/api/lists/${id}`, { method: "DELETE" });
+    const res = await linkiFetch(`/api/lists/${id}`, { method: "DELETE" });
+    if (!res.ok) { toast.error((await res.json().catch(() => ({}))).error ?? "List could not be deleted"); return; }
     toast.success("List deleted");
     setLists((prev) => prev.filter((l) => l.id !== id));
   }

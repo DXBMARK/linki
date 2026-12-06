@@ -1,3 +1,4 @@
+import { linkiFetch } from "@/lib/app-path";
 import Head from "next/head";
 import { useEffect, useState, useRef } from "react";
 import { FiUserPlus, FiMessageSquare, FiEye, FiRepeat, FiUsers, FiRefreshCw } from "react-icons/fi";
@@ -303,7 +304,7 @@ function LinkedInCard({
     if (!accountId) return;
     setSyncing(true); setSyncError(null);
     try {
-      const res = await fetch(`/api/accounts/${accountId}/li-stats`, { method: "POST" });
+      const res = await linkiFetch(`/api/accounts/${accountId}/li-stats`, { method: "POST" });
       const data = await res.json();
       if (!res.ok) throw new Error(data.error ?? "Sync failed");
       setLiStats(data);
@@ -481,7 +482,7 @@ export default function Dashboard() {
   const [workflowId, setWorkflowId] = useState("");
 
   useEffect(() => {
-    fetch("/api/accounts")
+    linkiFetch("/api/accounts")
       .then(r => r.json())
       .then((accounts: AccountRow[]) => {
         const auth = accounts.find(a => a.is_authenticated === 1);
@@ -491,7 +492,7 @@ export default function Dashboard() {
   }, []);
 
   useEffect(() => {
-    fetch("/api/premium-status").then((r) => r.ok ? r.json() : null)
+    linkiFetch("/api/premium-status").then((r) => r.ok ? r.json() : null)
       .then((d) => { if (d) setHasPremium(!!d.hasPremium); }).catch(() => {});
   }, []);
 
@@ -502,8 +503,8 @@ export default function Dashboard() {
     if (workflowId) params.set("workflow_id", workflowId);
 
     Promise.all([
-      fetch(`/api/dashboard/stats?${params}`).then(r => r.json()),
-      fetch(`/api/dashboard/agent-stats?days=${days}`).then(r => r.json()),
+      linkiFetch(`/api/dashboard/stats?${params}`).then(r => r.json()),
+      linkiFetch(`/api/dashboard/agent-stats?days=${days}`).then(r => r.json()),
     ])
       .then(([s, a]) => { if (!cancelled) { setStats(s); setAgentStats(a); } })
       .catch(() => { if (!cancelled) setError(true); });

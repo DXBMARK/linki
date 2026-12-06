@@ -1,3 +1,4 @@
+import { linkiFetch } from "@/lib/app-path";
 import { useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 import { RiCloseLine, RiSendPlaneLine } from "react-icons/ri";
@@ -20,7 +21,7 @@ export default function SendEmailModal({ targetId, toName, toEmail, onClose, onS
   const subjectRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
-    fetch("/api/email-accounts").then((r) => r.json()).then((list: Account[]) => {
+    linkiFetch("/api/email-accounts").then((r) => r.json()).then((list: Account[]) => {
       setAccounts(list);
       try {
         const last = localStorage.getItem("linki.sendEmail.account");
@@ -38,7 +39,7 @@ export default function SendEmailModal({ targetId, toName, toEmail, onClose, onS
   async function send() {
     if (!accountId || !subject.trim() || !body.trim()) return;
     setSending(true);
-    const res = await fetch(`/api/targets/${targetId}/emails`, {
+    const res = await linkiFetch(`/api/targets/${targetId}/emails`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ email_account_id: accountId, subject: subject.trim(), body }),

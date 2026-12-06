@@ -1,3 +1,4 @@
+import { linkiSessionTokenOptions } from "@/lib/linki-auth-path";
 import type { NextApiRequest, NextApiResponse } from "next";
 import { getToken } from "next-auth/jwt";
 import { getDb } from "@/lib/db";
@@ -22,7 +23,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   if (!secret || secret.trim().length < 32 || req.headers.authorization) {
     return res.status(401).json({ error: "Browser session required" });
   }
-  const token = await getToken({ req, secret }).catch(() => null);
+  const token = await getToken({ req, secret, ...linkiSessionTokenOptions() }).catch(() => null);
   if (typeof token?.sub !== "string" || !token.sub) {
     return res.status(401).json({ error: "Browser session required" });
   }

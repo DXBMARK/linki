@@ -1,3 +1,4 @@
+import { linkiFetch, managementOnlyUi } from "@/lib/app-path";
 import Head from "next/head";
 import { useState } from "react";
 import { GetServerSideProps } from "next";
@@ -158,7 +159,7 @@ export default function WorkflowsPage({ initialWorkflows }: { initialWorkflows: 
   async function createWorkflow(e: React.FormEvent) {
     e.preventDefault();
     setLoading(true);
-    const res = await fetch("/api/workflows", {
+    const res = await linkiFetch("/api/workflows", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(form),
@@ -166,18 +167,23 @@ export default function WorkflowsPage({ initialWorkflows }: { initialWorkflows: 
     setLoading(false);
     if (!res.ok) { toast.error("Failed to create campaign"); return; }
     const { id } = await res.json();
-    router.push(`/workflows/${id}?setup=1`);
+    if (typeof id !== "string" || !/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(id)) {
+      toast.error("Invalid campaign ID returned");
+      return;
+    }
+    void router.push({ pathname: "/workflows/[id]", query: managementOnlyUi() ? { id } : { id, setup: "1" } });
   }
 
   async function deleteWorkflow(id: string) {
-    await fetch(`/api/workflows/${id}`, { method: "DELETE" });
+    const res = await linkiFetch(`/api/workflows/${id}`, { method: "DELETE" });
+    if (!res.ok) { toast.error((await res.json().catch(() => ({}))).error ?? "Could not delete campaign"); return; }
     toast.success("Campaign deleted");
     setWorkflows((prev) => prev.filter((w) => w.id !== id));
     setDeleteId(null);
   }
 
   async function duplicateWorkflow(id: string, name: string) {
-    const res = await fetch(`/api/workflows/${id}/duplicate`, { method: "POST" });
+    const res = await linkiFetch(`/api/workflows/${id}/duplicate`, { method: "POST" });
     if (!res.ok) { toast.error("Failed to duplicate"); return; }
     const { id: newId } = await res.json();
     toast.success(`"${name} (copy)" created`);
@@ -185,7 +191,7 @@ export default function WorkflowsPage({ initialWorkflows }: { initialWorkflows: 
   }
 
   async function toggleArchive(id: string, archive: boolean) {
-    await fetch(`/api/workflows/${id}`, {
+    await linkiFetch(`/api/workflows/${id}`, {
       method: "PATCH",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ is_archived: archive }),
@@ -195,13 +201,15 @@ export default function WorkflowsPage({ initialWorkflows }: { initialWorkflows: 
   }
 
   async function pauseRun(workflowId: string, runId: string) {
-    await fetch(`/api/runs/${runId}`, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ status: "paused" }) });
+    if (managementOnlyUi()) { toast.info("Campaign execution is disabled."); return; }
+    await linkiFetch(`/api/runs/${runId}`, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ status: "paused" }) });
     toast.success("Paused");
     setWorkflows((prev) => prev.map((w) => w.id === workflowId ? { ...w, active_status: "paused" } : w));
   }
 
   async function resumeRun(workflowId: string, runId: string) {
-    await fetch(`/api/runs/${runId}/start`, { method: "POST" });
+    if (managementOnlyUi()) { toast.info("Campaign execution is disabled."); return; }
+    await linkiFetch(`/api/runs/${runId}/start`, { method: "POST" });
     toast.success("Resumed");
     setWorkflows((prev) => prev.map((w) => w.id === workflowId ? { ...w, active_status: "running" } : w));
   }

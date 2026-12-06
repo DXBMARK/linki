@@ -1,3 +1,4 @@
+import { linkiSessionTokenOptions } from "@/lib/linki-auth-path";
 import { getToken } from "next-auth/jwt";
 import type { NextRequest } from "next/server";
 
@@ -21,7 +22,7 @@ export async function isAuthenticated(req: NextRequest): Promise<boolean> {
   if (!secret || secret.trim().length < 32) return false;
   if (await hasValidInternalSecret(req)) return true;
   try {
-    const token = await getToken({ req, secret });
+    const token = await getToken({ req, secret, ...linkiSessionTokenOptions() });
     return typeof token?.sub === "string" && token.sub.length > 0;
   } catch { return false; }
 }

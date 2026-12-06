@@ -1,3 +1,5 @@
+import { linkiBasePath, linkiPath } from "@/lib/app-path";
+import { linkiSafeCallback, linkiScopedCookies } from "@/lib/linki-auth-path";
 import NextAuth, { NextAuthOptions } from "next-auth";
 import CredentialsProvider from "next-auth/providers/credentials";
 import bcrypt from "bcryptjs";
@@ -20,7 +22,7 @@ export const authOptions: NextAuthOptions = {
         const profile = deploymentProfile(process.env.LINKI_DEPLOYMENT_PROFILE);
         if (profile === "invalid") return null;
         const owner = evaluationOwner(process.env.LINKI_EVALUATION_OWNER_ID, process.env.NEXTAUTH_SECRET);
-        if (profile === "data-only" && !owner) return null;
+        if (profile !== "normal" && !owner) return null;
 
         // Throttle login attempts per IP — this is the password brute-force surface.
         if (isRateLimited(req, "login", 10, 15 * 60 * 1000)) {
@@ -33,7 +35,7 @@ export const authOptions: NextAuthOptions = {
           .get(credentials.email) as UserRow | undefined;
 
         if (!user) return null;
-        if (profile === "data-only" && !isEvaluationOwner(user.id, owner)) return null;
+        if (profile !== "normal" && !isEvaluationOwner(user.id, owner)) return null;
 
         const valid = await bcrypt.compare(credentials.password, user.password_hash);
         if (!valid) return null;
@@ -43,8 +45,12 @@ export const authOptions: NextAuthOptions = {
     }),
   ],
   pages: {
-    signIn: "/login",
+    signIn: linkiPath("/login"),
   },
+  ...(linkiBasePath ? {
+    cookies: linkiScopedCookies(),
+    callbacks: { redirect: ({ url }: { url: string }) => linkiSafeCallback(url) },
+  } : {}),
   session: {
     strategy: "jwt",
   },

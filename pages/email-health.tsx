@@ -1,3 +1,4 @@
+import { linkiFetch } from "@/lib/app-path";
 import Head from "next/head";
 import { useEffect, useState, useCallback } from "react";
 import { RiMailLine, RiRefreshLine, RiShieldCheckLine, RiAlertLine } from "react-icons/ri";
@@ -48,7 +49,7 @@ export default function EmailHealth() {
 
   useEffect(() => {
     const controller = new AbortController();
-    fetch("/api/email-health", { signal: controller.signal })
+    linkiFetch("/api/email-health", { signal: controller.signal })
       .then((r) => {
         if (!r.ok) throw new Error("Failed to load email health");
         return r.json();

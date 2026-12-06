@@ -36,8 +36,10 @@ export default function handler(req: NextApiRequest, res: NextApiResponse) {
 
   if (req.method === "DELETE") {
     // Unlink contacts first, then delete company
-    db.prepare("UPDATE targets SET company_id = NULL WHERE company_id = ?").run(id);
-    db.prepare("DELETE FROM companies WHERE id = ?").run(id);
+    db.transaction(() => {
+      db.prepare("UPDATE targets SET company_id = NULL WHERE company_id = ?").run(id);
+      db.prepare("DELETE FROM companies WHERE id = ?").run(id);
+    })();
     return res.json({ ok: true });
   }
 

@@ -1,3 +1,4 @@
+import { linkiFetch } from "@/lib/app-path";
 import { useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 import { RiCloseLine } from "react-icons/ri";
@@ -41,7 +42,7 @@ export default function NewTodoModal({ targetId, onClose, onSave, initialTitle =
     if (!title.trim()) return;
     setSaving(true);
     const [due_date, due_time] = due ? due.split("T") : [undefined, undefined];
-    const res = await fetch("/api/todos", {
+    const res = await linkiFetch("/api/todos", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ target_id: targetId, title: title.trim(), description: description.trim() || undefined, due_date, due_time }),

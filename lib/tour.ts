@@ -4,6 +4,8 @@
 // from Settings → General ("Restart tour"), which never touches the "seen" state.
 "use client";
 
+import { linkiFetch } from "@/lib/app-path";
+
 import { driver, type DriveStep } from "driver.js";
 import "driver.js/dist/driver.css";
 
@@ -225,7 +227,7 @@ const TOURS: Record<TourPage, DriveStep[]> = {
 };
 
 function markSeen(page: TourPage) {
-  fetch("/api/tour", {
+  linkiFetch("/api/tour", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ page }),
@@ -267,7 +269,7 @@ export function replayPageTour(page: TourPage) {
 
 export async function getSeenTours(): Promise<Set<TourPage>> {
   try {
-    const res = await fetch("/api/tour");
+    const res = await linkiFetch("/api/tour");
     if (!res.ok) return new Set();
     const data = await res.json();
     return new Set((data.seen ?? []) as TourPage[]);

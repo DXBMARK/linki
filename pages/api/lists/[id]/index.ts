@@ -1,3 +1,4 @@
+import { operatorOnly, signedReference } from "@/lib/operator-local";
 import type { NextApiRequest, NextApiResponse } from "next";
 import { getDb } from "@/lib/db";
 
@@ -28,6 +29,9 @@ export default function handler(req: NextApiRequest, res: NextApiResponse) {
   }
 
   if (req.method === "DELETE") {
+    if (signedReference(db,"list_id",[id])) return res.status(409).json({error:"This record is part of signed intake evidence"});
+    if (operatorOnly() && db.prepare("SELECT 1 FROM runs WHERE list_id = ?").get(id))
+      return res.status(409).json({error:"This record has campaign history. Archive it or remove the reference first."});
     db.prepare("DELETE FROM runs WHERE list_id = ?").run(id);
     db.prepare("DELETE FROM lists WHERE id = ?").run(id);
     return res.status(204).end();
