@@ -7,8 +7,15 @@ import { join } from "path";
 // must NOT be emitted — otherwise they'd point at 404s. Gate them on ee/ being present.
 const hasEE = existsSync(join(__dirname, "ee"));
 
+const basePath = process.env.LINKI_BASE_PATH ?? "";
+if (basePath !== "" && basePath !== "/leadops/linki") {
+  throw new Error("LINKI_BASE_PATH must be empty or /leadops/linki");
+}
+
 const nextConfig: NextConfig = {
   reactStrictMode: true,
+  basePath,
+  env: { NEXT_PUBLIC_LINKI_BASE_PATH: basePath },
   serverExternalPackages: ["better-sqlite3", "playwright", "playwright-extra", "puppeteer-extra-plugin-stealth"],
 
   // OAuth discovery for the hosted MCP server must live at /.well-known/* (RFC 8414 / 9728).

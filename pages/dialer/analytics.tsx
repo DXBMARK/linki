@@ -1,3 +1,4 @@
+import { linkiFetch } from "@/lib/app-path";
 import Head from "next/head";
 import { useEffect, useMemo, useState } from "react";
 import LegendBar from "@/components/dialer/LegendBar";
@@ -54,7 +55,7 @@ export default function DialerAnalyticsPage() {
     const days = RANGES.find((r) => r.key === range)!.days;
     const since = addDays(startOfDay(new Date()), -(days * 2 - 1));
     const controller = new AbortController();
-    fetch(`/api/dialer/analytics?since=${encodeURIComponent(since.toISOString())}&tz_offset=${new Date().getTimezoneOffset()}`, { signal: controller.signal })
+    linkiFetch(`/api/dialer/analytics?since=${encodeURIComponent(since.toISOString())}&tz_offset=${new Date().getTimezoneOffset()}`, { signal: controller.signal })
       .then((r) => {
         if (!r.ok) throw new Error("Failed to load analytics");
         return r.json();

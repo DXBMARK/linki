@@ -1,3 +1,4 @@
+import { linkiFetch } from "@/lib/app-path";
 import { useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 import { RiCloseLine } from "react-icons/ri";
@@ -55,7 +56,7 @@ export default function LogActivityModal({ targetId, onClose, onSave, initialTyp
   async function save() {
     if (!body.trim()) return;
     setSaving(true);
-    const res = await fetch("/api/activity-logs", {
+    const res = await linkiFetch("/api/activity-logs", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ target_id: targetId, type, body: body.trim() }),

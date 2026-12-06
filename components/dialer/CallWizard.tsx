@@ -1,3 +1,4 @@
+import { linkiFetch, linkiPath } from "@/lib/app-path";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 import { RiCheckLine, RiCloseLine, RiExternalLinkLine, RiFileCopyLine, RiPhoneFill, RiPhoneLine, RiTimeLine } from "react-icons/ri";
@@ -39,7 +40,7 @@ export default function CallWizard({ row, stats, logOnly = false, onClose, onDon
   // Todos are a premium feature — free build skips the follow-up step.
   const [hasPremium, setHasPremium] = useState(false);
   useEffect(() => {
-    fetch("/api/premium-status").then((r) => (r.ok ? r.json() : null)).then((d) => setHasPremium(!!d?.hasPremium)).catch(() => {});
+    linkiFetch("/api/premium-status").then((r) => (r.ok ? r.json() : null)).then((d) => setHasPremium(!!d?.hasPremium)).catch(() => {});
   }, []);
   const dialRef = useRef<HTMLAnchorElement>(null);
 
@@ -57,7 +58,7 @@ export default function CallWizard({ row, stats, logOnly = false, onClose, onDon
 
   // Scripts (selection remembered)
   useEffect(() => {
-    fetch("/api/dialer/scripts").then((r) => r.json()).then((list: Script[]) => {
+    linkiFetch("/api/dialer/scripts").then((r) => r.json()).then((list: Script[]) => {
       setScripts(list);
       let saved = "";
       try { saved = localStorage.getItem("dialer.scriptId") ?? ""; } catch { /* ignore */ }
@@ -107,7 +108,7 @@ export default function CallWizard({ row, stats, logOnly = false, onClose, onDon
 
   async function finish() {
     setBusy(true);
-    const res = await fetch("/api/dialer", {
+    const res = await linkiFetch("/api/dialer", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
@@ -175,7 +176,7 @@ export default function CallWizard({ row, stats, logOnly = false, onClose, onDon
                   {scripts.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
                 </select>
               )}
-              <a href="/dialer/scripts" target="_blank" rel="noopener noreferrer" className="ml-auto inline-flex items-center gap-1 text-[11px] text-base-content/40 hover:text-primary">
+              <a href={linkiPath("/dialer/scripts")} target="_blank" rel="noopener noreferrer" className="ml-auto inline-flex items-center gap-1 text-[11px] text-base-content/40 hover:text-primary">
                 Manage scripts <RiExternalLinkLine size={11} />
               </a>
             </div>
@@ -186,7 +187,7 @@ export default function CallWizard({ row, stats, logOnly = false, onClose, onDon
                 ) : (
                   <div className="text-center py-20">
                     <p className="text-sm text-base-content/50">No script yet.</p>
-                    <a href="/dialer/scripts" target="_blank" rel="noopener noreferrer" className="inline-block mt-3 px-4 py-2 rounded-xl text-sm bg-primary/10 text-primary border border-primary/20 hover:bg-primary/20">Write your first script</a>
+                    <a href={linkiPath("/dialer/scripts")} target="_blank" rel="noopener noreferrer" className="inline-block mt-3 px-4 py-2 rounded-xl text-sm bg-primary/10 text-primary border border-primary/20 hover:bg-primary/20">Write your first script</a>
                     <p className="text-xs text-base-content/30 mt-3">Wing it for now — you&apos;ve got this.</p>
                   </div>
                 )}

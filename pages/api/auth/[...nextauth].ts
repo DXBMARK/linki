@@ -1,3 +1,5 @@
+import { linkiBasePath, linkiPath } from "@/lib/app-path";
+import { linkiSafeCallback, linkiScopedCookies } from "@/lib/linki-auth-path";
 import NextAuth, { NextAuthOptions } from "next-auth";
 import CredentialsProvider from "next-auth/providers/credentials";
 import bcrypt from "bcryptjs";
@@ -43,8 +45,12 @@ export const authOptions: NextAuthOptions = {
     }),
   ],
   pages: {
-    signIn: "/login",
+    signIn: linkiPath("/login"),
   },
+  ...(linkiBasePath ? {
+    cookies: linkiScopedCookies(),
+    callbacks: { redirect: ({ url }: { url: string }) => linkiSafeCallback(url) },
+  } : {}),
   session: {
     strategy: "jwt",
   },

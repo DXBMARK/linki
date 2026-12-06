@@ -1,3 +1,4 @@
+import { linkiFetch } from "@/lib/app-path";
 import Head from "next/head";
 import Link from "next/link";
 import { useState, useRef, useEffect } from "react";
@@ -173,7 +174,7 @@ function TodoDetailModal({ todo, onClose, onSave }: {
   async function save() {
     if (!title.trim()) return;
     setSaving(true);
-    const res = await fetch(`/api/todos/${todo.id}`, {
+    const res = await linkiFetch(`/api/todos/${todo.id}`, {
       method: "PATCH",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ title: title.trim(), description: description.trim() || null, due_date: dueDate || null, due_time: dueDate && dueTime ? dueTime : null }),
@@ -269,7 +270,7 @@ function LogDetailModal({ log, onClose, onSave }: {
   async function save() {
     if (!body.trim()) return;
     setSaving(true);
-    const res = await fetch(`/api/activity-logs?id=${log.id}`, {
+    const res = await linkiFetch(`/api/activity-logs?id=${log.id}`, {
       method: "PATCH",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ type, body: body.trim() }),
@@ -386,7 +387,7 @@ export default function ContactDetailPage({
   async function saveSalutation(v: string) {
     const prev = salutation;
     setSalutation(v);
-    const res = await fetch(`/api/targets/${target.id}`, {
+    const res = await linkiFetch(`/api/targets/${target.id}`, {
       method: "PATCH",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ salutation: v }),
@@ -412,7 +413,7 @@ export default function ContactDetailPage({
   async function addToList() {
     if (!addListId) return;
     setAddListLoading(true);
-    const res = await fetch(`/api/lists/${addListId}/add-members`, {
+    const res = await linkiFetch(`/api/lists/${addListId}/add-members`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ contact_ids: [target.id] }),
@@ -429,7 +430,7 @@ export default function ContactDetailPage({
 
   async function removeFromList(listId: string) {
     setRemovingListId(listId);
-    const res = await fetch(`/api/lists/${listId}/remove-members`, {
+    const res = await linkiFetch(`/api/lists/${listId}/remove-members`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ contact_ids: [target.id], dry_run: false }),
@@ -443,7 +444,7 @@ export default function ContactDetailPage({
   // Open-core: Todos + Activity log (CRM) are premium (ee/). Hidden in the public build.
   const [hasPremium, setHasPremium] = useState(true);
   useEffect(() => {
-    fetch("/api/premium-status").then((r) => r.ok ? r.json() : null)
+    linkiFetch("/api/premium-status").then((r) => r.ok ? r.json() : null)
       .then((d) => { if (d) setHasPremium(!!d.hasPremium); }).catch(() => {});
   }, []);
 
@@ -460,7 +461,7 @@ export default function ContactDetailPage({
 
   async function toggleTodo(todo: Todo) {
     const next = todo.status === "open" ? "done" : "open";
-    const res = await fetch(`/api/todos/${todo.id}`, {
+    const res = await linkiFetch(`/api/todos/${todo.id}`, {
       method: "PATCH",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ status: next }),
@@ -470,20 +471,20 @@ export default function ContactDetailPage({
   }
 
   async function deleteTodo(id: string) {
-    const res = await fetch(`/api/todos/${id}`, { method: "DELETE" });
+    const res = await linkiFetch(`/api/todos/${id}`, { method: "DELETE" });
     if (!res.ok) { toast.error("Failed to delete"); return; }
     setTodos((prev) => prev.filter((t) => t.id !== id));
   }
 
   async function deleteLog(id: string) {
-    const res = await fetch(`/api/activity-logs?id=${id}`, { method: "DELETE" });
+    const res = await linkiFetch(`/api/activity-logs?id=${id}`, { method: "DELETE" });
     if (!res.ok) { toast.error("Failed to delete"); return; }
     setActivityLogs((prev) => prev.filter((l) => l.id !== id));
   }
 
   async function saveEmail() {
     const trimmed = emailDraft.trim();
-    const res = await fetch(`/api/targets/${target.id}`, {
+    const res = await linkiFetch(`/api/targets/${target.id}`, {
       method: "PATCH",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ email: trimmed }),
@@ -496,7 +497,7 @@ export default function ContactDetailPage({
 
   async function savePhone() {
     const trimmed = phoneDraft.trim();
-    const res = await fetch(`/api/targets/${target.id}`, {
+    const res = await linkiFetch(`/api/targets/${target.id}`, {
       method: "PATCH",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ phone: trimmed }),
@@ -508,7 +509,7 @@ export default function ContactDetailPage({
   }
 
   async function saveNotes() {
-    const res = await fetch(`/api/targets/${target.id}`, {
+    const res = await linkiFetch(`/api/targets/${target.id}`, {
       method: "PATCH",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ notes: notesDraft }),
@@ -551,7 +552,7 @@ export default function ContactDetailPage({
           toName={target.full_name}
           toEmail={email}
           onClose={() => setShowEmailModal(false)}
-          onSent={() => fetch(`/api/activity-logs?target_id=${target.id}`).then((r) => r.json()).then(setActivityLogs).catch(() => {})}
+          onSent={() => linkiFetch(`/api/activity-logs?target_id=${target.id}`).then((r) => r.json()).then(setActivityLogs).catch(() => {})}
         />
       )}
       {showLogModal && (

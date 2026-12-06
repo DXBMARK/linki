@@ -1,3 +1,4 @@
+import { linkiFetch } from "@/lib/app-path";
 import Head from "next/head";
 import { useCallback, useEffect, useMemo, useState, useSyncExternalStore } from "react";
 import { toast } from "sonner";
@@ -102,7 +103,7 @@ export default function DialerPage() {
   useEffect(() => {
     if (!ready) return;
     const controller = new AbortController();
-    fetch(`/api/dialer${listId ? `?list_id=${encodeURIComponent(listId)}` : ""}`, { signal: controller.signal })
+    linkiFetch(`/api/dialer${listId ? `?list_id=${encodeURIComponent(listId)}` : ""}`, { signal: controller.signal })
       .then((r) => {
         if (!r.ok) throw new Error("Failed to load queue");
         return r.json();
@@ -122,7 +123,7 @@ export default function DialerPage() {
 
   const loadStats = useCallback(() => {
     const start = new Date(); start.setHours(0, 0, 0, 0);
-    fetch(`/api/dialer/analytics?since=${encodeURIComponent(start.toISOString())}&tz_offset=${new Date().getTimezoneOffset()}`)
+    linkiFetch(`/api/dialer/analytics?since=${encodeURIComponent(start.toISOString())}&tz_offset=${new Date().getTimezoneOffset()}`)
       .then((r) => r.json())
       .then((d) => {
         setLifetime(d.lifetime);
@@ -191,7 +192,7 @@ export default function DialerPage() {
   }
 
   async function requeue(id: string) {
-    const res = await fetch("/api/dialer", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ target_id: id, outcome: "requeue" }) });
+    const res = await linkiFetch("/api/dialer", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ target_id: id, outcome: "requeue" }) });
     if (!res.ok) { toast.error("Failed"); return; }
     const upd = await res.json();
     setRows((prev) => prev.map((r) => (r.id === id ? { ...r, ...upd } : r)));
@@ -199,7 +200,7 @@ export default function DialerPage() {
   }
 
   async function emailContact(r: Row) {
-    const res = await fetch(`/api/targets/${r.id}`);
+    const res = await linkiFetch(`/api/targets/${r.id}`);
     const t = res.ok ? await res.json() : null;
     if (!t?.email) { toast.error("This contact has no email address"); return; }
     setEmailTo({ id: r.id, name: name(r), email: t.email });

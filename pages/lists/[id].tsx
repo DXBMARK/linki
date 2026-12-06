@@ -1,3 +1,4 @@
+import { linkiFetch, linkiPath } from "@/lib/app-path";
 import Head from "next/head";
 import { useState, useEffect, useRef } from "react";
 import { GetServerSideProps } from "next";
@@ -190,7 +191,7 @@ export default function ListDetailPage({
   const [destListId, setDestListId] = useState("");
 
   useEffect(() => {
-    fetch("/api/integrations")
+    linkiFetch("/api/integrations")
       .then((r) => r.json())
       .then((rows: { key: string; configured: boolean }[]) => {
         setApolloConfigured(rows.some((r) => r.key === "apollo" && r.configured));
@@ -200,7 +201,7 @@ export default function ListDetailPage({
 
   // Resume polling if there's already a running import (e.g. after page refresh)
   useEffect(() => {
-    fetch(`/api/lists/${initialList.id}/import-status`)
+    linkiFetch(`/api/lists/${initialList.id}/import-status`)
       .then((r) => r.json())
       .then((job) => {
         if (job.status && job.status !== 'idle' && job.status !== 'done' && job.status !== 'canceled') {
@@ -254,7 +255,7 @@ export default function ListDetailPage({
   async function deleteSelected() {
     if (effectiveSelectedCount === 0) return;
     setDeleting(true);
-    const res = await fetch(`/api/lists/${initialList.id}/targets`, {
+    const res = await linkiFetch(`/api/lists/${initialList.id}/targets`, {
       method: "DELETE",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ target_ids: effectiveSelectedIds }),
@@ -272,7 +273,7 @@ export default function ListDetailPage({
 
   async function removeFromList() {
     if (effectiveSelectedCount === 0) return;
-    const res = await fetch(`/api/lists/${initialList.id}/targets`, {
+    const res = await linkiFetch(`/api/lists/${initialList.id}/targets`, {
       method: "DELETE",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ target_ids: effectiveSelectedIds }),
@@ -289,7 +290,7 @@ export default function ListDetailPage({
 
   async function moveToList() {
     if (!destListId || effectiveSelectedCount === 0) return;
-    const res = await fetch(`/api/lists/${initialList.id}/move-targets`, {
+    const res = await linkiFetch(`/api/lists/${initialList.id}/move-targets`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ target_ids: effectiveSelectedIds, destination_list_id: destListId }),
@@ -310,7 +311,7 @@ export default function ListDetailPage({
   async function createContact(e: React.FormEvent) {
     e.preventDefault();
     setCreatingContact(true);
-    const res = await fetch("/api/targets", {
+    const res = await linkiFetch("/api/targets", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ ...newContact, list_id: initialList.id }),
@@ -334,7 +335,7 @@ export default function ListDetailPage({
     const today = new Date().toISOString().slice(0, 10);
     importPollRef.current = setInterval(async () => {
       try {
-        const r = await fetch(`/api/lists/${initialList.id}/import-status`);
+        const r = await linkiFetch(`/api/lists/${initialList.id}/import-status`);
         const job = await r.json();
         if (job.status === 'idle') { stopImportPoll(); setImporting(false); return; }
         setImportJob(job);
@@ -343,7 +344,7 @@ export default function ListDetailPage({
         const importedSoFar = job.plan?.importedSoFar ?? job.imported ?? 0;
         if (importedSoFar !== lastImported) {
           lastImported = importedSoFar;
-          const listData = await fetch(`/api/lists/${initialList.id}`).then((x) => x.json());
+          const listData = await linkiFetch(`/api/lists/${initialList.id}`).then((x) => x.json());
           setTargets(listData.targets);
         }
 
@@ -368,7 +369,7 @@ export default function ListDetailPage({
     if (!importForm.account_id) { toast.error("Select an account"); return; }
     setImporting(true);
     setImportJob(null);
-    const res = await fetch(`/api/lists/${initialList.id}/import`, {
+    const res = await linkiFetch(`/api/lists/${initialList.id}/import`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
@@ -392,7 +393,7 @@ export default function ListDetailPage({
   function openApolloImport() {
     setImportSource("apollo");
     setApolloListsLoading(true);
-    fetch("/api/integrations/apollo-lists")
+    linkiFetch("/api/integrations/apollo-lists")
       .then((r) => r.json())
       .then((data) => setApolloLists(data.lists ?? []))
       .catch(() => toast.error("Failed to load Apollo lists"))
@@ -404,7 +405,7 @@ export default function ListDetailPage({
     if (!apolloListId) { toast.error("Select an Apollo list"); return; }
     setImporting(true);
     setImportJob(null);
-    const res = await fetch(`/api/lists/${initialList.id}/import-apollo`, {
+    const res = await linkiFetch(`/api/lists/${initialList.id}/import-apollo`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ apollo_list_id: apolloListId, enrich: apolloEnrich }),
@@ -429,7 +430,7 @@ export default function ListDetailPage({
   }
 
   function downloadCsvTemplate() {
-    window.location.href = `/api/lists/${initialList.id}/csv-template`;
+    window.location.href = linkiPath(`/api/lists/${initialList.id}/csv-template`);
   }
 
   async function runCsvImport(e: React.FormEvent) {
@@ -439,7 +440,7 @@ export default function ListDetailPage({
     setCsvResult(null);
     try {
       const csv = await csvFile.text();
-      const res = await fetch(`/api/lists/${initialList.id}/import-csv`, {
+      const res = await linkiFetch(`/api/lists/${initialList.id}/import-csv`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ csv }),
@@ -453,7 +454,7 @@ export default function ListDetailPage({
       } else if (data.errors.length === 0) {
         toast.message("No new contacts — all rows were already in this list");
       }
-      const listRes = await fetch(`/api/lists/${initialList.id}`);
+      const listRes = await linkiFetch(`/api/lists/${initialList.id}`);
       const listData = await listRes.json();
       setTargets(listData.targets);
     } finally {
@@ -465,7 +466,7 @@ export default function ListDetailPage({
     e.preventDefault();
     if (!syncAccountId) { toast.error("Select an account"); return; }
     setSyncing(true);
-    const res = await fetch(`/api/lists/${initialList.id}/sync-status`, {
+    const res = await linkiFetch(`/api/lists/${initialList.id}/sync-status`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ account_id: syncAccountId }),
@@ -475,7 +476,7 @@ export default function ListDetailPage({
     if (!res.ok) { toast.error(data.error ?? "Sync failed"); return; }
     toast.success(`Synced ${data.updated} leads`);
     setShowSync(false);
-    const listRes = await fetch(`/api/lists/${initialList.id}`);
+    const listRes = await linkiFetch(`/api/lists/${initialList.id}`);
     const listData = await listRes.json();
     setTargets(listData.targets);
   }
@@ -484,7 +485,7 @@ export default function ListDetailPage({
     setShowApolloConfirm(false);
     setEnriching(true);
     const body = effectiveSelectedCount > 0 ? { target_ids: effectiveSelectedIds } : {};
-    const res = await fetch(`/api/lists/${initialList.id}/apollo-enrich`, {
+    const res = await linkiFetch(`/api/lists/${initialList.id}/apollo-enrich`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(body),
@@ -494,7 +495,7 @@ export default function ListDetailPage({
     if (!res.ok) { toast.error(data.error ?? "Enrichment failed"); return; }
     toast.success(`Enriched ${data.enriched} leads${data.notFound > 0 ? `, ${data.notFound} not found` : ""}${data.skipped > 0 ? `, ${data.skipped} skipped` : ""}`);
     // Refresh targets
-    const listRes = await fetch(`/api/lists/${initialList.id}`);
+    const listRes = await linkiFetch(`/api/lists/${initialList.id}`);
     const listData = await listRes.json();
     setTargets(listData.targets);
     setSelected(new Set());

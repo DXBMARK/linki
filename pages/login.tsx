@@ -1,3 +1,4 @@
+import { linkiFetch, linkiPath } from "@/lib/app-path";
 import Head from "next/head";
 import Image from "next/image";
 import { signIn } from "next-auth/react";
@@ -42,7 +43,7 @@ export default function LoginPage() {
     setLoading(true);
     setError("");
 
-    const res = await fetch("/api/auth/signup", {
+    const res = await linkiFetch("/api/auth/signup", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ email, password, inviteCode }),
@@ -77,7 +78,7 @@ export default function LoginPage() {
       <div className="w-full max-w-sm">
         {/* Logo */}
         <div className="flex flex-col items-center gap-3 mb-8">
-          <Image src="/logo_linki.png" alt="Linki" width={40} height={40} className="rounded-xl" />
+          <Image src={linkiPath("/logo_linki.png")} alt="Linki" width={40} height={40} className="rounded-xl" />
           <div className="text-center">
             <h1 className="text-base-content font-semibold text-lg">Linki</h1>
             <p className="text-base-content/50 text-sm">

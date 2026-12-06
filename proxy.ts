@@ -2,6 +2,8 @@ import { NextResponse } from "next/server";
 import type { NextRequest } from "next/server";
 import { isAuthenticated } from "@/lib/auth";
 import { getToken } from "next-auth/jwt";
+import { linkiBasePath } from "@/lib/app-path";
+import { linkiAuthOrigin, linkiLoginUrl, linkiSessionTokenOptions } from "@/lib/linki-auth-path";
 import { deploymentProfile, evaluationApi, evaluationOwner, isEvaluationOwner } from "@/lib/internal-eval-policy";
 
 // The NextAuth catch-all implements these public authentication flows. Public
@@ -30,13 +32,14 @@ function pagePath(path: string): string {
 async function browserSubject(req: NextRequest, secret: string): Promise<string | null> {
   if (req.headers.has("authorization")) return null;
   try {
-    const token = await getToken({req, secret});
+    const token = await getToken({req, secret, ...linkiSessionTokenOptions()});
     return typeof token?.sub === "string" && token.sub.length > 0 ? token.sub : null;
   } catch { return null; }
 }
 export async function proxy(req: NextRequest) {
   const path = pagePath(req.nextUrl.pathname);
   const isApi = path === "/api" || path.startsWith("/api/");
+  if (linkiBasePath && !linkiAuthOrigin()) return denied(503, "Linki auth URL is not configured");
   if (path === "/login") return noStore(NextResponse.next());
   const profile = deploymentProfile(process.env.LINKI_DEPLOYMENT_PROFILE);
   const secret = process.env.NEXTAUTH_SECRET;
@@ -52,7 +55,7 @@ export async function proxy(req: NextRequest) {
       return denied(401, "Owner session required");
     }
     if (!isEvaluationOwner(await browserSubject(req, secret), owner)) {
-      return noStore(NextResponse.redirect(new URL("/login", req.url)));
+      return noStore(NextResponse.redirect(linkiLoginUrl(req.url)));
     }
     if (!["GET","HEAD"].includes(req.method) ||
         !(path === "/" || /^\/(?:lists|contacts|companies)(?:\/[^/]+)?\/?$/.test(path))) {
@@ -65,7 +68,7 @@ export async function proxy(req: NextRequest) {
     if (await isAuthenticated(req)) return noStore(NextResponse.next());
     return denied(401, "Not authenticated");
   }
-  if (!await browserSubject(req, secret)) return noStore(NextResponse.redirect(new URL("/login", req.url)));
+  if (!await browserSubject(req, secret)) return noStore(NextResponse.redirect(linkiLoginUrl(req.url)));
   return noStore(NextResponse.next());
 }
 export const config = {

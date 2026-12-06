@@ -1,3 +1,4 @@
+import { linkiFetch } from "@/lib/app-path";
 import Head from "next/head";
 import { useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
@@ -49,7 +50,7 @@ export default function ScriptsPage() {
   }
 
   useEffect(() => {
-    fetch("/api/dialer/scripts").then((r) => r.json()).then((list: Script[]) => {
+    linkiFetch("/api/dialer/scripts").then((r) => r.json()).then((list: Script[]) => {
       setScripts(list);
       if (list[0]) open(list[0]);
     }).catch(() => { setScripts([]); toast.error("Failed to load scripts"); });
@@ -61,7 +62,7 @@ export default function ScriptsPage() {
   }
 
   async function create(starter: boolean) {
-    const res = await fetch("/api/dialer/scripts", {
+    const res = await linkiFetch("/api/dialer/scripts", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ name: starter ? "Cold call opener" : "Untitled script", body: starter ? STARTER : "" }),
@@ -75,7 +76,7 @@ export default function ScriptsPage() {
   async function save() {
     if (!sel || !name.trim()) return;
     setSaving(true);
-    const res = await fetch(`/api/dialer/scripts?id=${sel.id}`, {
+    const res = await linkiFetch(`/api/dialer/scripts?id=${sel.id}`, {
       method: "PATCH",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ name, body }),
@@ -89,7 +90,7 @@ export default function ScriptsPage() {
 
   async function remove() {
     if (!sel || !confirm(`Delete "${sel.name}"?`)) return;
-    const res = await fetch(`/api/dialer/scripts?id=${sel.id}`, { method: "DELETE" });
+    const res = await linkiFetch(`/api/dialer/scripts?id=${sel.id}`, { method: "DELETE" });
     if (!res.ok) { toast.error("Failed to delete"); return; }
     const rest = (scripts ?? []).filter((s) => s.id !== sel.id);
     setScripts(rest);

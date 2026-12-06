@@ -1,3 +1,4 @@
+import { linkiFetch } from "@/lib/app-path";
 import Head from "next/head";
 import { useState, useEffect, useCallback } from "react";
 import { GetServerSideProps } from "next";
@@ -565,7 +566,7 @@ function Wizard({
   const [emailPreviewTarget, setEmailPreviewTarget] = useState<(TemplateContact & { id: string; email: string | null }) | null>(null);
   async function pickEmailPreviewTarget(id: string) {
     if (!id) { setEmailPreviewTarget(null); return; }
-    const r = await fetch(`/api/targets/${id}`);
+    const r = await linkiFetch(`/api/targets/${id}`);
     if (r.ok) setEmailPreviewTarget(await r.json());
     else toast.error("Could not load that contact");
   }
@@ -606,7 +607,7 @@ function Wizard({
   // Open-core: is the AI writer (a premium/ee feature) available in this build?
   const [hasPremium, setHasPremium] = useState(true);
   useEffect(() => {
-    fetch("/api/premium-status")
+    linkiFetch("/api/premium-status")
       .then((r) => r.ok ? r.json() : null)
       .then((d) => { if (d) setHasPremium(!!d.hasPremium); })
       .catch(() => {});
@@ -614,7 +615,7 @@ function Wizard({
 
   useEffect(() => {
     if (!hasPremium) return; // /api/openrouter/models is premium-only
-    fetch("/api/openrouter/models")
+    linkiFetch("/api/openrouter/models")
       .then((r) => r.ok ? r.json() : null)
       .then((d) => { if (d?.models) setOrModels(d.models); })
       .catch(() => {});
@@ -632,7 +633,7 @@ function Wizard({
     setPreviewListTargets([]);
     setPreviewTargetId("");
     if (!lId) return;
-    const r = await fetch(`/api/lists/${lId}`);
+    const r = await linkiFetch(`/api/lists/${lId}`);
     if (r.ok) {
       const d = await r.json();
       setPreviewListTargets(d.targets ?? []);
@@ -645,7 +646,7 @@ function Wizard({
     setPreviewLoading(true);
     setPreviewResult(null);
     try {
-      const r = await fetch("/api/agent/preview", {
+      const r = await linkiFetch("/api/agent/preview", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
@@ -691,8 +692,8 @@ function Wizard({
     if (!id) return;
     setConflictsLoading(true);
     const [conflictsRes, targetsRes] = await Promise.all([
-      fetch(`/api/lists/${id}/conflicts`),
-      fetch(`/api/lists/${id}`),
+      linkiFetch(`/api/lists/${id}/conflicts`),
+      linkiFetch(`/api/lists/${id}`),
     ]);
     if (conflictsRes.ok) setConflicts(await conflictsRes.json());
     if (targetsRes.ok) {
@@ -708,7 +709,7 @@ function Wizard({
     const trimmed = nameValue.trim();
     if (!trimmed || trimmed === workflowName) { setEditingName(false); return; }
     setNameSaving(true);
-    const res = await fetch(`/api/workflows/${workflowId}`, {
+    const res = await linkiFetch(`/api/workflows/${workflowId}`, {
       method: "PUT",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ name: trimmed }),
@@ -774,17 +775,17 @@ function Wizard({
   async function saveStepsToDB() {
     setSaving(true);
     // Save campaign prompt alongside steps
-    await fetch(`/api/workflows/${workflowId}`, {
+    await linkiFetch(`/api/workflows/${workflowId}`, {
       method: "PUT",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ prompt: campaignPrompt }),
     });
     // Delete all existing steps
-    const existing = await fetch(`/api/workflows/${workflowId}/steps`);
+    const existing = await linkiFetch(`/api/workflows/${workflowId}/steps`);
     const existingSteps: Step[] = existing.ok ? await existing.json() : [];
     await Promise.all(
       existingSteps.map((s) =>
-        fetch(`/api/workflows/${workflowId}/steps/${s.id}`, { method: "DELETE" })
+        linkiFetch(`/api/workflows/${workflowId}/steps/${s.id}`, { method: "DELETE" })
       )
     );
     // Save per-track: each track's steps saved in order with correct delays
@@ -803,7 +804,7 @@ function Wizard({
     emailPosition = 1; messagePosition = 1;
     for (const ws of allOrdered) {
       if (ws.delayDaysBefore > 0) {
-        await fetch(`/api/workflows/${workflowId}/steps`, {
+        await linkiFetch(`/api/workflows/${workflowId}/steps`, {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({ step_type: "delay", track: ws.track, delay_seconds: ws.delayDaysBefore * 86400 }),
@@ -814,7 +815,7 @@ function Wizard({
       // sales_inmail behaves like message (body + optional AI + templates) plus a subject.
       const isMessage = ws.type === "message" || isInMail;
       const hasAI = isMessage || isEmail;
-      await fetch(`/api/workflows/${workflowId}/steps`, {
+      await linkiFetch(`/api/workflows/${workflowId}/steps`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
@@ -847,7 +848,7 @@ function Wizard({
     if (!activeRunId) { toast.error("No active run"); return; }
     if (selectedTargetIds.size === 0) { toast.error("Select at least one prospect"); return; }
     setLaunching(true);
-    const res = await fetch(`/api/runs/${activeRunId}/enroll`, {
+    const res = await linkiFetch(`/api/runs/${activeRunId}/enroll`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ target_ids: Array.from(selectedTargetIds) }),
@@ -886,7 +887,7 @@ function Wizard({
       email_account_ids: Array.from(emailAccountIds),
     };
     if (prospectMode === "manual") body.target_ids = Array.from(selectedTargetIds);
-    const runRes = await fetch("/api/runs", {
+    const runRes = await linkiFetch("/api/runs", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(body),
@@ -898,7 +899,7 @@ function Wizard({
       return;
     }
     const { id: runId } = await runRes.json();
-    await fetch(`/api/runs/${runId}/start`, { method: "POST" });
+    await linkiFetch(`/api/runs/${runId}/start`, { method: "POST" });
     setLaunching(false);
     toast.success("Campaign launched!");
     onLaunched();
@@ -914,7 +915,7 @@ function Wizard({
     const ws = testEmailIdx !== null ? wizardSteps[testEmailIdx] : null;
     if (!ws || !testEmailAccountId || !testEmailTo) return;
     setTestEmailSending(true);
-    const res = await fetch(`/api/email-accounts/${testEmailAccountId}/send-test`, {
+    const res = await linkiFetch(`/api/email-accounts/${testEmailAccountId}/send-test`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
@@ -2457,7 +2458,7 @@ function AnalyticsPanel({ workflowId, days: initialDays }: { workflowId: string;
 
   useEffect(() => {
     const controller = new AbortController();
-    fetch(`/api/workflows/${workflowId}/analytics?days=${days}`, { signal: controller.signal })
+    linkiFetch(`/api/workflows/${workflowId}/analytics?days=${days}`, { signal: controller.signal })
       .then(r => {
         if (!r.ok) throw new Error("Failed to load analytics");
         return r.json() as Promise<AnalyticsData>;
@@ -2741,7 +2742,7 @@ export default function WorkflowDetailPage({
 
   useEffect(() => {
     const controller = new AbortController();
-    fetch(`/api/workflows/${initial.id}/stats`, { signal: controller.signal })
+    linkiFetch(`/api/workflows/${initial.id}/stats`, { signal: controller.signal })
       .then((res) => res.ok ? res.json() as Promise<Stats> : null)
       .then((data) => { if (data && !controller.signal.aborted) setStats(data); })
       .catch(() => {});
@@ -2760,7 +2761,7 @@ export default function WorkflowDetailPage({
     params.set("page", String(prospectsPage));
     if (search.trim()) params.set("search", search.trim());
     filtersToParams(prospectFilters).forEach((v, k) => params.set(k, v));
-    fetch(`/api/workflows/${initial.id}/prospects?${params}`, { signal: controller.signal })
+    linkiFetch(`/api/workflows/${initial.id}/prospects?${params}`, { signal: controller.signal })
       .then((res) => res.ok ? res.json() as Promise<{ prospects: Prospect[]; total: number }> : null)
       .then((data) => {
         if (!data || controller.signal.aborted) return;
@@ -2772,7 +2773,7 @@ export default function WorkflowDetailPage({
   }, [initial.id, selectedStep, prospectsPage, search, prospectFilters, prospectsReload]);
 
   const refreshSteps = useCallback(async () => {
-    const res = await fetch(`/api/workflows/${initial.id}/steps`);
+    const res = await linkiFetch(`/api/workflows/${initial.id}/steps`);
     if (res.ok) setSteps(await res.json());
   }, [initial.id]);
 
@@ -2792,7 +2793,7 @@ export default function WorkflowDetailPage({
 
   async function pauseRun() {
     if (!activeRun) return;
-    await fetch(`/api/runs/${activeRun.id}`, {
+    await linkiFetch(`/api/runs/${activeRun.id}`, {
       method: "PATCH",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ status: "paused" }),
@@ -2803,14 +2804,14 @@ export default function WorkflowDetailPage({
 
   async function resumeRun() {
     if (!activeRun) return;
-    await fetch(`/api/runs/${activeRun.id}/start`, { method: "POST" });
+    await linkiFetch(`/api/runs/${activeRun.id}/start`, { method: "POST" });
     toast.success("Resumed");
     refreshStats();
   }
 
   async function stopRun() {
     if (!activeRun) return;
-    await fetch(`/api/runs/${activeRun.id}`, {
+    await linkiFetch(`/api/runs/${activeRun.id}`, {
       method: "PATCH",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ status: "completed" }),
@@ -2822,7 +2823,7 @@ export default function WorkflowDetailPage({
   }
 
   async function unenrollProspect(runId: string, targetId: string) {
-    const res = await fetch(`/api/runs/${runId}/unenroll`, {
+    const res = await linkiFetch(`/api/runs/${runId}/unenroll`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ target_id: targetId }),
@@ -2839,7 +2840,7 @@ export default function WorkflowDetailPage({
   }
 
   async function retryProspect(runId: string, targetId: string) {
-    const res = await fetch(`/api/runs/${runId}/retry`, {
+    const res = await linkiFetch(`/api/runs/${runId}/retry`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ target_ids: [targetId] }),
@@ -2857,7 +2858,7 @@ export default function WorkflowDetailPage({
   }
 
   async function removeProspect(runId: string, targetId: string) {
-    const res = await fetch(`/api/runs/${runId}/remove`, {
+    const res = await linkiFetch(`/api/runs/${runId}/remove`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ target_ids: [targetId] }),
@@ -2888,7 +2889,7 @@ export default function WorkflowDetailPage({
       results = await Promise.all(
         Object.entries(grouped).flatMap(([runId, ids]) =>
           ids.map((tid) =>
-            fetch(`/api/runs/${runId}/unenroll`, {
+            linkiFetch(`/api/runs/${runId}/unenroll`, {
               method: "POST",
               headers: { "Content-Type": "application/json" },
               body: JSON.stringify({ target_id: tid }),
@@ -2899,7 +2900,7 @@ export default function WorkflowDetailPage({
     } else {
       results = await Promise.all(
         Object.entries(grouped).map(([runId, ids]) =>
-          fetch(`/api/runs/${runId}/${action}`, {
+          linkiFetch(`/api/runs/${runId}/${action}`, {
             method: "POST",
             headers: { "Content-Type": "application/json" },
             body: JSON.stringify({ target_ids: ids }),

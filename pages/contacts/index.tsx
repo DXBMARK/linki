@@ -1,3 +1,4 @@
+import { linkiFetch } from "@/lib/app-path";
 import Head from "next/head";
 import { useState, useEffect, useRef } from "react";
 import { GetServerSideProps } from "next";
@@ -118,7 +119,7 @@ export default function ContactsPage({ lists, total: initialTotal }: { lists: Li
     if (listId) params.set("list_id", listId);
     if (debouncedSearch) params.set("search", debouncedSearch);
     filtersToParams(filters).forEach((v, k) => params.set(k, v));
-    fetch(`/api/targets?${params}`, { signal: controller.signal })
+    linkiFetch(`/api/targets?${params}`, { signal: controller.signal })
       .then((res) => {
         if (!res.ok) throw new Error("Failed to load contacts");
         return res.json();
@@ -166,7 +167,7 @@ export default function ContactsPage({ lists, total: initialTotal }: { lists: Li
   async function addSelectedToList() {
     if (!addToListId || selected.size === 0) return;
     setAddToListLoading(true);
-    const res = await fetch(`/api/lists/${addToListId}/add-members`, {
+    const res = await linkiFetch(`/api/lists/${addToListId}/add-members`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ contact_ids: [...selected] }),
@@ -188,7 +189,7 @@ export default function ContactsPage({ lists, total: initialTotal }: { lists: Li
   async function deleteSelected() {
     if (selected.size === 0) return;
     setDeleteLoading(true);
-    const res = await fetch("/api/targets", {
+    const res = await linkiFetch("/api/targets", {
       method: "DELETE",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ target_ids: [...selected] }),
@@ -205,7 +206,7 @@ export default function ContactsPage({ lists, total: initialTotal }: { lists: Li
   async function createContact(e: React.FormEvent) {
     e.preventDefault();
     setNewContactLoading(true);
-    const res = await fetch("/api/targets", {
+    const res = await linkiFetch("/api/targets", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(newContactForm),

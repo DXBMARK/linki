@@ -1,3 +1,4 @@
+import { linkiAuthPath } from "@/lib/app-path";
 import "@/styles/globals.css";
 import type { AppProps } from "next/app";
 import { SessionProvider, useSession } from "next-auth/react";
@@ -34,7 +35,7 @@ function AuthGuard({ children }: { children: React.ReactNode }) {
 
 export default function App({ Component, pageProps: { session, ...pageProps } }: AppProps) {
   return (
-    <SessionProvider session={session}>
+    <SessionProvider session={session} basePath={linkiAuthPath}>
       <AuthGuard>
         <Layout>
           <Component {...pageProps} />

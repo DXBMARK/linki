@@ -1,3 +1,4 @@
+import { linkiFetch, linkiPath } from "@/lib/app-path";
 import Link from "next/link";
 import Image from "next/image";
 import { useRouter } from "next/router";
@@ -97,12 +98,12 @@ export default function Sidebar({ onCollapse }: { onCollapse?: (collapsed: boole
   }, [onCollapse]);
 
   useEffect(() => {
-    fetch("/api/premium-status").then((r) => r.ok ? r.json() : null)
+    linkiFetch("/api/premium-status").then((r) => r.ok ? r.json() : null)
       .then((d) => { if (d) setHasPremium(!!d.hasPremium); }).catch(() => {});
   }, []);
 
   useEffect(() => {
-    fetch("/api/system/update")
+    linkiFetch("/api/system/update")
       .then((r) => r.json())
       .then((d) => {
         setCurrentVersion(d.current ?? null);
@@ -133,7 +134,7 @@ export default function Sidebar({ onCollapse }: { onCollapse?: (collapsed: boole
       <div className="w-13 shrink-0 bg-base-200 border-r border-base-300/40 flex flex-col h-full">
         {/* Logo */}
         <div className="shrink-0 h-13 flex items-center justify-center border-b border-base-300/40">
-          <Image src="/logo_linki.png" alt="Linki" width={22} height={22} className="rounded-md opacity-80" />
+          <Image src={linkiPath("/logo_linki.png")} alt="Linki" width={22} height={22} className="rounded-md opacity-80" />
         </div>
 
         {/* Section tabs — icon only, styled tooltip on hover */}
@@ -268,7 +269,7 @@ export default function Sidebar({ onCollapse }: { onCollapse?: (collapsed: boole
             );
           })()}
           <button
-            onClick={() => signOut({ callbackUrl: "/login" })}
+            onClick={() => signOut({ callbackUrl: linkiPath("/login") })}
             title={!hovered ? "Sign out" : undefined}
             className="flex items-center justify-center h-9 rounded-lg text-base-content/40 hover:text-error/70 hover:bg-error/5 transition-colors"
           >
@@ -357,7 +358,7 @@ export default function Sidebar({ onCollapse }: { onCollapse?: (collapsed: boole
             );
           })()}
           <button
-            onClick={() => signOut({ callbackUrl: "/login" })}
+            onClick={() => signOut({ callbackUrl: linkiPath("/login") })}
             className="flex items-center gap-2.5 px-3 h-9 rounded-lg text-sm text-base-content/50 hover:text-error/80 hover:bg-error/5 transition-colors w-full text-left"
           >
             Sign out

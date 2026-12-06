@@ -1,3 +1,4 @@
+import { linkiFetch } from "@/lib/app-path";
 import Head from "next/head";
 import { useState } from "react";
 import { GetServerSideProps } from "next";
@@ -43,7 +44,7 @@ export default function CompaniesPage({ initialCompanies }: { initialCompanies: 
 
   async function refresh() {
     // full=1 + no paging → full company rows as a single list (page does its own search/filter)
-    const res = await fetch("/api/companies?full=1");
+    const res = await linkiFetch("/api/companies?full=1");
     const data = await res.json();
     setCompanies(data.companies ?? data);
   }
@@ -81,8 +82,8 @@ export default function CompaniesPage({ initialCompanies }: { initialCompanies: 
       notes: form.notes || null,
     };
     const res = editId
-      ? await fetch(`/api/companies/${editId}`, { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) })
-      : await fetch("/api/companies", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+      ? await linkiFetch(`/api/companies/${editId}`, { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) })
+      : await linkiFetch("/api/companies", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
     setLoading(false);
     if (!res.ok) { toast.error((await res.json()).error ?? "Failed"); return; }
     toast.success(editId ? "Company updated" : "Company created");
@@ -92,7 +93,7 @@ export default function CompaniesPage({ initialCompanies }: { initialCompanies: 
 
   async function deleteCompany(id: string) {
     if (!confirm("Delete this company? Contacts will be unlinked but not deleted.")) return;
-    await fetch(`/api/companies/${id}`, { method: "DELETE" });
+    await linkiFetch(`/api/companies/${id}`, { method: "DELETE" });
     toast.success("Deleted");
     setCompanies((prev) => prev.filter((c) => c.id !== id));
   }
