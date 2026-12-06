@@ -304,6 +304,7 @@ export const getServerSideProps: GetServerSideProps = async ({ params, query }) 
       activeRunEmailAccountIds,
       // auto-open wizard if ?setup=1 (redirected from create)
       autoSetup: query.setup === "1",
+      internalOperator: process.env.LINKI_DEPLOYMENT_PROFILE === "internal-operator",
     },
   };
 };
@@ -2697,6 +2698,7 @@ export default function WorkflowDetailPage({
   templates,
   activeRunEmailAccountIds,
   autoSetup,
+  internalOperator,
 }: {
   workflow: WorkflowData;
   lists: List[];
@@ -2705,6 +2707,7 @@ export default function WorkflowDetailPage({
   templates: Template[];
   activeRunEmailAccountIds: string[];
   autoSetup: boolean;
+  internalOperator: boolean;
 }) {
   const [workflowName, setWorkflowName] = useState(initial.name);
   const [steps, setSteps] = useState<Step[]>(initial.steps);
@@ -2716,8 +2719,7 @@ export default function WorkflowDetailPage({
   // selectedStep: { track, step_order } for a specific step, or a string sentinel for outcome filters
   const [selectedStep, setSelectedStep] = useState<{ track: string; step_order: number } | "completed" | "failed" | null>(null);
   const [showWizard, setShowWizard] = useState(autoSetup || initial.steps.length === 0);
-  const [wizardMode, setWizardMode] = useState<WizardMode>("launch");
-  useEffect(() => { if (managementOnlyUi()) setWizardMode("edit"); }, []);
+  const [wizardMode, setWizardMode] = useState<WizardMode>(internalOperator ? "edit" : "launch");
   const [showStop, setShowStop] = useState(false);
   const [activeTab, setActiveTab] = useState<"prospects" | "analytics">("prospects");
   const [days] = useState(30);

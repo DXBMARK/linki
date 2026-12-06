@@ -3,11 +3,13 @@ import "@/styles/globals.css";
 import type { AppProps } from "next/app";
 import { SessionProvider, useSession } from "next-auth/react";
 import { useRouter } from "next/router";
-import { useEffect, useState } from "react";
+import { useEffect, useSyncExternalStore } from "react";
 import Layout from "@/components/layout/Layout";
 import { Toaster } from "sonner";
 
 const PUBLIC_PATHS = ["/login"];
+const subscribeProfile = () => () => {};
+const serverProfile = () => false;
 
 function AuthGuard({ children }: { children: React.ReactNode }) {
   const { data: session, status } = useSession();
@@ -34,8 +36,7 @@ function AuthGuard({ children }: { children: React.ReactNode }) {
 }
 
 export default function App({ Component, pageProps: { session, ...pageProps } }: AppProps) {
-  const [managementOnly, setManagementOnly] = useState(false);
-  useEffect(() => setManagementOnly(managementOnlyUi()), []);
+  const managementOnly = useSyncExternalStore(subscribeProfile, managementOnlyUi, serverProfile);
   return (
     <SessionProvider session={session} basePath={linkiAuthPath}>
       <AuthGuard>

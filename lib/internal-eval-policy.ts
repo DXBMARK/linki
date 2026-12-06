@@ -58,6 +58,7 @@ const localEmail = new RegExp('^/api/email-accounts/' + id + '$');
 const localCompany = new RegExp('^/api/companies/' + id + '$');
 const localListDetail = new RegExp('^/api/lists/' + id + '$');
 const targetHours = new RegExp('^/api/targets/' + id + '/hours$');
+const targetRuns = new RegExp('^/api/targets/' + id + '/runs$');
 const localPost = new Set(['/api/accounts', '/api/companies', '/api/templates', '/api/workflows', '/api/tour', '/api/dialer/scripts', '/api/dialer', '/api/email-accounts', '/api/integrations', '/api/activity-logs']);
 
 export function operatorPage(method: string, pathname: string): boolean {
@@ -70,7 +71,7 @@ export function operatorApi(method: string, pathname: string): ApiPolicy {
   if (previouslyAllowed !== 'deny') return previouslyAllowed;
   if (method === 'GET' && (
     managementRead.has(pathname) || byId.test(pathname) || localList.test(pathname) ||
-    template.test(pathname) || workflow.test(pathname) || workflowRead.test(pathname) || targetHours.test(pathname)
+    template.test(pathname) || workflow.test(pathname) || workflowRead.test(pathname) || targetHours.test(pathname) || targetRuns.test(pathname)
   )) return 'owner';
   if (method === 'POST' && (localPost.has(pathname) || duplicateWorkflow.test(pathname) || workflowSteps.test(pathname) || localMembership.test(pathname))) return 'owner';
   if (method === 'PUT' && (
