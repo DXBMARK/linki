@@ -1949,13 +1949,18 @@ function GeneralTab({ hasPremium }: { hasPremium: boolean }) {
           className="w-full px-3 py-1.5 rounded-lg text-sm bg-base-300 border border-base-300/80 text-base-content focus:outline-none focus:border-primary/50 cursor-pointer"
           defaultValue=""
           onChange={(e) => {
-            const page = e.target.value as TourPage;
-            if (!page) return;
-            e.target.value = "";
-            if (page === "settings") {
-              replayPageTour(page);
-            } else {
-              router.push(page === "dashboard" ? "/" : `/${page}`).then(() => setTimeout(() => replayPageTour(page), 400));
+            const selection = e.currentTarget.value;
+            e.currentTarget.value = "";
+            const navigate = (path: string, page: TourPage) =>
+              void router.push(path).then(() => setTimeout(() => replayPageTour(page), 400));
+            switch (selection) {
+              case "dashboard": navigate("/", "dashboard"); break;
+              case "lists": navigate("/lists", "lists"); break;
+              case "contacts": navigate("/contacts", "contacts"); break;
+              case "companies": navigate("/companies", "companies"); break;
+              case "workflows": navigate("/workflows", "workflows"); break;
+              case "inbox": navigate("/inbox", "inbox"); break;
+              case "settings": replayPageTour("settings"); break;
             }
           }}
         >

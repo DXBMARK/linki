@@ -675,7 +675,7 @@ export default function ContactDetailPage({
               ) : email ? (
                 <div className="flex items-center gap-1.5 text-sm text-base-content/80">
                   <RiMailLine size={13} className="text-base-content/40 shrink-0" />
-                  <a href={`mailto:${email}`} className="hover:text-primary transition-colors">{email}</a>
+                  <span>{email}</span>
                   {target.email_status && (
                     <span className={`text-[10px] px-1.5 py-0.5 rounded ${
                       target.email_status === "verified" ? "bg-success/15 text-success" :
@@ -742,7 +742,7 @@ export default function ContactDetailPage({
               ) : phone ? (
                 <div className="flex items-center gap-1.5 text-sm text-base-content/80">
                   <RiPhoneLine size={13} className="text-base-content/40 shrink-0" />
-                  <a data-linki-external="" href={`tel:${phone}`} className="hover:text-primary transition-colors">{phone}</a>
+                  <span>{phone}</span>
                 </div>
               ) : (
                 <button
