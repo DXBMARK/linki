@@ -167,7 +167,11 @@ export default function WorkflowsPage({ initialWorkflows }: { initialWorkflows: 
     setLoading(false);
     if (!res.ok) { toast.error("Failed to create campaign"); return; }
     const { id } = await res.json();
-    router.push(`/workflows/${id}${managementOnlyUi() ? "" : "?setup=1"}`);
+    if (typeof id !== "string" || !/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(id)) {
+      toast.error("Invalid campaign ID returned");
+      return;
+    }
+    void router.push({ pathname: "/workflows/[id]", query: managementOnlyUi() ? { id } : { id, setup: "1" } });
   }
 
   async function deleteWorkflow(id: string) {
