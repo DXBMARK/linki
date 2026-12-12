@@ -1,0 +1,25 @@
+# Offline QA only. Never use a customer database, credentials or external site.
+# Match the recorded Debian Node base and the repository's Playwright lock.
+ARG NODE_BASE=node:24.22.3-bookworm-slim@sha256:873f586f3794f52281bd039bf02c048a0be08fde619338f9941bad1eb6b34530
+FROM ${NODE_BASE} AS dependencies
+WORKDIR /opt/browser-qa
+ENV PLAYWRIGHT_BROWSERS_PATH=/opt/ms-playwright
+ENV HOME=/tmp XDG_CACHE_HOME=/tmp/cache XDG_CONFIG_HOME=/tmp/config
+COPY package-lock.json /tmp/app-package-lock.json
+RUN node -e 'const fs=require("node:fs");const a=JSON.parse(fs.readFileSync("/tmp/app-package-lock.json","utf8"));const p=a.packages["node_modules/playwright"];const c=a.packages["node_modules/playwright-core"];if(p.version!=="1.58.2"||c.version!==p.version||p.dependencies["playwright-core"]!==c.version||!p.integrity||!c.integrity)throw Error("Review Playwright dependency lock");const root={name:"browser-qa",version:"1.0.0",dependencies:{playwright:p.version}};const packages={"":root,"node_modules/playwright":p,"node_modules/playwright-core":c};if(a.packages["node_modules/fsevents"])packages["node_modules/fsevents"]=a.packages["node_modules/fsevents"];fs.writeFileSync("package.json",JSON.stringify({...root,private:true}));fs.writeFileSync("package-lock.json",JSON.stringify({name:root.name,version:root.version,lockfileVersion:3,requires:true,packages}));' \
+    && npm ci --ignore-scripts --omit=optional --no-audit --no-fund \
+    && rm -f /tmp/app-package-lock.json \
+    && npm cache clean --force
+COPY tests/browser-runtime-smoke.cjs ./browser-runtime-smoke.cjs
+
+FROM dependencies AS browser-absent
+USER 1000:1000
+CMD ["node","browser-runtime-smoke.cjs"]
+
+FROM dependencies AS browser-ready
+# Browser and distribution libraries are installed during image build, not at runtime.
+RUN node node_modules/playwright/cli.js install --with-deps chromium \
+    && chmod -R a+rX /opt/ms-playwright \
+    && rm -rf /var/lib/apt/lists/* /tmp/cache /tmp/config
+USER 1000:1000
+CMD ["node","browser-runtime-smoke.cjs"]
