@@ -1,0 +1,37 @@
+name: Offline browser runtime acceptance
+on:
+  pull_request:
+    paths:
+      - 'Dockerfile.browser-qa'
+      - 'tests/browser-runtime-smoke.cjs'
+      - 'package-lock.json'
+      - '.github/workflows/browser-runtime-qa.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  browser-runtime:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Reproduce missing browser and verify immutable dependency fix
+        shell: bash
+        run: |
+          set -euo pipefail
+          flags=(--rm --init --network none --read-only --cap-drop ALL --security-opt no-new-privileges:true --user 1000:1000 --tmpfs /tmp:rw,noexec,nosuid,nodev,uid=1000,gid=1000,mode=0700,size=40m --shm-size 128m --memory 768m --pids-limit 256)
+          docker build --target browser-absent -f Dockerfile.browser-qa -t browser-qa:absent .
+          set +e
+          docker run "${flags[@]}" browser-qa:absent > baseline.log 2>&1
+          baseline_rc=$?
+          set -e
+          cat baseline.log
+          test "$baseline_rc" -eq 1
+          grep -F "Executable doesn't exist" baseline.log
+          docker build --target browser-ready -f Dockerfile.browser-qa -t browser-qa:ready .
+          docker image inspect browser-qa:ready --format '{{.Id}}'
+          docker run "${flags[@]}" browser-qa:ready
+          docker run "${flags[@]}" browser-qa:ready
+          echo "RED reproduced; GREEN passed twice in fresh isolated containers."
