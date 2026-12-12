@@ -1,0 +1,82 @@
+name: Debian native runtime acceptance
+on:
+  pull_request:
+    paths:
+      - 'Dockerfile.debian-runtime'
+      - '.github/workflows/debian-native-runtime.yml'
+      - 'package-lock.json'
+      - 'tests/browser-runtime-smoke.cjs'
+      - 'tests/native-prefix-browser.mjs'
+      - 'tests/data-only-app-smoke.mjs'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  native-runtime:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      EXPECTED_HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ env.EXPECTED_HEAD }}
+          persist-credentials: false
+      - name: Verify source and build exact candidate and disposable fixture
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED_HEAD"
+          docker build --target runtime-fixture --build-arg "SOURCE_REVISION=$EXPECTED_HEAD" -f Dockerfile.debian-runtime -t linki-debian:fixture .
+          docker build --target runtime-base --build-arg "SOURCE_REVISION=$EXPECTED_HEAD" -f Dockerfile.debian-runtime -t linki-debian:candidate .
+          test "$(docker image inspect linki-debian:candidate --format '{{index .Config.Labels "org.opencontainers.image.revision"}}')" = "$EXPECTED_HEAD"
+          docker image inspect linki-debian:candidate --format '{{.Id}}'
+      - name: Test actual application from read-only release volume without external access
+        shell: bash
+        run: |
+          set -euo pipefail
+          release="linki-qa-release-${GITHUB_RUN_ID}"
+          state="linki-qa-state-${GITHUB_RUN_ID}"
+          runtime=""
+          cleanup() {
+            if [ -n "$runtime" ]; then docker rm -f "$runtime" >/dev/null 2>&1 || true; fi
+            docker volume rm "$release" "$state" >/dev/null 2>&1 || true
+          }
+          trap cleanup EXIT
+          docker volume create "$release" >/dev/null
+          docker volume create "$state" >/dev/null
+          docker run --rm --network none --mount "type=volume,source=$release,target=/work" linki-debian:fixture true
+          docker run --rm --network none --user 0:0 --mount "type=volume,source=$state,target=/data" linki-debian:candidate sh -ec 'chown 1000:1000 /data'
+          flags=(--init --network none --read-only --cap-drop ALL --security-opt no-new-privileges:true --user 1000:1000 --tmpfs /tmp:rw,noexec,nosuid,nodev,uid=1000,gid=1000,mode=0700,size=40m --tmpfs /work/source/.next/cache:rw,noexec,nosuid,nodev,uid=1000,gid=1000,mode=0700,size=64m --shm-size 128m --memory 2g --pids-limit 256 --mount "type=volume,source=$release,target=/work,readonly" -e HOME=/tmp)
+          docker run --rm "${flags[@]}" linki-debian:candidate node tests/browser-runtime-smoke.cjs
+          docker run --rm "${flags[@]}" -e LINKI_TEST_BASE_PATH=/leadops/linki linki-debian:candidate node tests/data-only-app-smoke.mjs
+          docker run --rm "${flags[@]}" linki-debian:candidate node tests/native-prefix-browser.mjs
+          runtime=$(docker run -d "${flags[@]}" --mount "type=volume,source=$state,target=/data" -e LINKI_BASE_PATH=/leadops/linki -e LINKI_DEPLOYMENT_PROFILE=normal -e LINKI_DB_PATH=/data/linki.db -e NEXTAUTH_URL=http://127.0.0.1:3000/leadops/linki/api/auth -e NEXTAUTH_SECRET="$(openssl rand -hex 32)" linki-debian:candidate node node_modules/next/dist/bin/next start --hostname 127.0.0.1)
+          ready() {
+            for i in $(seq 1 60); do
+              if docker exec "$runtime" node -e "fetch('http://127.0.0.1:3000/leadops/linki/api/auth/csrf',{signal:AbortSignal.timeout(1000)}).then(r=>process.exit(r.ok?0:1),()=>process.exit(1))"; then return 0; fi
+              sleep 1
+            done
+            return 1
+          }
+          ready
+          docker exec "$runtime" node -e "require('node:fs').writeFileSync('/data/qa-persistence.txt','fixture-only')"
+          docker restart "$runtime" >/dev/null
+          ready
+          docker exec "$runtime" node -e "if(require('node:fs').readFileSync('/data/qa-persistence.txt','utf8')!=='fixture-only')process.exit(1)"
+          docker exec "$runtime" node tests/browser-runtime-smoke.cjs
+          echo 'PASS: actual prefixed app, isolated normal startup, read-only release mount, restart, fixture volume persistence and Chromium'
+      - name: Scan exact runtime and application fixture
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP"
+          curl --fail --silent --show-error --location --retry 3 -o trivy.tgz https://github.com/aquasecurity/trivy/releases/download/v0.77.0/trivy_0.77.0_Linux-64bit.tar.gz
+          echo 'c9504e6ff8184b91e8e7266c84ad8538f76347f1e5488e07cb083855883cd9a6  trivy.tgz' | sha256sum -c -
+          tar -xzf trivy.tgz trivy
+          for image in candidate fixture; do
+            ./trivy image --image-src docker --scanners secret --exit-code 1 --format json --output "$image-secrets.json" "linki-debian:$image"
+            ./trivy image --image-src docker --scanners vuln --format cyclonedx --output "$image-sbom.json" "linki-debian:$image"
+            ./trivy image --image-src docker --scanners vuln --severity HIGH,CRITICAL --exit-code 1 --format json --output "$image-vulns.json" "linki-debian:$image"
+          done
+          echo 'PASS: OS and application package scans (standalone browser vendor security review remains a separate release gate)'

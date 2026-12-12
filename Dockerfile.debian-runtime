@@ -1,0 +1,43 @@
+# Debian native runtime candidate; no customer data or account credentials.
+# Keep the reviewed application release volume separate from browser/system dependencies.
+ARG NODE_BUILD=node:24.22.3-bookworm@sha256:49f7adaf9f1574bc45c20ea317139b39a59d7e758d0e93745e112fd85cb42623
+ARG NODE_RUNTIME=node:24.22.3-bookworm-slim@sha256:873f586f3794f52281bd039bf02c048a0be08fde619338f9941bad1eb6b34530
+FROM ${NODE_BUILD} AS app-build
+WORKDIR /work/source
+ENV PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD=1 NEXT_TELEMETRY_DISABLED=1
+RUN apt-get update && apt-get install -y --no-install-recommends python3 make g++ pkg-config && rm -rf /var/lib/apt/lists/*
+COPY package.json package-lock.json ./
+RUN npm ci --ignore-scripts --include=dev --no-audit --no-fund && npm rebuild better-sqlite3 sharp unrs-resolver --no-audit --no-fund
+COPY . .
+ARG SOURCE_REVISION
+ENV LINKI_BASE_PATH=/leadops/linki LINKI_DEPLOYMENT_PROFILE=normal
+RUN test -n "$SOURCE_REVISION" && test "$(cat VERSION)" = 1.7.4 && \
+    NEXTAUTH_SECRET="$(node -e 'process.stdout.write(require("node:crypto").randomBytes(32).toString("hex"))')" \
+    NEXTAUTH_URL=http://127.0.0.1:3967/leadops/linki/api/auth LINKI_DB_PATH=/tmp/linki-build.db \
+    npm run build -- --webpack && \
+    rm -f /tmp/linki-build.db /tmp/linki-build.db-wal /tmp/linki-build.db-shm && \
+    npm prune --omit=dev --ignore-scripts --no-audit --no-fund
+
+FROM ${NODE_RUNTIME} AS runtime-base
+ARG SOURCE_REVISION
+LABEL org.opencontainers.image.title="Linki Debian runtime dependencies" org.opencontainers.image.revision="$SOURCE_REVISION"
+ENV PLAYWRIGHT_BROWSERS_PATH=/opt/ms-playwright
+ENV XDG_CACHE_HOME=/tmp/linki-cache XDG_CONFIG_HOME=/tmp/linki-config
+# Install exactly the browser selected by the locked application dependency.
+# BuildKit mount is ephemeral; no source, application files, or installer are copied into this image.
+RUN --mount=type=bind,from=app-build,source=/work/source/node_modules,target=/tmp/linki-browser-deps,ro \
+    test -n "$SOURCE_REVISION" && \
+    node -e 'const p=require("/tmp/linki-browser-deps/playwright/package.json");const c=require("/tmp/linki-browser-deps/playwright-core/package.json");if(p.version!=="1.58.2"||p.version!==c.version)throw Error("Review browser compatibility and security before changing the lock");' && \
+    node /tmp/linki-browser-deps/playwright/cli.js install --with-deps chromium && \
+    chmod -R a+rX /opt/ms-playwright && \
+    rm -rf /var/lib/apt/lists/* /root/.cache /tmp/linki-cache /tmp/linki-config && \
+    dpkg-query -W -f='${Package}\t${Version}\n' | LC_ALL=C sort > /opt/linki-dpkg-inventory.txt
+ENV PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD=1 NEXT_TELEMETRY_DISABLED=1
+WORKDIR /work/source
+USER 1000:1000
+# Deliberately retain the official Node entrypoint and default command.
+# The existing application's reviewed entrypoint, volume, secrets and route stay external.
+
+FROM runtime-base AS runtime-fixture
+# Only for isolated CI. The production candidate is runtime-base.
+COPY --from=app-build /work/source /work/source
