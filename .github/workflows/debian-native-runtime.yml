@@ -74,9 +74,39 @@ jobs:
           curl --fail --silent --show-error --location --retry 3 -o trivy.tgz https://github.com/aquasecurity/trivy/releases/download/v0.77.0/trivy_0.77.0_Linux-64bit.tar.gz
           echo 'c9504e6ff8184b91e8e7266c84ad8538f76347f1e5488e07cb083855883cd9a6  trivy.tgz' | sha256sum -c -
           tar -xzf trivy.tgz trivy
+          evidence="$RUNNER_TEMP/debian-runtime-evidence"
+          mkdir -p "$evidence"
+          failed=0
           for image in candidate fixture; do
-            ./trivy image --image-src docker --scanners secret --exit-code 1 --format json --output "$image-secrets.json" "linki-debian:$image"
-            ./trivy image --image-src docker --scanners vuln --format cyclonedx --output "$image-sbom.json" "linki-debian:$image"
-            ./trivy image --image-src docker --scanners vuln --severity HIGH,CRITICAL --exit-code 1 --format json --output "$image-vulns.json" "linki-debian:$image"
+            echo "Checking $image"
+            docker image inspect "linki-debian:$image" --format '{{.Id}}' > "$evidence/$image-image-id.txt"
+            docker run --rm --network none --entrypoint cat "linki-debian:$image" /opt/linki-dpkg-inventory.txt > "$evidence/$image-dpkg.txt"
+            if ! ./trivy image --image-src docker --scanners secret --exit-code 1 --format json --output "$image-secrets.json" "linki-debian:$image"; then
+              echo "Secret scan failed for $image; raw findings are not published."
+              failed=1
+            fi
+            rm -f "$image-secrets.json"
+            if ! ./trivy image --image-src docker --scanners vuln --format cyclonedx --output "$evidence/$image-sbom.json" "linki-debian:$image"; then
+              failed=1
+            fi
+            if ./trivy image --image-src docker --scanners vuln --severity HIGH,CRITICAL --exit-code 1 --format json --output "$image-vulns.json" "linki-debian:$image"; then
+              scan_rc=0
+            else
+              scan_rc=$?
+              failed=1
+            fi
+            if ! node -e 'const fs=require("node:fs");const file=JSON.parse(fs.readFileSync(process.argv[1],"utf8"));if(!Array.isArray(file.Results)||file.Results.length===0)throw Error("Missing scan results");const rows=file.Results.flatMap(r=>(r.Vulnerabilities??[]).map(v=>({target:r.Type,package:v.PkgName,id:v.VulnerabilityID,severity:v.Severity,installed:v.InstalledVersion,fixed:v.FixedVersion??""})));const high=rows.filter(v=>["HIGH","CRITICAL"].includes(v.severity));console.log(JSON.stringify({image:process.argv[2],scanExitCode:Number(process.argv[3]),highCritical:high.length,findings:high},null,2));if(high.length)process.exitCode=1;' "$image-vulns.json" "$image" "$scan_rc" | tee "$evidence/$image-security-summary.json"; then
+              failed=1
+            fi
+            rm -f "$image-vulns.json"
           done
+          test "$failed" -eq 0
           echo 'PASS: OS and application package scans (standalone browser vendor security review remains a separate release gate)'
+      - name: Retain non-secret runtime scan evidence
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: debian-runtime-evidence
+          path: ${{ runner.temp }}/debian-runtime-evidence/
+          retention-days: 7
+          if-no-files-found: warn
