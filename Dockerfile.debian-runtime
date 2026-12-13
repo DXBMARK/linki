@@ -24,11 +24,13 @@ LABEL org.opencontainers.image.title="Linki Debian runtime dependencies" org.ope
 ENV PLAYWRIGHT_BROWSERS_PATH=/opt/ms-playwright
 ENV XDG_CACHE_HOME=/tmp/linki-cache XDG_CONFIG_HOME=/tmp/linki-config
 # Install exactly the browser selected by the locked application dependency.
+# Mount at a real node_modules path so Node resolves Playwright's sibling package.
 # BuildKit mount is ephemeral; no source, application files, or installer are copied into this image.
-RUN --mount=type=bind,from=app-build,source=/work/source/node_modules,target=/tmp/linki-browser-deps,ro \
+RUN --mount=type=bind,from=app-build,source=/work/source/node_modules,target=/tmp/linki-browser-installer/node_modules,ro \
     test -n "$SOURCE_REVISION" && \
-    node -e 'const p=require("/tmp/linki-browser-deps/playwright/package.json");const c=require("/tmp/linki-browser-deps/playwright-core/package.json");if(p.version!=="1.58.2"||p.version!==c.version)throw Error("Review browser compatibility and security before changing the lock");' && \
-    node /tmp/linki-browser-deps/playwright/cli.js install --with-deps chromium && \
+    node -e 'const p=require("/tmp/linki-browser-installer/node_modules/playwright/package.json");const c=require("/tmp/linki-browser-installer/node_modules/playwright-core/package.json");if(p.version!=="1.58.2"||p.version!==c.version)throw Error("Review browser compatibility and security before changing the lock");' && \
+    node /tmp/linki-browser-installer/node_modules/playwright/cli.js --version && \
+    node /tmp/linki-browser-installer/node_modules/playwright/cli.js install --with-deps chromium && \
     chmod -R a+rX /opt/ms-playwright && \
     rm -rf /var/lib/apt/lists/* /root/.cache /tmp/linki-cache /tmp/linki-config && \
     dpkg-query -W -f='${Package}\t${Version}\n' | LC_ALL=C sort > /opt/linki-dpkg-inventory.txt
