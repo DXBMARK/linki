@@ -37,3 +37,7 @@ The browser is selected by the exact Playwright lock. A separately downloaded br
 5. If a check fails, restore the recorded original image/settings. Never remove volumes or reset credentials to fix a browser dependency.
 
 The workflow builds and scans local CI images only. It does not publish an image or deploy any environment.
+
+## Playwright 1.66 browser refresh (NE-OPS-014)
+
+The official Playwright 1.66.0 release specifies Chromium 160.0.8195.19. The npm lock was generated in run 49330008562 / artifact 16776102868 using the official npm registry and verified by npm ci. Only Playwright, Playwright Core and the removal of its former optional fsevents entry changed. The lockfile SHA-256 is `47e0142c5e4242a528132dfcdb946a130e5505e5e8a32c0047c2ce512537df62`. Exact browser version is asserted by the offline smoke test. References: https://playwright.dev/docs/release-notes and https://github.com/microsoft/playwright/blob/v1.66.0/packages/playwright-core/browsers.json . Browser package version, successful local tests and distribution scans do not imply authorization to access third-party sites or guarantee absence of browser CVEs. The old live release archive contains Playwright 1.58.2 and cannot simply be mounted over the new release; the new archive and image must match. No live cutover is performed by CI.

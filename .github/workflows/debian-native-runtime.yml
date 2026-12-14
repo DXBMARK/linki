@@ -28,6 +28,7 @@ jobs:
         run: |
           set -euo pipefail
           test "$(git rev-parse HEAD)" = "$EXPECTED_HEAD"
+          node -e 'const p=require("./package-lock.json").packages; if(p["node_modules/playwright"].version!=="1.66.0"||p["node_modules/playwright-core"].version!=="1.66.0")process.exit(1)'
           evidence="$RUNNER_TEMP/debian-runtime-evidence"
           mkdir -p "$evidence"
           tag=docker.io/library/ubuntu:24.04
