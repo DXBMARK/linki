@@ -3,9 +3,10 @@ async function main() {
   const { chromium } = await import('playwright');
   const { default: metadata } = await import('playwright/package.json', { with: { type: 'json' } });
   assert.equal(process.getuid(), 1000, 'Run as unprivileged Node user');
-  assert.equal(metadata.version, '1.58.2', 'Expected release dependency');
+  assert.equal(metadata.version, '1.66.0', 'Expected release dependency');
   const browser = await chromium.launch({ headless: true });
   try {
+    assert.equal(browser.version(), '160.0.8195.19', 'Exact reviewed Playwright browser');
     const page = await browser.newPage();
     await page.setContent('<!doctype html><title>Linki Browser QA</title><main id="result">ready</main>');
     assert.equal(await page.title(), 'Linki Browser QA');

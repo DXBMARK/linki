@@ -56,7 +56,7 @@ ENV XDG_CACHE_HOME=/tmp/linki-cache XDG_CONFIG_HOME=/tmp/linki-config
 # BuildKit mount is ephemeral; no source, application files, or installer are copied into this image.
 RUN --mount=type=bind,from=app-build,source=/work/source/node_modules,target=/tmp/linki-browser-installer/node_modules,ro \
     test -n "$SOURCE_REVISION" && \
-    node -e 'const p=require("/tmp/linki-browser-installer/node_modules/playwright/package.json");const c=require("/tmp/linki-browser-installer/node_modules/playwright-core/package.json");if(p.version!=="1.58.2"||p.version!==c.version)throw Error("Review browser compatibility and security before changing the lock");' && \
+    node -e 'const p=require("/tmp/linki-browser-installer/node_modules/playwright/package.json");const c=require("/tmp/linki-browser-installer/node_modules/playwright-core/package.json");if(p.version!=="1.66.0"||p.version!==c.version)throw Error("Review browser compatibility and security before changing the lock");' && \
     node /tmp/linki-browser-installer/node_modules/playwright/cli.js --version && \
     node /tmp/linki-browser-installer/node_modules/playwright/cli.js install --with-deps chromium && \
     chmod -R a+rX /opt/ms-playwright && \
