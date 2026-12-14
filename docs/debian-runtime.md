@@ -1,4 +1,4 @@
-# Debian runtime dependency candidate
+# Native glibc runtime dependency candidate
 
 ## Purpose
 
@@ -7,14 +7,16 @@ The Debian native runtime uses an existing read-only application release archive
 `Dockerfile.debian-runtime` has three stages:
 
 - `app-build`: a clean, pinned Debian Node build of the reviewed application used as a disposable test fixture.
-- `runtime-base`: Debian 13 (Trixie) candidate using the official Node 24.24.0 slim image. CI resolves the exact version tag to an immutable registry digest, verifies the OS and Node version, applies available distribution updates, installs the locked browser, and removes build-only global package managers. No application source, customer records, live secrets or fixture database is included. The Bookworm build stage remains as a compatibility fixture; the actual old Dokploy release archive still needs independent acceptance.
+- `runtime-base`: Ubuntu 24.04 LTS (Noble) compatibility candidate. CI resolves the official Ubuntu image to a registry digest and uses the Node 24.24.0 executable and official entrypoint from the previously verified Node distribution digest. Ubuntu supplies all OS shared libraries and security updates; no Debian shared libraries or global package managers are copied. The locked Playwright installer supplies Chromium and its official OS dependencies. The Bookworm build stage remains as a compatibility fixture; the actual old Dokploy release archive still needs independent acceptance. The historical filename and workflow check name are retained to avoid losing an existing required CI gate.
 - `runtime-fixture`: test-only application image used to populate a disposable release volume.
 
 The existing entrypoint, application release, state volume, authentication configuration and reverse proxy are not changed on the live service. The existing Alpine Dockerfile and its independent gates remain unchanged. Before deployment, independently confirm that the live startup contract does not require npm, npx, Yarn or Corepack. If it does, stop and review a compatible startup design rather than bypassing the image scan.
 
 ## Security remediation evidence
 
-Run 49045115110 / artifact 16646464693 reported 164 HIGH/CRITICAL package findings (95 distinct CVE identifiers) per image, including 120 findings with no fixed version listed. Its SBOM traced 28 findings to the bundled npm toolchain, not Linki's npm lock. Debian 12 entered LTS in July 2026; the new candidate targets Debian 13 instead of assuming Bookworm upgrades can resolve every finding.
+Run 49045115110 / artifact 16646464693 reported 164 HIGH/CRITICAL package findings (95 distinct CVE identifiers) per image, including 120 findings with no fixed version listed. Its SBOM traced 28 findings to the bundled npm toolchain, not Linki's npm lock. The patched Debian 13 run 49320297633 eliminated the 28 global npm findings and reduced total findings from 164 to 86 (40 distinct CVE IDs, one CRITICAL); all 86 had no listed fixed version. Both OS candidates passed native functional checks. Instead of repeatedly upgrading Debian, evaluate Ubuntu Noble: Canonical publishes patches for several unresolved Debian findings, including libxml2 CVE-2026-6653 and CVE-2026-86144, SQLite CVE-2026-119373 and util-linux CVE-2026-76642 (USN-9444-1). This is evidence for testing a supported alternative, not evidence that it is vulnerability-free.
+
+References: https://ubuntu.com/security/CVE-2026-6653 ; https://ubuntu.com/security/CVE-2026-86144 ; https://ubuntu.com/security/CVE-2026-119373 ; https://ubuntu.com/security/notices/USN-9444-1 ; https://playwright.dev/docs/docker .
 
 Official sources: https://www.debian.org/News/2026/20260712 ; https://github.com/docker-library/official-images/blob/master/library/node ; https://github.com/microsoft/playwright/blob/v1.58.2/packages/playwright-core/src/server/registry/nativeDeps.ts .
 
