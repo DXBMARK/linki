@@ -1,7 +1,7 @@
 # Debian native runtime candidate; no customer data or account credentials.
 # Keep the reviewed application release volume separate from browser/system dependencies.
 ARG NODE_BUILD=node:24.22.3-bookworm@sha256:49f7adaf9f1574bc45c20ea317139b39a59d7e758d0e93745e112fd85cb42623
-ARG NODE_RUNTIME=node:24.22.3-bookworm-slim@sha256:873f586f3794f52281bd039bf02c048a0be08fde619338f9941bad1eb6b34530
+ARG NODE_RUNTIME=node:24.24.0-trixie-slim
 FROM ${NODE_BUILD} AS app-build
 WORKDIR /work/source
 ENV PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD=1 NEXT_TELEMETRY_DISABLED=1
@@ -19,8 +19,16 @@ RUN test -n "$SOURCE_REVISION" && test "$(cat VERSION)" = 1.7.4 && \
     npm prune --omit=dev --ignore-scripts --no-audit --no-fund
 
 FROM ${NODE_RUNTIME} AS runtime-base
+ARG NODE_RUNTIME
 ARG SOURCE_REVISION
-LABEL org.opencontainers.image.title="Linki Debian runtime dependencies" org.opencontainers.image.revision="$SOURCE_REVISION"
+LABEL org.opencontainers.image.title="Linki Debian runtime dependencies" org.opencontainers.image.revision="$SOURCE_REVISION" org.opencontainers.image.base.name="$NODE_RUNTIME"
+# Keep the Bookworm build fixture above to exercise compatibility with the older release.
+# The new runtime candidate must use a resolved official Trixie digest, never a floating tag.
+RUN case "$NODE_RUNTIME" in *@sha256:*) ;; *) exit 1 ;; esac && \
+    . /etc/os-release && test "$VERSION_CODENAME" = trixie && \
+    test "$(node --version)" = v24.24.0 && \
+    apt-get update && DEBIAN_FRONTEND=noninteractive apt-get upgrade --with-new-pkgs -y && \
+    rm -rf /var/lib/apt/lists/*
 ENV PLAYWRIGHT_BROWSERS_PATH=/opt/ms-playwright
 ENV XDG_CACHE_HOME=/tmp/linki-cache XDG_CONFIG_HOME=/tmp/linki-config
 # Install exactly the browser selected by the locked application dependency.
@@ -32,6 +40,11 @@ RUN --mount=type=bind,from=app-build,source=/work/source/node_modules,target=/tm
     node /tmp/linki-browser-installer/node_modules/playwright/cli.js --version && \
     node /tmp/linki-browser-installer/node_modules/playwright/cli.js install --with-deps chromium && \
     chmod -R a+rX /opt/ms-playwright && \
+    rm -rf /usr/local/lib/node_modules/npm /usr/local/lib/node_modules/corepack /opt/yarn-v* /root/.npm && \
+    rm -f /usr/local/bin/npm /usr/local/bin/npx /usr/local/bin/corepack /usr/local/bin/yarn /usr/local/bin/yarnpkg /usr/local/bin/pnpm /usr/local/bin/pnpx && \
+    test ! -e /usr/local/lib/node_modules/npm && \
+    test ! -e /usr/local/lib/node_modules/corepack && \
+    ! command -v npm && ! command -v npx && ! command -v yarn && \
     rm -rf /var/lib/apt/lists/* /root/.cache /tmp/linki-cache /tmp/linki-config && \
     dpkg-query -W -f='${Package}\t${Version}\n' | LC_ALL=C sort > /opt/linki-dpkg-inventory.txt
 ENV PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD=1 NEXT_TELEMETRY_DISABLED=1

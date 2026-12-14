@@ -27,8 +27,18 @@ jobs:
         run: |
           set -euo pipefail
           test "$(git rev-parse HEAD)" = "$EXPECTED_HEAD"
-          docker build --target runtime-fixture --build-arg "SOURCE_REVISION=$EXPECTED_HEAD" -f Dockerfile.debian-runtime -t linki-debian:fixture .
-          docker build --target runtime-base --build-arg "SOURCE_REVISION=$EXPECTED_HEAD" -f Dockerfile.debian-runtime -t linki-debian:candidate .
+          evidence="$RUNNER_TEMP/debian-runtime-evidence"
+          mkdir -p "$evidence"
+          tag=docker.io/library/node:24.24.0-trixie-slim
+          docker pull --platform linux/amd64 "$tag"
+          base=$(docker image inspect "$tag" --format '{{index .RepoDigests 0}}')
+          [[ "$base" =~ ^(docker\.io/library/|library/)?node@sha256:[a-f0-9]{64}$ ]]
+          printf '%s\n' "$base" | tee "$evidence/runtime-base-ref.txt"
+          docker run --rm --network none --entrypoint sh "$base" -ec '. /etc/os-release; test "$VERSION_CODENAME" = trixie; test "$(node --version)" = v24.24.0'
+          docker build --target runtime-fixture --build-arg "NODE_RUNTIME=$base" --build-arg "SOURCE_REVISION=$EXPECTED_HEAD" -f Dockerfile.debian-runtime -t linki-debian:fixture .
+          docker build --target runtime-base --build-arg "NODE_RUNTIME=$base" --build-arg "SOURCE_REVISION=$EXPECTED_HEAD" -f Dockerfile.debian-runtime -t linki-debian:candidate .
+          test "$(docker image inspect linki-debian:candidate --format '{{index .Config.Labels "org.opencontainers.image.base.name"}}')" = "$base"
+          docker run --rm --network none --read-only --user 1000:1000 --entrypoint sh linki-debian:candidate -ec 'test "$(node --version)" = v24.24.0; test ! -e /usr/local/lib/node_modules/npm; test ! -e /usr/local/lib/node_modules/corepack; ! command -v npm; ! command -v npx; ! command -v yarn'
           test "$(docker image inspect linki-debian:candidate --format '{{index .Config.Labels "org.opencontainers.image.revision"}}')" = "$EXPECTED_HEAD"
           docker image inspect linki-debian:candidate --format '{{.Id}}'
       - name: Test actual application from read-only release volume without external access
