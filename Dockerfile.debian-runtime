@@ -1,0 +1,78 @@
+# glibc native runtime candidate; no customer data or account credentials.
+# Keep the reviewed application release volume separate from browser/system dependencies.
+ARG NODE_BUILD=node:24.22.3-bookworm@sha256:49f7adaf9f1574bc45c20ea317139b39a59d7e758d0e93745e112fd85cb42623
+ARG NODE_RUNTIME=node@sha256:dba4ec110a0d6a2f5c030319586a231e634325e344b80577e25f9cbf303aa6f7
+ARG OS_RUNTIME=ubuntu:24.04
+FROM ${NODE_RUNTIME} AS node-distribution
+FROM ${NODE_BUILD} AS app-build
+WORKDIR /work/source
+ENV PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD=1 NEXT_TELEMETRY_DISABLED=1
+RUN apt-get update && apt-get install -y --no-install-recommends python3 make g++ pkg-config && rm -rf /var/lib/apt/lists/*
+COPY package.json package-lock.json ./
+RUN npm ci --ignore-scripts --include=dev --no-audit --no-fund && npm rebuild better-sqlite3 sharp unrs-resolver --no-audit --no-fund
+COPY . .
+ARG SOURCE_REVISION
+ENV LINKI_BASE_PATH=/leadops/linki LINKI_DEPLOYMENT_PROFILE=normal
+RUN test -n "$SOURCE_REVISION" && test "$(cat VERSION)" = 1.7.4 && \
+    NEXTAUTH_SECRET="$(node -e 'process.stdout.write(require("node:crypto").randomBytes(32).toString("hex"))')" \
+    NEXTAUTH_URL=http://127.0.0.1:3967/leadops/linki/api/auth LINKI_DB_PATH=/tmp/linki-build.db \
+    npm run build -- --webpack && \
+    rm -f /tmp/linki-build.db /tmp/linki-build.db-wal /tmp/linki-build.db-shm && \
+    npm prune --omit=dev --ignore-scripts --no-audit --no-fund
+
+FROM ${OS_RUNTIME} AS runtime-base
+ARG OS_RUNTIME
+ARG NODE_RUNTIME
+ARG SOURCE_REVISION
+LABEL org.opencontainers.image.title="Linki glibc runtime dependencies" org.opencontainers.image.revision="$SOURCE_REVISION" org.opencontainers.image.base.name="$OS_RUNTIME" org.dxbmark.node.source="$NODE_RUNTIME"
+# Keep the Bookworm build fixture to exercise compatibility with the older release.
+# Use the official Ubuntu LTS package stream, without mixing Debian shared libraries.
+RUN case "$OS_RUNTIME" in *@sha256:*) ;; *) exit 1 ;; esac && \
+    . /etc/os-release && test "$ID" = ubuntu && test "$VERSION_ID" = 24.04 && \
+    apt-get update && DEBIAN_FRONTEND=noninteractive apt-get upgrade --with-new-pkgs -y && \
+    DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends ca-certificates libatomic1 libstdc++6 libgcc-s1 && \
+    rm -rf /var/lib/apt/lists/*
+# The official Node distribution has already verified its upstream signed archive.
+# Copy only the runtime binary, entrypoint and license; no global package managers.
+COPY --from=node-distribution /usr/local/bin/node /usr/local/bin/node
+COPY --from=node-distribution /usr/local/bin/docker-entrypoint.sh /usr/local/bin/docker-entrypoint.sh
+COPY --from=node-distribution /usr/local/LICENSE /usr/local/share/doc/node/LICENSE
+RUN set -eu; \
+    ln -s /usr/local/bin/node /usr/local/bin/nodejs; \
+    test "$(node --version)" = v24.24.0; \
+    ldd /usr/local/bin/node > /tmp/node-ldd; \
+    if grep -q 'not found' /tmp/node-ldd; then cat /tmp/node-ldd; exit 1; fi; \
+    rm /tmp/node-ldd; \
+    oldgroup="$(getent group 1000 | cut -d: -f1)"; \
+    if [ -z "$oldgroup" ]; then groupadd -g 1000 node; elif [ "$oldgroup" != node ]; then groupmod -n node "$oldgroup"; fi; \
+    olduser="$(getent passwd 1000 | cut -d: -f1)"; \
+    if [ -z "$olduser" ]; then useradd -u 1000 -g 1000 -m -d /home/node -s /bin/bash node; elif [ "$olduser" != node ]; then usermod -l node -d /home/node -m -g 1000 "$olduser"; fi; \
+    install -d -o 1000 -g 1000 /home/node; \
+    test "$(id -u node)" = 1000 && test "$(id -g node)" = 1000
+ENV PLAYWRIGHT_BROWSERS_PATH=/opt/ms-playwright
+ENV XDG_CACHE_HOME=/tmp/linki-cache XDG_CONFIG_HOME=/tmp/linki-config
+# Install exactly the browser selected by the locked application dependency.
+# Mount at a real node_modules path so Node resolves Playwright's sibling package.
+# BuildKit mount is ephemeral; no source, application files, or installer are copied into this image.
+RUN --mount=type=bind,from=app-build,source=/work/source/node_modules,target=/tmp/linki-browser-installer/node_modules,ro \
+    test -n "$SOURCE_REVISION" && \
+    node -e 'const p=require("/tmp/linki-browser-installer/node_modules/playwright/package.json");const c=require("/tmp/linki-browser-installer/node_modules/playwright-core/package.json");if(p.version!=="1.58.2"||p.version!==c.version)throw Error("Review browser compatibility and security before changing the lock");' && \
+    node /tmp/linki-browser-installer/node_modules/playwright/cli.js --version && \
+    node /tmp/linki-browser-installer/node_modules/playwright/cli.js install --with-deps chromium && \
+    chmod -R a+rX /opt/ms-playwright && \
+    test ! -e /usr/local/lib/node_modules/npm && \
+    test ! -e /usr/local/lib/node_modules/corepack && \
+    ! command -v npm && ! command -v npx && ! command -v yarn && \
+    rm -rf /var/lib/apt/lists/* /root/.cache /tmp/linki-cache /tmp/linki-config && \
+    dpkg-query -W -f='${Package}\t${Version}\n' | LC_ALL=C sort > /opt/linki-dpkg-inventory.txt
+ENV PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD=1 NEXT_TELEMETRY_DISABLED=1 HOME=/home/node NODE_VERSION=24.24.0
+WORKDIR /work/source
+USER 1000:1000
+# Retain the official Node entrypoint and default command.
+# The existing application's reviewed entrypoint, volume, secrets and route stay external.
+ENTRYPOINT ["docker-entrypoint.sh"]
+CMD ["node"]
+
+FROM runtime-base AS runtime-fixture
+# Only for isolated CI. The production candidate is runtime-base.
+COPY --from=app-build /work/source /work/source
