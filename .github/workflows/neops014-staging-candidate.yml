@@ -1,0 +1,177 @@
+name: NE-OPS-014 staging candidate publication
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - '.github/workflows/neops014-staging-candidate.yml'
+permissions:
+  contents: read
+  packages: write
+concurrency:
+  group: neops014-staging-candidate
+  cancel-in-progress: false
+jobs:
+  native-runtime:
+    if: github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'release/neops-014-staging-candidate'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      EXPECTED_HEAD: 4839ade54763c5145f73739f1ddfe64237a8acdd
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ env.EXPECTED_HEAD }}
+          persist-credentials: false
+      - name: Verify source and build exact candidate and disposable fixture
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED_HEAD"
+          node -e 'const p=require("./package-lock.json").packages; if(p["node_modules/playwright"].version!=="1.66.0"||p["node_modules/playwright-core"].version!=="1.66.0")process.exit(1)'
+          evidence="$RUNNER_TEMP/debian-runtime-evidence"
+          mkdir -p "$evidence"
+          tag=ubuntu@sha256:168a88cc61bdd95c8f871e3903d4e0a525e340c2b28a70dadd6d1503ecc7c391
+          node_source=node@sha256:dba4ec110a0d6a2f5c030319586a231e634325e344b80577e25f9cbf303aa6f7
+          docker pull --platform linux/amd64 "$tag"
+          base=$(docker image inspect "$tag" --format '{{index .RepoDigests 0}}')
+          [[ "$base" =~ ^(docker\.io/library/|library/)?ubuntu@sha256:[a-f0-9]{64}$ ]]
+          printf '%s\n' "$base" | tee "$evidence/runtime-base-ref.txt"
+          printf '%s\n' "$node_source" > "$evidence/node-distribution-ref.txt"
+          docker run --rm --network none --entrypoint sh "$base" -ec '. /etc/os-release; test "$ID" = ubuntu; test "$VERSION_ID" = 24.04'
+          docker build --target runtime-fixture --build-arg "OS_RUNTIME=$base" --build-arg "NODE_RUNTIME=$node_source" --build-arg "SOURCE_REVISION=$EXPECTED_HEAD" -f Dockerfile.debian-runtime -t linki-debian:fixture .
+          docker build --target runtime-base --build-arg "OS_RUNTIME=$base" --build-arg "NODE_RUNTIME=$node_source" --build-arg "SOURCE_REVISION=$EXPECTED_HEAD" -f Dockerfile.debian-runtime -t linki-debian:candidate .
+          test "$(docker image inspect linki-debian:candidate --format '{{index .Config.Labels "org.opencontainers.image.base.name"}}')" = "$base"
+          test "$(docker image inspect linki-debian:candidate --format '{{index .Config.Labels "org.dxbmark.node.source"}}')" = "$node_source"
+          docker run --rm --network none --read-only --user 1000:1000 --entrypoint sh linki-debian:candidate -ec 'test "$(node --version)" = v24.24.0; test ! -e /usr/local/lib/node_modules/npm; test ! -e /usr/local/lib/node_modules/corepack; ! command -v npm; ! command -v npx; ! command -v yarn'
+          test "$(docker image inspect linki-debian:candidate --format '{{index .Config.Labels "org.opencontainers.image.revision"}}')" = "$EXPECTED_HEAD"
+          docker image inspect linki-debian:candidate --format '{{.Id}}'
+      - name: Test actual application from read-only release volume without external access
+        shell: bash
+        run: |
+          set -euo pipefail
+          release="linki-qa-release-${GITHUB_RUN_ID}"
+          state="linki-qa-state-${GITHUB_RUN_ID}"
+          runtime=""
+          cleanup() {
+            if [ -n "$runtime" ]; then docker rm -f "$runtime" >/dev/null 2>&1 || true; fi
+            docker volume rm "$release" "$state" >/dev/null 2>&1 || true
+          }
+          trap cleanup EXIT
+          docker volume create "$release" >/dev/null
+          docker volume create "$state" >/dev/null
+          docker run --rm --network none --mount "type=volume,source=$release,target=/work" linki-debian:fixture true
+          docker run --rm --network none --user 0:0 --mount "type=volume,source=$state,target=/data" linki-debian:candidate sh -ec 'chown 1000:1000 /data'
+          flags=(--init --network none --read-only --cap-drop ALL --security-opt no-new-privileges:true --user 1000:1000 --tmpfs /tmp:rw,noexec,nosuid,nodev,uid=1000,gid=1000,mode=0700,size=40m --tmpfs /work/source/.next/cache:rw,noexec,nosuid,nodev,uid=1000,gid=1000,mode=0700,size=64m --shm-size 128m --memory 2g --pids-limit 256 --mount "type=volume,source=$release,target=/work,readonly" -e HOME=/tmp)
+          docker run --rm "${flags[@]}" linki-debian:candidate node tests/browser-runtime-smoke.cjs
+          docker run --rm "${flags[@]}" -e LINKI_TEST_BASE_PATH=/leadops/linki linki-debian:candidate node tests/data-only-app-smoke.mjs
+          docker run --rm "${flags[@]}" linki-debian:candidate node tests/native-prefix-browser.mjs
+          runtime=$(docker run -d "${flags[@]}" --mount "type=volume,source=$state,target=/data" -e LINKI_BASE_PATH=/leadops/linki -e LINKI_DEPLOYMENT_PROFILE=normal -e LINKI_DB_PATH=/data/linki.db -e NEXTAUTH_URL=http://127.0.0.1:3000/leadops/linki/api/auth -e NEXTAUTH_SECRET="$(openssl rand -hex 32)" linki-debian:candidate node node_modules/next/dist/bin/next start --hostname 127.0.0.1)
+          ready() {
+            for i in $(seq 1 60); do
+              if docker exec "$runtime" node -e "fetch('http://127.0.0.1:3000/leadops/linki/api/auth/csrf',{signal:AbortSignal.timeout(1000)}).then(r=>process.exit(r.ok?0:1),()=>process.exit(1))"; then return 0; fi
+              sleep 1
+            done
+            return 1
+          }
+          ready
+          docker exec "$runtime" node -e "require('node:fs').writeFileSync('/data/qa-persistence.txt','fixture-only')"
+          docker restart "$runtime" >/dev/null
+          ready
+          docker exec "$runtime" node -e "if(require('node:fs').readFileSync('/data/qa-persistence.txt','utf8')!=='fixture-only')process.exit(1)"
+          docker exec "$runtime" node tests/browser-runtime-smoke.cjs
+          echo 'PASS: actual prefixed app, isolated normal startup, read-only release mount, restart, fixture volume persistence and Chromium'
+      - name: Scan exact runtime and application fixture
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP"
+          curl --fail --silent --show-error --location --retry 3 -o trivy.tgz https://github.com/aquasecurity/trivy/releases/download/v0.77.0/trivy_0.77.0_Linux-64bit.tar.gz
+          echo 'c9504e6ff8184b91e8e7266c84ad8538f76347f1e5488e07cb083855883cd9a6  trivy.tgz' | sha256sum -c -
+          tar -xzf trivy.tgz trivy
+          evidence="$RUNNER_TEMP/debian-runtime-evidence"
+          mkdir -p "$evidence"
+          failed=0
+          for image in candidate fixture; do
+            echo "Checking $image"
+            docker image inspect "linki-debian:$image" --format '{{.Id}}' > "$evidence/$image-image-id.txt"
+            docker run --rm --network none --entrypoint cat "linki-debian:$image" /opt/linki-dpkg-inventory.txt > "$evidence/$image-dpkg.txt"
+            if ! ./trivy image --image-src docker --scanners secret --exit-code 1 --format json --output "$image-secrets.json" "linki-debian:$image"; then
+              echo "Secret scan failed for $image; raw findings are not published."
+              failed=1
+            fi
+            rm -f "$image-secrets.json"
+            if ! ./trivy image --image-src docker --scanners vuln --format cyclonedx --output "$evidence/$image-sbom.json" "linki-debian:$image"; then
+              failed=1
+            fi
+            if ./trivy image --image-src docker --scanners vuln --severity HIGH,CRITICAL --exit-code 1 --format json --output "$image-vulns.json" "linki-debian:$image"; then
+              scan_rc=0
+            else
+              scan_rc=$?
+              failed=1
+            fi
+            if ! node -e 'const fs=require("node:fs");const file=JSON.parse(fs.readFileSync(process.argv[1],"utf8"));if(!Array.isArray(file.Results)||file.Results.length===0)throw Error("Missing scan results");const rows=file.Results.flatMap(r=>(r.Vulnerabilities??[]).map(v=>({target:r.Type,package:v.PkgName,id:v.VulnerabilityID,severity:v.Severity,installed:v.InstalledVersion,fixed:v.FixedVersion??""})));const high=rows.filter(v=>["HIGH","CRITICAL"].includes(v.severity));console.log(JSON.stringify({image:process.argv[2],scanExitCode:Number(process.argv[3]),highCritical:high.length,findings:high},null,2));if(high.length)process.exitCode=1;' "$image-vulns.json" "$image" "$scan_rc" | tee "$evidence/$image-security-summary.json"; then
+              failed=1
+            fi
+            rm -f "$image-vulns.json"
+          done
+          test "$failed" -eq 0
+          echo 'PASS: OS and application package scans (standalone browser vendor security review remains a separate release gate)'
+      - name: Verify smaller VM budget using synthetic normal-mode state
+        shell: bash
+        run: |
+          set -euo pipefail
+          release="linki-budget-release-${GITHUB_RUN_ID}"
+          state="linki-budget-state-${GITHUB_RUN_ID}"
+          runtime=""
+          cleanup() {
+            if [ -n "$runtime" ]; then docker rm -f "$runtime" >/dev/null 2>&1 || true; fi
+            docker volume rm "$release" "$state" >/dev/null 2>&1 || true
+          }
+          trap cleanup EXIT
+          docker volume create "$release" >/dev/null
+          docker volume create "$state" >/dev/null
+          docker run --rm --network none --mount "type=volume,source=$release,target=/work" linki-debian:fixture true
+          docker run --rm --network none --user 0:0 --mount "type=volume,source=$state,target=/data" linki-debian:candidate sh -ec 'chown 1000:1000 /data'
+          flags=(--init --network none --read-only --cap-drop ALL --security-opt no-new-privileges:true --user 1000:1000 --tmpfs /tmp:rw,noexec,nosuid,nodev,uid=1000,gid=1000,mode=0700,size=40m --tmpfs /work/source/.next/cache:rw,noexec,nosuid,nodev,uid=1000,gid=1000,mode=0700,size=64m --shm-size 128m --memory 768m --memory-swap 768m --pids-limit 128 --mount "type=volume,source=$release,target=/work,readonly" -e HOME=/tmp)
+          runtime=$(docker run -d "${flags[@]}" --mount "type=volume,source=$state,target=/data" -e LINKI_BASE_PATH=/leadops/linki -e LINKI_DEPLOYMENT_PROFILE=normal -e LINKI_DB_PATH=/data/linki.db -e NEXTAUTH_URL=http://127.0.0.1:3000/leadops/linki/api/auth -e NEXTAUTH_SECRET="$(openssl rand -hex 32)" linki-debian:candidate node node_modules/next/dist/bin/next start --hostname 127.0.0.1)
+          ready=0
+          for i in $(seq 1 60); do
+            if docker exec "$runtime" node -e "fetch('http://127.0.0.1:3000/leadops/linki/api/auth/csrf',{signal:AbortSignal.timeout(1000)}).then(r=>process.exit(r.ok?0:1),()=>process.exit(1))"; then ready=1; break; fi
+            sleep 1
+          done
+          test "$ready" -eq 1
+          docker exec "$runtime" node tests/browser-runtime-smoke.cjs
+          test "$(docker inspect "$runtime" --format '{{.State.OOMKilled}} {{.State.Running}}')" = 'false true'
+          docker exec "$runtime" sh -ec 'cat /sys/fs/cgroup/memory.peak; cat /sys/fs/cgroup/memory.events; test "$(awk "\$1==\"oom_kill\"{print \$2}" /sys/fs/cgroup/memory.events)" = 0' | tee "$RUNNER_TEMP/debian-runtime-evidence/vm-budget.txt"
+      - name: Publish only scanned candidates to GHCR and verify digests
+        shell: bash
+        env:
+          GHCR_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          tag="sha-$EXPECTED_HEAD-run-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
+          echo "$GHCR_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          trap 'docker logout ghcr.io >/dev/null 2>&1 || true' EXIT
+          evidence="$RUNNER_TEMP/debian-runtime-evidence"
+          for role in candidate fixture; do
+            if [ "$role" = candidate ]; then name=linki-neops014-runtime; else name=linki-neops014-archive; fi
+            local_id=$(cat "$evidence/$role-image-id.txt")
+            test "$(docker image inspect "linki-debian:$role" --format '{{.Id}}')" = "$local_id"
+            remote="ghcr.io/dxbmark/$name:$tag"
+            docker tag "linki-debian:$role" "$remote"
+            docker push "$remote" | tee "$evidence/$role-push.txt"
+            docker pull "$remote"
+            test "$(docker image inspect "$remote" --format '{{.Id}}')" = "$local_id"
+            digest=$(docker image inspect "$remote" --format '{{range .RepoDigests}}{{println .}}{{end}}' | grep "^ghcr.io/dxbmark/$name@sha256:" | head -n 1)
+            [[ "$digest" =~ ^ghcr\.io/dxbmark/[a-z0-9-]+@sha256:[a-f0-9]{64}$ ]]
+            printf '%s\n' "$digest" | tee "$evidence/$role-registry-digest.txt"
+          done
+          echo 'Candidate publication only; no live volumes or credentials used. Archive image seeds a new release volume; it is not a production runtime approval.'
+      - name: Retain non-secret runtime scan evidence
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: debian-runtime-evidence
+          path: ${{ runner.temp }}/debian-runtime-evidence/
+          retention-days: 7
+          if-no-files-found: warn
