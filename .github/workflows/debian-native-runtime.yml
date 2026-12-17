@@ -7,11 +7,21 @@ on:
       - '.github/workflows/debian-native-runtime.yml'
       - 'package-lock.json'
       - 'tests/browser-runtime-smoke.cjs'
+      - 'lib/linkedin/session.ts'
+      - 'lib/linkedin/browser-launch.ts'
+      - 'tests/browser-launch-policy.test.mjs'
+      - 'tests/browser-sandbox-smoke.mjs'
       - 'tests/native-prefix-browser.mjs'
       - 'tests/data-only-app-smoke.mjs'
+  push:
+    branches: [main]
+    paths:
+      - 'lib/linkedin/browser-launch.ts'
+      - '.github/workflows/debian-native-runtime.yml'
   workflow_dispatch:
 permissions:
   contents: read
+  packages: write
 jobs:
   native-runtime:
     runs-on: ubuntu-24.04
@@ -23,6 +33,26 @@ jobs:
         with:
           ref: ${{ env.EXPECTED_HEAD }}
           persist-credentials: false
+      - name: Prepare verified Chromium sandbox policy and source regression tests
+        shell: bash
+        run: |
+          set -euo pipefail
+          node --test tests/browser-launch-policy.test.mjs
+          policy="$RUNNER_TEMP/playwright-seccomp.json"
+          curl --fail --silent --show-error --location --retry 3 -o "$policy" https://raw.githubusercontent.com/microsoft/playwright/v1.66.0/utils/docker/seccomp_profile.json
+          echo "cc3e61cabda6bbc1e53e54d27ba4d55a9d3be829b6dd1a596f4a7b31b1cc7849  $policy" | sha256sum -c -
+          python3 - "$policy" "$RUNNER_TEMP/linki-chromium-seccomp.json" <<'PY'
+          import copy, json, pathlib, sys
+          original = json.loads(pathlib.Path(sys.argv[1]).read_text())
+          assert original["defaultAction"] == "SCMP_ACT_ERRNO"
+          candidate = copy.deepcopy(original)
+          candidate["syscalls"].append({"names": ["chroot"], "action": "SCMP_ACT_ALLOW", "args": []})
+          assert candidate["syscalls"][:-1] == original["syscalls"]
+          pathlib.Path(sys.argv[2]).write_text(json.dumps(candidate, indent=2) + "\n")
+          PY
+          mkdir -p "$RUNNER_TEMP/debian-runtime-evidence"
+          cp "$RUNNER_TEMP/linki-chromium-seccomp.json" "$RUNNER_TEMP/debian-runtime-evidence/"
+          sha256sum "$RUNNER_TEMP/linki-chromium-seccomp.json" | tee "$RUNNER_TEMP/debian-runtime-evidence/seccomp-sha256.txt"
       - name: Verify source and build exact candidate and disposable fixture
         shell: bash
         run: |
@@ -31,12 +61,13 @@ jobs:
           node -e 'const p=require("./package-lock.json").packages; if(p["node_modules/playwright"].version!=="1.66.0"||p["node_modules/playwright-core"].version!=="1.66.0")process.exit(1)'
           evidence="$RUNNER_TEMP/debian-runtime-evidence"
           mkdir -p "$evidence"
-          tag=docker.io/library/ubuntu:24.04
+          tag=ubuntu@sha256:168a88cc61bdd95c8f871e3903d4e0a525e340c2b28a70dadd6d1503ecc7c391
           node_source=node@sha256:dba4ec110a0d6a2f5c030319586a231e634325e344b80577e25f9cbf303aa6f7
           docker pull --platform linux/amd64 "$tag"
           base=$(docker image inspect "$tag" --format '{{index .RepoDigests 0}}')
           [[ "$base" =~ ^(docker\.io/library/|library/)?ubuntu@sha256:[a-f0-9]{64}$ ]]
           printf '%s\n' "$base" | tee "$evidence/runtime-base-ref.txt"
+          git rev-parse HEAD^{tree} > "$evidence/source-tree.txt"
           printf '%s\n' "$node_source" > "$evidence/node-distribution-ref.txt"
           docker run --rm --network none --entrypoint sh "$base" -ec '. /etc/os-release; test "$ID" = ubuntu; test "$VERSION_ID" = 24.04'
           docker build --target runtime-fixture --build-arg "OS_RUNTIME=$base" --build-arg "NODE_RUNTIME=$node_source" --build-arg "SOURCE_REVISION=$EXPECTED_HEAD" -f Dockerfile.debian-runtime -t linki-debian:fixture .
@@ -62,7 +93,8 @@ jobs:
           docker volume create "$state" >/dev/null
           docker run --rm --network none --mount "type=volume,source=$release,target=/work" linki-debian:fixture true
           docker run --rm --network none --user 0:0 --mount "type=volume,source=$state,target=/data" linki-debian:candidate sh -ec 'chown 1000:1000 /data'
-          flags=(--init --network none --read-only --cap-drop ALL --security-opt no-new-privileges:true --user 1000:1000 --tmpfs /tmp:rw,noexec,nosuid,nodev,uid=1000,gid=1000,mode=0700,size=40m --tmpfs /work/source/.next/cache:rw,noexec,nosuid,nodev,uid=1000,gid=1000,mode=0700,size=64m --shm-size 128m --memory 2g --pids-limit 256 --mount "type=volume,source=$release,target=/work,readonly" -e HOME=/tmp)
+          base_flags=(--init --network none --read-only --cap-drop ALL --security-opt no-new-privileges:true --user 1000:1000 --tmpfs /tmp:rw,noexec,nosuid,nodev,uid=1000,gid=1000,mode=0700,size=40m --tmpfs /work/source/.next/cache:rw,noexec,nosuid,nodev,uid=1000,gid=1000,mode=0700,size=64m --shm-size 128m --mount "type=volume,source=$release,target=/work,readonly" -e HOME=/tmp)
+          flags=("${base_flags[@]}" --memory 2g --pids-limit 256)
           docker run --rm "${flags[@]}" linki-debian:candidate node tests/browser-runtime-smoke.cjs
           docker run --rm "${flags[@]}" -e LINKI_TEST_BASE_PATH=/leadops/linki linki-debian:candidate node tests/data-only-app-smoke.mjs
           docker run --rm "${flags[@]}" linki-debian:candidate node tests/native-prefix-browser.mjs
@@ -81,6 +113,15 @@ jobs:
           docker exec "$runtime" node -e "if(require('node:fs').readFileSync('/data/qa-persistence.txt','utf8')!=='fixture-only')process.exit(1)"
           docker exec "$runtime" node tests/browser-runtime-smoke.cjs
           echo 'PASS: actual prefixed app, isolated normal startup, read-only release mount, restart, fixture volume persistence and Chromium'
+          docker rm -f "$runtime" >/dev/null
+          runtime=""
+          sandbox_flags=("${base_flags[@]}" --memory 768m --memory-swap 768m --pids-limit 128 --security-opt "seccomp=$RUNNER_TEMP/linki-chromium-seccomp.json")
+          runtime=$(docker run -d "${sandbox_flags[@]}" --mount "type=volume,source=$state,target=/data" -e LINKI_BASE_PATH=/leadops/linki -e LINKI_DEPLOYMENT_PROFILE=normal -e LINKI_DB_PATH=/data/linki.db -e NEXTAUTH_URL=http://127.0.0.1:3000/leadops/linki/api/auth -e NEXTAUTH_SECRET="$(openssl rand -hex 32)" linki-debian:candidate node node_modules/next/dist/bin/next start --hostname 127.0.0.1)
+          ready
+          docker exec "$runtime" node tests/browser-sandbox-smoke.mjs
+          test "$(docker inspect "$runtime" --format '{{.State.OOMKilled}} {{.State.Running}}')" = 'false true'
+          docker exec "$runtime" sh -ec 'cat /sys/fs/cgroup/memory.peak; cat /sys/fs/cgroup/memory.events; cat /sys/fs/cgroup/pids.events; test "$(awk "\$1==\"oom_kill\"{print \$2}" /sys/fs/cgroup/memory.events)" = 0; test "$(awk "\$1==\"max\"{print \$2}" /sys/fs/cgroup/pids.events)" = 0' | tee "$RUNNER_TEMP/debian-runtime-evidence/sandbox-budget.txt"
+          echo 'PASS: sandboxed application launcher under staging memory and PID limits'
       - name: Scan exact runtime and application fixture
         shell: bash
         run: |
@@ -91,6 +132,141 @@ jobs:
           tar -xzf trivy.tgz trivy
           evidence="$RUNNER_TEMP/debian-runtime-evidence"
           mkdir -p "$evidence"
+          # Fetch directly from the scanner's official registry rather than a pull-through mirror.
+          # Retain the database timestamp and keep all existing severity/secret gates.
+          export TRIVY_CACHE_DIR="$RUNNER_TEMP/linki-trivy-cache"
+          export TRIVY_DB_REPOSITORY=ghcr.io/aquasecurity/trivy-db:2
+          ./trivy image --download-db-only --db-repository "$TRIVY_DB_REPOSITORY"
+          python3 - "$TRIVY_CACHE_DIR/db/metadata.json" <<'PY'
+          import json, pathlib, sys
+          from datetime import datetime, timezone, timedelta
+          metadata = json.loads(pathlib.Path(sys.argv[1]).read_text())
+          updated = datetime.fromisoformat(metadata["UpdatedAt"].replace("Z", "+00:00"))
+          now = datetime.now(timezone.utc)
+          assert now - timedelta(hours=24) <= updated <= now + timedelta(minutes=5), "Stale or invalid vulnerability database"
+          print("Vulnerability database updated:", updated.isoformat())
+          PY
+          cp "$TRIVY_CACHE_DIR/db/metadata.json" "$evidence/trivy-db-metadata.json"
+          cat > "$RUNNER_TEMP/reconcile-shadow.py" <<'PY'
+          import json, pathlib, subprocess, sys
+          
+          NOTICE = "https://ubuntu.com/security/notices/USN-9867-1"
+          CVE = "CVE-2026-150246"
+          FIX = "1:4.13+dfsg1-4ubuntu3.4"
+          
+          def reconcile(report, rc, verify):
+              if rc not in (0, 42):
+                  raise ValueError("Scanner execution failed")
+              os_info = report["Metadata"]["OS"]
+              if os_info["Family"] != "ubuntu" or os_info["Name"] != "24.04":
+                  raise ValueError("Unexpected image OS")
+              results = report["Results"]
+              if not isinstance(results, list) or not any(
+                  r["Class"] == "os-pkgs" and r["Type"] == "ubuntu" for r in results
+              ):
+                  raise ValueError("Missing Ubuntu OS scan")
+              raw, resolved, unresolved = [], [], []
+              for result in results:
+                  for v in result.get("Vulnerabilities") or []:
+                      if v["Severity"] not in ("HIGH", "CRITICAL"):
+                          raise ValueError("Unexpected scan severity")
+                      row = dict(target=result["Type"], package=v["PkgName"],
+                                 id=v["VulnerabilityID"], severity=v["Severity"],
+                                 installed=v["InstalledVersion"], fixed=v.get("FixedVersion") or "")
+                      raw.append(row)
+                      # Canonical explicitly names both binary packages at this exact version.
+                      # No wildcard CVE suppression, no severity downgrade, no other versions.
+                      if (result["Class"] == "os-pkgs" and row["target"] == "ubuntu"
+                          and row["package"] in ("login", "passwd") and row["id"] == CVE
+                          and row["severity"] == "HIGH" and row["installed"] == FIX
+                          and row["fixed"] == "" and verify(row["package"])):
+                          resolved.append(dict(row, disposition="vendor-confirmed-fixed", advisory=NOTICE))
+                      else:
+                          unresolved.append(row)
+              if (rc == 42) != bool(raw):
+                  raise ValueError("Inconsistent scanner exit status and report")
+              return dict(scanExitCode=rc, rawHighCritical=len(raw), findings=raw,
+                          vendorConfirmedFixed=resolved, unresolved=unresolved)
+          
+          def integrity_ok(output, name):
+              # Minimal Ubuntu images intentionally omit documentation. Only missing
+              # documentation is accepted; modified files and missing runtime files fail.
+              import re
+              for line in output.splitlines():
+                  match = re.fullmatch(r"missing\s+(/[^\s]+)", line)
+                  if not match:
+                      return False
+                  path = pathlib.PurePosixPath(match.group(1))
+                  if ".." in path.parts:
+                      return False
+                  if not (path.is_relative_to("/usr/share/man") or
+                          path.is_relative_to("/usr/share/doc/" + name)):
+                      return False
+              return True
+
+          def verify_package(image_id, name):
+              if name not in ("login", "passwd"):
+                  return False
+              base = ["docker", "run", "--rm", "--network", "none", "--read-only",
+                      "--cap-drop", "ALL", "--security-opt", "no-new-privileges:true",
+                      "--user", "0:0", "--entrypoint"]
+              def run(executable, *args):
+                  return subprocess.run(base + [executable, image_id, *args],
+                                        capture_output=True, text=True, check=True)
+              fmt = "${db:Status-Abbrev}\t${binary:Package}\t${Version}\t${source:Package}\t${source:Version}\n"
+              # Ubuntu signed APT repositories supply the packages; verify installed provenance
+              # and file checksums in the exact scanned image, never on the runner.
+              actual = run("dpkg-query", "-W", "-f=" + fmt, name).stdout.rstrip("\n").split("\t")
+              if actual != ["ii ", name, FIX, "shadow", FIX]:
+                  print("Package identity mismatch:", repr(actual), file=sys.stderr)
+                  return False
+              check = run("dpkg", "--verify", name)
+              if check.stderr.strip() or not integrity_ok(check.stdout, name):
+                  print("Package integrity mismatch:", name, repr(check.stdout), repr(check.stderr), file=sys.stderr)
+                  return False
+              print("PASS: package identity and integrity:", name, file=sys.stderr)
+              return True
+          
+          def self_test():
+              import copy
+              assert integrity_ok("missing     /usr/share/man/man1/login.1.gz\nmissing     /usr/share/doc/login/NEWS.Debian.gz", "login")
+              assert not integrity_ok("missing     /usr/bin/login", "login")
+              assert not integrity_ok("??5??????   /usr/share/doc/login/NEWS.Debian.gz", "login")
+              assert not integrity_ok("missing     /usr/share/man/../../bin/login", "login")
+              v = dict(PkgName="login", VulnerabilityID=CVE, Severity="HIGH", InstalledVersion=FIX)
+              report = dict(Metadata=dict(OS=dict(Family="ubuntu", Name="24.04")),
+                            Results=[dict(Class="os-pkgs", Type="ubuntu", Vulnerabilities=[v])])
+              assert not reconcile(report, 42, lambda n: True)["unresolved"]
+              assert reconcile(report, 42, lambda n: False)["unresolved"]
+              for key, value in [("PkgName", "other"), ("VulnerabilityID", "CVE-other"),
+                                 ("Severity", "CRITICAL"), ("InstalledVersion", "1:4.13+dfsg1-4ubuntu3.3"),
+                                 ("FixedVersion", "different")]:
+                  changed = copy.deepcopy(report)
+                  changed["Results"][0]["Vulnerabilities"][0][key] = value
+                  assert reconcile(changed, 42, lambda n: True)["unresolved"]
+              changed = copy.deepcopy(report)
+              changed["Results"].append(dict(Class="lang-pkgs", Type="node-pkg", Vulnerabilities=[v]))
+              assert len(reconcile(changed, 42, lambda n: True)["unresolved"]) == 1
+              for bad_rc in (0, 1, 2):
+                  try:
+                      reconcile(report, bad_rc, lambda n: True)
+                  except ValueError:
+                      pass
+                  else:
+                      raise AssertionError("Invalid exit code accepted")
+              print("PASS: narrow vendor reconciliation and fail-closed negative tests")
+          
+          if __name__ == "__main__":
+              if sys.argv[1:] == ["--self-test"]:
+                  self_test()
+              else:
+                  report_path, exit_code, image_id = sys.argv[1:]
+                  result = reconcile(json.loads(pathlib.Path(report_path).read_text()),
+                                     int(exit_code), lambda name: verify_package(image_id, name))
+                  print(json.dumps(result, indent=2))
+                  sys.exit(bool(result["unresolved"]))
+          PY
+          python3 "$RUNNER_TEMP/reconcile-shadow.py" --self-test
           failed=0
           for image in candidate fixture; do
             echo "Checking $image"
@@ -104,19 +280,40 @@ jobs:
             if ! ./trivy image --image-src docker --scanners vuln --format cyclonedx --output "$evidence/$image-sbom.json" "linki-debian:$image"; then
               failed=1
             fi
-            if ./trivy image --image-src docker --scanners vuln --severity HIGH,CRITICAL --exit-code 1 --format json --output "$image-vulns.json" "linki-debian:$image"; then
-              scan_rc=0
-            else
-              scan_rc=$?
+            # Exit 42 means findings; all other nonzero scanner exits are errors.
+            scan_rc=0
+            ./trivy image --image-src docker --scanners vuln --severity HIGH,CRITICAL --exit-code 42 --format json --output "$evidence/$image-vulns.json" "linki-debian:$image" || scan_rc=$?
+            if ! python3 "$RUNNER_TEMP/reconcile-shadow.py" "$evidence/$image-vulns.json" "$scan_rc" "$(cat "$evidence/$image-image-id.txt")" | tee "$evidence/$image-security-summary.json"; then
               failed=1
             fi
-            if ! node -e 'const fs=require("node:fs");const file=JSON.parse(fs.readFileSync(process.argv[1],"utf8"));if(!Array.isArray(file.Results)||file.Results.length===0)throw Error("Missing scan results");const rows=file.Results.flatMap(r=>(r.Vulnerabilities??[]).map(v=>({target:r.Type,package:v.PkgName,id:v.VulnerabilityID,severity:v.Severity,installed:v.InstalledVersion,fixed:v.FixedVersion??""})));const high=rows.filter(v=>["HIGH","CRITICAL"].includes(v.severity));console.log(JSON.stringify({image:process.argv[2],scanExitCode:Number(process.argv[3]),highCritical:high.length,findings:high},null,2));if(high.length)process.exitCode=1;' "$image-vulns.json" "$image" "$scan_rc" | tee "$evidence/$image-security-summary.json"; then
-              failed=1
-            fi
-            rm -f "$image-vulns.json"
           done
           test "$failed" -eq 0
           echo 'PASS: OS and application package scans (standalone browser vendor security review remains a separate release gate)'
+      - name: Publish only scanned main-branch candidates to GHCR and verify digests
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        shell: bash
+        env:
+          GHCR_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          tag="sha-$EXPECTED_HEAD-run-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
+          echo "$GHCR_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          trap 'docker logout ghcr.io >/dev/null 2>&1 || true' EXIT
+          evidence="$RUNNER_TEMP/debian-runtime-evidence"
+          for role in candidate fixture; do
+            if [ "$role" = candidate ]; then name=linki-neops020-runtime; else name=linki-neops020-archive; fi
+            local_id=$(cat "$evidence/$role-image-id.txt")
+            test "$(docker image inspect "linki-debian:$role" --format '{{.Id}}')" = "$local_id"
+            remote="ghcr.io/dxbmark/$name:$tag"
+            docker tag "linki-debian:$role" "$remote"
+            docker push "$remote" | tee "$evidence/$role-push.txt"
+            docker pull "$remote"
+            test "$(docker image inspect "$remote" --format '{{.Id}}')" = "$local_id"
+            digest=$(docker image inspect "$remote" --format '{{range .RepoDigests}}{{println .}}{{end}}' | grep "^ghcr.io/dxbmark/$name@sha256:" | head -n 1)
+            [[ "$digest" =~ ^ghcr\.io/dxbmark/[a-z0-9-]+@sha256:[a-f0-9]{64}$ ]]
+            printf '%s\n' "$digest" | tee "$evidence/$role-registry-digest.txt"
+          done
+          echo 'Candidate publication only; no live volumes or credentials used. Archive image seeds a new release volume; it is not a production runtime approval.'
       - name: Retain non-secret runtime scan evidence
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
