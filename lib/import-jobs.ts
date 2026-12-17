@@ -131,11 +131,13 @@ export function reconcileStaleImports(db: DB = getDb()): void {
   for (const r of stale) {
     db.prepare(
       `UPDATE list_imports
-         SET status = 'scheduled', phase = NULL, page = 0, cancel_requested = 0,
-             scheduled_for = date('now'), finished_at = NULL
+         SET status = CASE WHEN cancel_requested = 1 THEN 'canceled' ELSE 'scheduled' END,
+             phase = NULL, page = 0,
+             scheduled_for = date('now'),
+             finished_at = CASE WHEN cancel_requested = 1 THEN datetime('now') ELSE NULL END
        WHERE id = ?`
     ).run(r.id);
-    console.log(`[import] reconciled orphaned 'running' batch ${r.id} → scheduled (resume start_page=${r.start_page})`);
+    console.log(`[import] reconciled orphaned 'running' batch ${r.id} → reconciled (resume start_page=${r.start_page})`);
   }
 }
 
@@ -155,14 +157,21 @@ export async function processScheduledImports(db: DB): Promise<void> {
   importRunning = true;
   db.prepare("UPDATE list_imports SET status = 'running', started_at = datetime('now') WHERE id = ?").run(due.id);
   runBatch(due.id)
-    .catch((e) => console.error("[import] batch crashed:", e))
+    .catch(() => {
+      db.prepare(`UPDATE list_imports
+        SET status = CASE WHEN cancel_requested = 1 THEN 'canceled' ELSE 'error' END,
+            error = CASE WHEN cancel_requested = 1 THEN NULL ELSE 'Import did not complete' END,
+            finished_at = datetime('now')
+        WHERE id = ? AND status = 'running'`).run(due.id);
+    })
     .finally(() => { importRunning = false; });
 }
 
 async function runBatch(importId: string): Promise<void> {
   const db = getDb();
   const job = db.prepare("SELECT * FROM list_imports WHERE id = ?").get(importId) as ImportRow | undefined;
-  if (!job || !job.account_id || !job.sales_nav_url) return;
+  if (!job) return;
+  if (!job.account_id || !job.sales_nav_url) throw new Error("Import configuration missing");
 
   // List deleted out from under us?
   const list = db.prepare("SELECT id FROM lists WHERE id = ?").get(job.list_id);
@@ -212,7 +221,15 @@ async function runBatch(importId: string): Promise<void> {
   };
 
   try {
+    if (isCanceled()) {
+      db.prepare("UPDATE list_imports SET status = 'canceled', finished_at = datetime('now') WHERE id = ?").run(importId);
+      return;
+    }
     const ctx = await getSessionContext(job.account_id);
+    if (isCanceled()) {
+      db.prepare("UPDATE list_imports SET status = 'canceled', finished_at = datetime('now') WHERE id = ?").run(importId);
+      return;
+    }
     const { lastPage, knownTotal, exhausted } = await scrapeNavigatorUrl(ctx, job.sales_nav_url, {
       startPage: job.start_page,
       maxPages,
@@ -326,3 +343,4 @@ function insertProfiles(db: DB, listId: string, profiles: any[]): { imported: nu
   })();
   return { imported, skipped };
 }
+

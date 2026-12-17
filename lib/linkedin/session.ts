@@ -6,6 +6,7 @@ import { trustedLoginPage } from "@/lib/linkedin/login-policy";
 
 
 let browser: Browser | null = null;
+let browserLaunch: Promise<Browser> | null = null;
 const contexts: Map<string, BrowserContext> = new Map();
 
 const HEADLESS = process.env.HEADLESS !== "false";
@@ -21,20 +22,32 @@ function contextOptions(storageState?: object) {
 }
 
 async function getBrowser(headless = HEADLESS): Promise<Browser> {
-  // B1: if the cached browser is disconnected, CLOSE it before relaunching.
-  // Without this, a dead-but-not-reaped chromium process tree is orphaned on
-  // every relaunch (the leak behind the Jun 2026 zombie pile-up).
-  if (browser && !browser.isConnected()) {
-    try { await browser.close(); } catch { /* already gone */ }
-    browser = null;
+  if (browser?.isConnected()) return browser;
+  if (!browserLaunch) {
+    browserLaunch = (async () => {
+      if (browser) {
+        try { await browser.close(); } catch { /* already gone */ }
+        browser = null;
+      }
+      browser = await launchLinkedinBrowser(headless);
+      return browser;
+    })().finally(() => { browserLaunch = null; });
   }
-  if (!browser) {
-    browser = await launchLinkedinBrowser(headless);
-  }
-  return browser;
+  return browserLaunch;
 }
 
+const contextStarts = new Map<string, Promise<BrowserContext>>();
 async function getOrCreateContext(accountId: string): Promise<BrowserContext> {
+  const existing = contexts.get(accountId);
+  if (existing) return existing;
+  let pending = contextStarts.get(accountId);
+  if (!pending) {
+    pending = createContext(accountId).finally(() => { contextStarts.delete(accountId); });
+    contextStarts.set(accountId, pending);
+  }
+  return pending;
+}
+async function createContext(accountId: string): Promise<BrowserContext> {
   const db = getDb();
   const account = db.prepare("SELECT * FROM accounts WHERE id = ?").get(accountId) as
     | { cookies_json: string | null; email: string }
@@ -255,6 +268,9 @@ function sweepPendingLogins(): void {
   }
 }
 
+// Expire abandoned verification contexts even if the user never starts another login.
+setInterval(sweepPendingLogins, 30_000).unref();
+
 /** Persist the session after successful user authentication without additional navigation. */
 async function persistLogin(accountId: string, ctx: BrowserContext): Promise<void> {
   const db = getDb();
@@ -338,13 +354,14 @@ export async function startHeadlessLogin(
   email: string,
   password: string
 ): Promise<LoginResult> {
-  sweepPendingLogins();
-  await clearPendingLogin(accountId);
-
-  const b = await getBrowser(true);
-  const ctx = await b.newContext(contextOptions());
-  const page = await ctx.newPage();
+  let ctx: BrowserContext | undefined;
+  let retained = false;
   try {
+    sweepPendingLogins();
+    await clearPendingLogin(accountId);
+    const b = await getBrowser(true);
+    ctx = await b.newContext(contextOptions());
+    const page = await ctx.newPage();
     await page.goto("https://www.linkedin.com/login", { waitUntil: "domcontentloaded", timeout: 30_000 });
     // LinkedIn's React login page uses dynamic ids — target by type+visibility
     // (old #username/#password kept as a fallback for the legacy layout).
@@ -362,19 +379,19 @@ export async function startHeadlessLogin(
     console.log(`[login] start account=${accountId} -> ${result.status}${"kind" in result ? "/" + result.kind : ""}`);
     if (result.status === "authenticated") {
       await persistLogin(accountId, ctx);
-      await ctx.close();
       return result;
     }
     if (result.status === "challenge" && result.kind !== "captcha") {
       pendingLogins.set(accountId, { ctx, page, createdAt: Date.now() });
+      retained = true;
       return result;
     }
-    await ctx.close();
     return result;
   } catch {
     console.log(`[login] start account=${accountId} ERROR`);
-    try { await ctx.close(); } catch { /* ignore */ }
     return { status: "error", message: "Authentication did not complete." };
+  } finally {
+    if (!retained) await ctx?.close().catch(() => {});
   }
 }
 
@@ -383,6 +400,7 @@ export async function submitLoginChallenge(accountId: string, code: string): Pro
   if (!p) return { status: "error", message: "No login in progress (it may have timed out — start again)." };
 
   const { ctx, page } = p;
+  p.createdAt = Date.now();
   try {
     if (trustedLoginPage(page.url()) !== "checkpoint") {
       await clearPendingLogin(accountId);
@@ -450,3 +468,4 @@ export async function awaitLoginApproval(accountId: string): Promise<LoginResult
     return { status: "error", message: "Authentication did not complete." };
   }
 }
+
