@@ -22,5 +22,5 @@ test("browser contexts do not request unnecessary clipboard access or impersonat
 test("security challenges remain user-controlled", () => {
   assert.ok(!session.includes("Use cookie paste instead"));
   assert.ok(!session.includes("button:has-text('Yes')"));
-  assert.ok(!session.includes("https://www.linkedin.com/sales/home"));
+  assert.doesNotMatch(session, /\/sales\/home/);
 });
