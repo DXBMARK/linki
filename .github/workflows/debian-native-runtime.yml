@@ -9,6 +9,12 @@ on:
       - 'tests/browser-runtime-smoke.cjs'
       - 'lib/linkedin/session.ts'
       - 'lib/linkedin/browser-launch.ts'
+      - 'lib/stats-sync-client.ts'
+      - 'lib/stats-sync-jobs.ts'
+      - 'pages/index.tsx'
+      - 'components/layout/Sidebar.tsx'
+      - 'pages/api/accounts/**/li-stats.ts'
+      - 'tests/stats-sync.test.mjs'
       - 'tests/browser-launch-policy.test.mjs'
       - 'tests/browser-sandbox-smoke.mjs'
       - 'tests/native-prefix-browser.mjs'
@@ -17,6 +23,12 @@ on:
     branches: [main]
     paths:
       - 'lib/linkedin/browser-launch.ts'
+      - 'lib/stats-sync-client.ts'
+      - 'lib/stats-sync-jobs.ts'
+      - 'pages/index.tsx'
+      - 'components/layout/Sidebar.tsx'
+      - 'pages/api/accounts/**/li-stats.ts'
+      - 'tests/stats-sync.test.mjs'
       - '.github/workflows/debian-native-runtime.yml'
   workflow_dispatch:
 permissions:
@@ -37,7 +49,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          node --test tests/browser-launch-policy.test.mjs
+          node --test tests/browser-launch-policy.test.mjs tests/stats-sync.test.mjs
           policy="$RUNNER_TEMP/playwright-seccomp.json"
           curl --fail --silent --show-error --location --retry 3 -o "$policy" https://raw.githubusercontent.com/microsoft/playwright/v1.66.0/utils/docker/seccomp_profile.json
           echo "cc3e61cabda6bbc1e53e54d27ba4d55a9d3be829b6dd1a596f4a7b31b1cc7849  $policy" | sha256sum -c -
@@ -322,3 +334,4 @@ jobs:
           path: ${{ runner.temp }}/debian-runtime-evidence/
           retention-days: 7
           if-no-files-found: warn
+

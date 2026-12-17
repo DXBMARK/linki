@@ -178,6 +178,7 @@ export default function Sidebar({ onCollapse }: { onCollapse?: (collapsed: boole
             const active = isActive(item.href);
             return (
               <Link
+                prefetch={false}
                 key={item.href}
                 href={item.href}
                 data-tour={item.tour}
@@ -250,6 +251,7 @@ export default function Sidebar({ onCollapse }: { onCollapse?: (collapsed: boole
             const active = isActive("/settings");
             return (
               <Link
+                prefetch={false}
                 href="/settings"
                 data-tour="nav-settings"
                 title={!hovered ? "Settings" : undefined}
@@ -301,6 +303,7 @@ export default function Sidebar({ onCollapse }: { onCollapse?: (collapsed: boole
             const active = isActive(item.href);
             return (
               <Link
+                prefetch={false}
                 key={item.href}
                 href={item.href}
                 className={`relative flex items-center gap-2.5 px-3 h-9 rounded-lg text-sm transition-colors ${
@@ -340,6 +343,7 @@ export default function Sidebar({ onCollapse }: { onCollapse?: (collapsed: boole
             const active = isActive("/settings");
             return (
               <Link
+                prefetch={false}
                 href="/settings"
                 className={`relative flex items-center gap-2.5 px-3 h-9 rounded-lg text-sm transition-colors ${
                   active
@@ -383,3 +387,4 @@ export default function Sidebar({ onCollapse }: { onCollapse?: (collapsed: boole
     </aside>
   );
 }
+
