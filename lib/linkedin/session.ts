@@ -1,40 +1,22 @@
-import { chromium } from "playwright-extra";
 import type { Browser, BrowserContext, Page } from "playwright";
-import StealthPlugin from "puppeteer-extra-plugin-stealth";
+import { launchLinkedinBrowser } from "@/lib/linkedin/browser-launch";
 import { getDb } from "@/lib/db";
 import { encryptSecret, decryptSecret } from "@/lib/crypto";
 import { trustedLoginPage } from "@/lib/linkedin/login-policy";
 
-chromium.use(StealthPlugin());
 
 let browser: Browser | null = null;
 const contexts: Map<string, BrowserContext> = new Map();
 
 const HEADLESS = process.env.HEADLESS !== "false";
-const CHROMIUM_PATH = process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH;
 
-const LAUNCH_ARGS = [
-  "--no-sandbox",
-  "--disable-setuid-sandbox",
-  "--disable-dev-shm-usage",
-  "--disable-gpu",
-];
-
-/**
- * Shared browser-context fingerprint. Login and runtime MUST use the identical
- * options so the LinkedIn session is BORN under the exact fingerprint it will
- * later be used with — a mismatch (or a drift) triggers a forced re-auth.
- */
+/** Keep the browser context settings minimal; use the browser defaults. */
 function contextOptions(storageState?: object) {
   return {
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     storageState: storageState as any,
     viewport: { width: 1920, height: 1080 },
-    userAgent:
-      "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
     locale: "en-US",
-    timezoneId: "America/New_York",
-    permissions: ["clipboard-read", "clipboard-write"] as ("clipboard-read" | "clipboard-write")[],
   };
 }
 
@@ -47,11 +29,7 @@ async function getBrowser(headless = HEADLESS): Promise<Browser> {
     browser = null;
   }
   if (!browser) {
-    browser = await chromium.launch({
-      headless,
-      executablePath: CHROMIUM_PATH,
-      args: LAUNCH_ARGS,
-    });
+    browser = await launchLinkedinBrowser(headless);
   }
   return browser;
 }
@@ -208,24 +186,12 @@ export async function authenticateAccount(accountId: string): Promise<void> {
   await closeSession(accountId);
 
   // Always launch a VISIBLE browser for manual login
-  const visibleBrowser = await chromium.launch({
-    headless: false,
-    executablePath: CHROMIUM_PATH,
-    args: [
-      "--no-sandbox",
-      "--disable-setuid-sandbox",
-      "--disable-dev-shm-usage",
-      "--disable-gpu",
-    ],
-  });
+  const visibleBrowser = await launchLinkedinBrowser(false);
 
   try {
     const ctx = await visibleBrowser.newContext({
       viewport: { width: 1440, height: 900 },
-      userAgent:
-        "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
       locale: "en-US",
-      timezoneId: "America/New_York",
     });
 
     const page = await ctx.newPage();
@@ -256,12 +222,8 @@ export async function authenticateAccount(accountId: string): Promise<void> {
 }
 
 // ─── Server-side headless login ───────────────────────────────────────────────
-// Logs in directly on the server (no screen) so the session is born under the
-// SAME pinned Chromium fingerprint the runner uses, and so ALL cookies — incl.
-// httpOnly ones like li_ep_auth_context (the Sales Nav seat cookie that
-// document.cookie cannot read) — are captured. A login from a datacenter IP
-// almost always triggers an email/SMS PIN, so it's a two-step flow: start
-// (email+password) → maybe a challenge → verify (code).
+// Server-side authentication may require a user-controlled verification step.
+// Stop if LinkedIn cannot complete that step.
 
 export type LoginResult =
   | { status: "authenticated" }
@@ -293,29 +255,8 @@ function sweepPendingLogins(): void {
   }
 }
 
-/**
- * Warm the freshly-authenticated session by loading Sales Navigator once, THEN
- * persist. The bare login POST lands on /feed and only mints the ~11 core
- * LinkedIn cookies — it does NOT yet include the Sales Nav SEAT cookie
- * (li_ep_auth_context) nor the secondary auth tokens (li_a, liap) and
- * localStorage. Those are only issued once the browser actually enters Sales
- * Navigator. Without the seat cookie every Sales Nav API call returns nothing
- * ("no intercept after 15s" → import fails → account wrongly flagged
- * needs-reauth). So we navigate to /sales/ and wait for it to settle before
- * calling storageState(), capturing the FULL session the runner needs.
- * Best-effort: if the account has no Sales Nav seat the nav simply doesn't add
- * the seat cookie — the rest of the (regular-LinkedIn) session is still saved.
- */
-async function persistLogin(accountId: string, ctx: BrowserContext, page?: Page): Promise<void> {
-  if (page) {
-    try {
-      await page.goto("https://www.linkedin.com/sales/home", { waitUntil: "domcontentloaded", timeout: 30_000 });
-      // Let Sales Nav's bootstrap requests fire so li_ep_auth_context is set.
-      await page.waitForTimeout(4_000);
-    } catch {
-      // Non-fatal — a missing seat / slow load must not fail the whole login.
-    }
-  }
+/** Persist the session after successful user authentication without additional navigation. */
+async function persistLogin(accountId: string, ctx: BrowserContext): Promise<void> {
   const db = getDb();
   const state = await ctx.storageState();
   db.prepare("UPDATE accounts SET cookies_json = ?, is_authenticated = 1 WHERE id = ?").run(
@@ -359,7 +300,7 @@ async function classifyLoginState(page: Page): Promise<LoginResult> {
         return {
           status: "challenge",
           kind: "captcha",
-          message: "LinkedIn requires a CAPTCHA, which can't be solved on the server. Use cookie paste instead.",
+          message: "LinkedIn requires a CAPTCHA. Complete verification directly with LinkedIn; this flow cannot proceed.",
         };
       }
       // Device/app approval: a settled checkpoint with no code input and no captcha
@@ -420,7 +361,7 @@ export async function startHeadlessLogin(
     const result = await classifyLoginState(page);
     console.log(`[login] start account=${accountId} -> ${result.status}${"kind" in result ? "/" + result.kind : ""}`);
     if (result.status === "authenticated") {
-      await persistLogin(accountId, ctx, page);
+      await persistLogin(accountId, ctx);
       await ctx.close();
       return result;
     }
@@ -458,7 +399,7 @@ export async function submitLoginChallenge(accountId: string, code: string): Pro
     const result = await classifyLoginState(page);
     console.log(`[login] verify account=${accountId} -> ${result.status}${"kind" in result ? "/" + result.kind : ""}`);
     if (result.status === "authenticated") {
-      await persistLogin(accountId, ctx, page);
+      await persistLogin(accountId, ctx);
       await clearPendingLogin(accountId);
       return result;
     }
@@ -479,8 +420,8 @@ export async function submitLoginChallenge(accountId: string, code: string): Pro
 /**
  * Wait for a device/app-approval challenge to clear. Called after the user
  * approves the sign-in in their LinkedIn mobile app — the checkpoint page then
- * auto-advances to the feed. Also dismisses a possible "remember this browser?"
- * interstitial. If still pending, returns the challenge so the user can retry.
+ * auto-advances to the feed. Never submit a security approval on behalf of
+ * the user. If still pending, returns the challenge.
  */
 export async function awaitLoginApproval(accountId: string): Promise<LoginResult> {
   const p = pendingLogins.get(accountId);
@@ -489,26 +430,12 @@ export async function awaitLoginApproval(accountId: string): Promise<LoginResult
   const { ctx, page } = p;
   p.createdAt = Date.now();
   try {
-    const reachedFeed = await page
-      .waitForURL(url => trustedLoginPage(url) === "authenticated", { timeout: 50_000 })
-      .then(() => true)
-      .catch(() => false);
-
-    if (!reachedFeed && trustedLoginPage(page.url()) === "checkpoint") {
-      // Possible post-approval interstitial (e.g. "remember this browser?")
-      const btn = page
-        .locator("button[type=submit]:visible, button:has-text('Yes'):visible, button:has-text('Ja'):visible")
-        .first();
-      if ((await btn.count().catch(() => 0)) > 0) {
-        await btn.click().catch(() => {});
-        await page.waitForURL(url => trustedLoginPage(url) === "authenticated", { timeout: 20_000 }).catch(() => {});
-      }
-    }
+    await page.waitForURL(url => trustedLoginPage(url) === "authenticated", { timeout: 50_000 }).catch(() => {});
 
     const result = await classifyLoginState(page);
     console.log(`[login] await account=${accountId} -> ${result.status}${"kind" in result ? "/" + result.kind : ""}`);
     if (result.status === "authenticated") {
-      await persistLogin(accountId, ctx, page);
+      await persistLogin(accountId, ctx);
       await clearPendingLogin(accountId);
       return result;
     }
