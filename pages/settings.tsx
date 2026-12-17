@@ -1,6 +1,7 @@
+import { waitForLoginJob } from "@/lib/login-client";
 import { linkiFetch, linkiPath, managementOnlyUi } from "@/lib/app-path";
 import Head from "next/head";
-import { useState, useEffect, useSyncExternalStore } from "react";
+import { useState, useEffect, useSyncExternalStore, useRef } from "react";
 import { useRouter } from "next/router";
 import { GetServerSideProps } from "next";
 import { useSession } from "next-auth/react";
@@ -240,8 +241,10 @@ function LinkedInTab({ initialAccounts }: { initialAccounts: LiAccount[] }) {
   const [loginStage, setLoginStage] = useState<"creds" | "code" | "approve">("creds");
   const [challengeMsg, setChallengeMsg] = useState("");
   const [authLoading, setAuthLoading] = useState(false);
+  const loginInFlight = useRef(false);
 
   function openAuthModal(account: LiAccount) {
+    if (loginInFlight.current) return;
     if (managementOnlyUi()) { toast.info("External LinkedIn authentication is disabled."); return; }
     setAuthModal(account.id);
     setAuthMode("login");
@@ -252,6 +255,7 @@ function LinkedInTab({ initialAccounts }: { initialAccounts: LiAccount[] }) {
   }
 
   function closeAuthModal() {
+    if (loginInFlight.current) return;
     setAuthModal(null);
     setLoginStage("creds");
     setChallengeMsg("");
@@ -261,7 +265,8 @@ function LinkedInTab({ initialAccounts }: { initialAccounts: LiAccount[] }) {
 
   async function submitLogin(e: React.FormEvent) {
     e.preventDefault();
-    if (!authModal) return;
+    if (!authModal || loginInFlight.current) return;
+    loginInFlight.current = true;
     setAuthLoading(true);
     const body =
       loginStage === "creds"
@@ -269,32 +274,43 @@ function LinkedInTab({ initialAccounts }: { initialAccounts: LiAccount[] }) {
         : loginStage === "approve"
           ? { step: "await" }
           : { step: "verify", code: loginForm.code };
-    const res = await linkiFetch(`/api/accounts/${authModal}/login`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(body),
-    });
-    const data = await res.json();
-    setAuthLoading(false);
-    if (!res.ok) { toast.error(data.error ?? "Login failed"); return; }
-    if (data.status === "authenticated") {
-      toast.success("Logged in successfully");
-      closeAuthModal();
-      refresh();
-    } else if (data.status === "challenge" && data.kind === "captcha") {
-      toast.error(data.message);
-      setAuthMode("cookies");
-    } else if (data.status === "challenge") {
-      setChallengeMsg(data.message ?? "");
-      if (data.kind === "app") {
-        if (loginStage === "approve") toast.error("Still waiting — approve the request in your LinkedIn app, then click Continue.");
-        setLoginStage("approve");
+    try {
+      const data = await waitForLoginJob(
+        () => linkiFetch(`/api/accounts/${authModal}/login`, {
+          method: "POST", headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(body), signal: AbortSignal.timeout(12_000),
+        }),
+        (id) => linkiFetch(`/api/accounts/${authModal}/login?job=${encodeURIComponent(id)}`, {
+          cache: "no-store", signal: AbortSignal.timeout(12_000),
+        }),
+      );
+      setLoginForm(f => ({ ...f, password: "", code: "" }));
+      if (data.status === "authenticated") {
+        toast.success("Logged in successfully");
+        loginInFlight.current = false;
+        closeAuthModal();
+        void refresh().catch(() => toast.error("Could not refresh accounts"));
+      } else if (data.status === "challenge" && data.kind === "captcha") {
+        toast.error(data.message);
+        setLoginStage("creds");
+      } else if (data.status === "challenge") {
+        setChallengeMsg(data.message ?? "");
+        if (data.kind === "app") {
+          if (loginStage === "approve") toast.error("Still waiting — approve the request in your LinkedIn app, then click Continue.");
+          setLoginStage("approve");
+        } else {
+          setLoginStage("code");
+          setLoginForm((f) => ({ ...f, code: "" }));
+        }
       } else {
-        setLoginStage("code");
-        setLoginForm((f) => ({ ...f, code: "" }));
+        toast.error(data.message ?? "Login failed");
       }
-    } else {
-      toast.error(data.message ?? "Login failed");
+    } catch (error) {
+      setLoginForm(f => ({ ...f, password: "", code: "" }));
+      toast.error(error instanceof Error && !["AbortError", "TimeoutError"].includes(error.name) ? error.message : "Login request did not complete. No automatic retry was sent.");
+    } finally {
+      loginInFlight.current = false;
+      setAuthLoading(false);
     }
   }
 
@@ -542,14 +558,14 @@ function LinkedInTab({ initialAccounts }: { initialAccounts: LiAccount[] }) {
             <div className="inline-flex rounded-lg bg-base-300/50 p-0.5 mb-4 mt-2">
               <button
                 type="button"
-                onClick={() => { setAuthMode("login"); setLoginStage("creds"); }}
+                disabled={authLoading} onClick={() => { setAuthMode("login"); setLoginStage("creds"); }}
                 className={`px-3 py-1 rounded-md text-xs font-medium transition-colors ${authMode === "login" ? "bg-primary text-primary-content" : "text-base-content/60 hover:text-base-content"}`}
               >
                 Server login
               </button>
               <button
                 type="button"
-                onClick={() => setAuthMode("cookies")}
+                disabled={authLoading} onClick={() => setAuthMode("cookies")}
                 className={`px-3 py-1 rounded-md text-xs font-medium transition-colors ${authMode === "cookies" ? "bg-primary text-primary-content" : "text-base-content/60 hover:text-base-content"}`}
               >
                 Paste cookies
@@ -2000,3 +2016,4 @@ function GeneralTab({ hasPremium }: { hasPremium: boolean }) {
     </div>
   );
 }
+
