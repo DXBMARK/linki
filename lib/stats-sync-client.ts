@@ -1,6 +1,6 @@
 import type { LinkedInStats } from "./linkedin/li-stats";
 
-type SyncState = {id:string;state:"pending"|"failed"} | {id:string;state:"complete";stats:LinkedInStats};
+type SyncState = {id:string;state:"pending"|"failed";reason?:"redirect"} | {id:string;state:"complete";stats:LinkedInStats};
 
 function validStats(value: unknown): value is LinkedInStats {
   return typeof value === "object" && value !== null &&
@@ -38,7 +38,10 @@ export async function waitForStatsSync(
   const id = job.id;
   for (let attempt = 0; ; attempt++) {
     if (job.state === "complete") return job.stats;
-    if (job.state === "failed") throw new Error("Sync failed on the server. Existing statistics are unchanged.");
+    if (job.state === "failed") {
+      if (job.reason === "redirect") throw new Error("LinkedIn redirected repeatedly. Check the connected account in Settings. Existing statistics are unchanged.");
+      throw new Error("Sync failed on the server. Existing statistics are unchanged.");
+    }
     if (attempt >= 90) throw new Error("Sync is still running. Check again later; no automatic restart was sent.");
     await pause();
     job = await readJob(await poll(id));

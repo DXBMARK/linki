@@ -73,3 +73,25 @@ test("polling is bounded, with no repeat POST", async () => {
   assert.equal(starts,1);
   assert.equal(polls,90);
 });
+
+test("sidebar navigation does not issue a speculative burst on initial render", async () => {
+  const {readFile}=await import("node:fs/promises");
+  const source=await readFile(new URL("../components/layout/Sidebar.tsx",import.meta.url),"utf8");
+  const links=[...source.matchAll(/<Link\s+([\s\S]*?)\n\s*>/g)];
+  assert.equal(links.length,4);
+  for (const [,props] of links) assert.match(props,/prefetch=\{false\}/);
+});
+
+test("redirect loops report a safe actionable error without automatic retries", async () => {
+  const jobs=createSyncJobs();
+  const initial=jobs.start("test", async()=>{throw Error("page.goto ERR_TOO_MANY_REDIRECTS secret fixture")});
+  await new Promise(resolve=>setImmediate(resolve));
+  const failed=jobs.get("test",initial.id);
+  assert.deepEqual(failed,{id:initial.id,state:"failed",reason:"redirect"});
+  let starts=0;
+  await assert.rejects(waitForStatsSync(
+    async()=>{starts++;return Response.json(initial,{status:202})},
+    async()=>Response.json(failed),async()=>{},
+  ), /Check the connected account in Settings/);
+  assert.equal(starts,1);
+});
