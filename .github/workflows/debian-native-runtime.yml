@@ -132,6 +132,21 @@ jobs:
           tar -xzf trivy.tgz trivy
           evidence="$RUNNER_TEMP/debian-runtime-evidence"
           mkdir -p "$evidence"
+          # Fetch directly from the scanner's official registry rather than a pull-through mirror.
+          # Retain the database timestamp and keep all existing severity/secret gates.
+          export TRIVY_CACHE_DIR="$RUNNER_TEMP/linki-trivy-cache"
+          export TRIVY_DB_REPOSITORY=ghcr.io/aquasecurity/trivy-db:2
+          ./trivy image --download-db-only --db-repository "$TRIVY_DB_REPOSITORY"
+          python3 - "$TRIVY_CACHE_DIR/db/metadata.json" <<'PY'
+          import json, pathlib, sys
+          from datetime import datetime, timezone, timedelta
+          metadata = json.loads(pathlib.Path(sys.argv[1]).read_text())
+          updated = datetime.fromisoformat(metadata["UpdatedAt"].replace("Z", "+00:00"))
+          now = datetime.now(timezone.utc)
+          assert now - timedelta(hours=24) <= updated <= now + timedelta(minutes=5), "Stale or invalid vulnerability database"
+          print("Vulnerability database updated:", updated.isoformat())
+          PY
+          cp "$TRIVY_CACHE_DIR/db/metadata.json" "$evidence/trivy-db-metadata.json"
           failed=0
           for image in candidate fixture; do
             echo "Checking $image"
