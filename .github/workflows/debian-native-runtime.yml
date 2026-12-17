@@ -7,6 +7,10 @@ on:
       - '.github/workflows/debian-native-runtime.yml'
       - 'package-lock.json'
       - 'tests/browser-runtime-smoke.cjs'
+      - 'lib/linkedin/session.ts'
+      - 'lib/linkedin/browser-launch.ts'
+      - 'tests/browser-launch-policy.test.mjs'
+      - 'tests/browser-sandbox-smoke.mjs'
       - 'tests/native-prefix-browser.mjs'
       - 'tests/data-only-app-smoke.mjs'
   workflow_dispatch:
@@ -23,6 +27,26 @@ jobs:
         with:
           ref: ${{ env.EXPECTED_HEAD }}
           persist-credentials: false
+      - name: Prepare verified Chromium sandbox policy and source regression tests
+        shell: bash
+        run: |
+          set -euo pipefail
+          node --test tests/browser-launch-policy.test.mjs
+          policy="$RUNNER_TEMP/playwright-seccomp.json"
+          curl --fail --silent --show-error --location --retry 3 -o "$policy" https://raw.githubusercontent.com/microsoft/playwright/v1.66.0/utils/docker/seccomp_profile.json
+          echo "cc3e61cabda6bbc1e53e54d27ba4d55a9d3be829b6dd1a596f4a7b31b1cc7849  $policy" | sha256sum -c -
+          python3 - "$policy" "$RUNNER_TEMP/linki-chromium-seccomp.json" <<'PY'
+          import copy, json, pathlib, sys
+          original = json.loads(pathlib.Path(sys.argv[1]).read_text())
+          assert original["defaultAction"] == "SCMP_ACT_ERRNO"
+          candidate = copy.deepcopy(original)
+          candidate["syscalls"].append({"names": ["chroot"], "action": "SCMP_ACT_ALLOW", "args": []})
+          assert candidate["syscalls"][:-1] == original["syscalls"]
+          pathlib.Path(sys.argv[2]).write_text(json.dumps(candidate, indent=2) + "\n")
+          PY
+          mkdir -p "$RUNNER_TEMP/debian-runtime-evidence"
+          cp "$RUNNER_TEMP/linki-chromium-seccomp.json" "$RUNNER_TEMP/debian-runtime-evidence/"
+          sha256sum "$RUNNER_TEMP/linki-chromium-seccomp.json" | tee "$RUNNER_TEMP/debian-runtime-evidence/seccomp-sha256.txt"
       - name: Verify source and build exact candidate and disposable fixture
         shell: bash
         run: |
@@ -62,7 +86,8 @@ jobs:
           docker volume create "$state" >/dev/null
           docker run --rm --network none --mount "type=volume,source=$release,target=/work" linki-debian:fixture true
           docker run --rm --network none --user 0:0 --mount "type=volume,source=$state,target=/data" linki-debian:candidate sh -ec 'chown 1000:1000 /data'
-          flags=(--init --network none --read-only --cap-drop ALL --security-opt no-new-privileges:true --user 1000:1000 --tmpfs /tmp:rw,noexec,nosuid,nodev,uid=1000,gid=1000,mode=0700,size=40m --tmpfs /work/source/.next/cache:rw,noexec,nosuid,nodev,uid=1000,gid=1000,mode=0700,size=64m --shm-size 128m --memory 2g --pids-limit 256 --mount "type=volume,source=$release,target=/work,readonly" -e HOME=/tmp)
+          base_flags=(--init --network none --read-only --cap-drop ALL --security-opt no-new-privileges:true --user 1000:1000 --tmpfs /tmp:rw,noexec,nosuid,nodev,uid=1000,gid=1000,mode=0700,size=40m --tmpfs /work/source/.next/cache:rw,noexec,nosuid,nodev,uid=1000,gid=1000,mode=0700,size=64m --shm-size 128m --mount "type=volume,source=$release,target=/work,readonly" -e HOME=/tmp)
+          flags=("${base_flags[@]}" --memory 2g --pids-limit 256)
           docker run --rm "${flags[@]}" linki-debian:candidate node tests/browser-runtime-smoke.cjs
           docker run --rm "${flags[@]}" -e LINKI_TEST_BASE_PATH=/leadops/linki linki-debian:candidate node tests/data-only-app-smoke.mjs
           docker run --rm "${flags[@]}" linki-debian:candidate node tests/native-prefix-browser.mjs
@@ -81,6 +106,15 @@ jobs:
           docker exec "$runtime" node -e "if(require('node:fs').readFileSync('/data/qa-persistence.txt','utf8')!=='fixture-only')process.exit(1)"
           docker exec "$runtime" node tests/browser-runtime-smoke.cjs
           echo 'PASS: actual prefixed app, isolated normal startup, read-only release mount, restart, fixture volume persistence and Chromium'
+          docker rm -f "$runtime" >/dev/null
+          runtime=""
+          sandbox_flags=("${base_flags[@]}" --memory 768m --memory-swap 768m --pids-limit 128 --security-opt "seccomp=$RUNNER_TEMP/linki-chromium-seccomp.json")
+          runtime=$(docker run -d "${sandbox_flags[@]}" --mount "type=volume,source=$state,target=/data" -e LINKI_BASE_PATH=/leadops/linki -e LINKI_DEPLOYMENT_PROFILE=normal -e LINKI_DB_PATH=/data/linki.db -e NEXTAUTH_URL=http://127.0.0.1:3000/leadops/linki/api/auth -e NEXTAUTH_SECRET="$(openssl rand -hex 32)" linki-debian:candidate node node_modules/next/dist/bin/next start --hostname 127.0.0.1)
+          ready
+          docker exec "$runtime" node tests/browser-sandbox-smoke.mjs
+          test "$(docker inspect "$runtime" --format '{{.State.OOMKilled}} {{.State.Running}}')" = 'false true'
+          docker exec "$runtime" sh -ec 'cat /sys/fs/cgroup/memory.peak; cat /sys/fs/cgroup/memory.events; cat /sys/fs/cgroup/pids.events; test "$(awk "\$1==\"oom_kill\"{print \$2}" /sys/fs/cgroup/memory.events)" = 0; test "$(awk "\$1==\"max\"{print \$2}" /sys/fs/cgroup/pids.events)" = 0' | tee "$RUNNER_TEMP/debian-runtime-evidence/sandbox-budget.txt"
+          echo 'PASS: sandboxed application launcher under staging memory and PID limits'
       - name: Scan exact runtime and application fixture
         shell: bash
         run: |
