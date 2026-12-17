@@ -1,4 +1,5 @@
 import { linkiFetch } from "@/lib/app-path";
+import { waitForStatsSync } from "@/lib/stats-sync-client";
 import Head from "next/head";
 import { useEffect, useState, useRef } from "react";
 import { FiUserPlus, FiMessageSquare, FiEye, FiRepeat, FiUsers, FiRefreshCw } from "react-icons/fi";
@@ -304,9 +305,10 @@ function LinkedInCard({
     if (!accountId) return;
     setSyncing(true); setSyncError(null);
     try {
-      const res = await linkiFetch(`/api/accounts/${accountId}/li-stats`, { method: "POST" });
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.error ?? "Sync failed");
+      const data = await waitForStatsSync(
+        () => linkiFetch(`/api/accounts/${accountId}/li-stats`, { method: "POST", signal: AbortSignal.timeout(15000) }),
+        id => linkiFetch(`/api/accounts/${accountId}/li-stats?job=${encodeURIComponent(id)}`, { cache: "no-store", signal: AbortSignal.timeout(15000) }),
+      );
       setLiStats(data);
       setSyncedAt(new Date().toISOString());
     } catch (e) {
@@ -703,3 +705,4 @@ export default function Dashboard() {
     </>
   );
 }
+
