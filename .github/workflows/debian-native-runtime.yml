@@ -202,9 +202,14 @@ jobs:
               # and file checksums in the exact scanned image, never on the runner.
               actual = run("dpkg-query", "-W", "-f=" + fmt, name).stdout.rstrip("\n").split("\t")
               if actual != ["ii ", name, FIX, "shadow", FIX]:
+                  print("Package identity mismatch:", repr(actual), file=sys.stderr)
                   return False
               check = run("dpkg", "--verify", name)
-              return not check.stdout.strip() and not check.stderr.strip()
+              if check.stdout.strip() or check.stderr.strip():
+                  print("Package integrity mismatch:", name, repr(check.stdout), repr(check.stderr), file=sys.stderr)
+                  return False
+              print("PASS: package identity and integrity:", name, file=sys.stderr)
+              return True
           
           def self_test():
               import copy
