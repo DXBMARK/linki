@@ -501,7 +501,6 @@ export default function Dashboard() {
 
   useEffect(() => {
     let cancelled = false;
-    setError(false);
     const params = new URLSearchParams({ days: String(days) });
     if (listId) params.set("list_id", listId);
     if (workflowId) params.set("workflow_id", workflowId);
@@ -510,7 +509,7 @@ export default function Dashboard() {
       linkiFetch(`/api/dashboard/stats?${params}`, { cache: "no-store" }).then(r => { if (!r.ok) throw new Error("Dashboard request failed"); return r.json(); }),
       linkiFetch(`/api/dashboard/agent-stats?days=${days}`, { cache: "no-store" }).then(r => { if (!r.ok) throw new Error("Agent stats request failed"); return r.json(); }),
     ])
-      .then(([s, a]) => { if (!cancelled) { setStats(s); setAgentStats(a); } })
+      .then(([s, a]) => { if (!cancelled) { setStats(s); setAgentStats(a); setError(false); } })
       .catch(() => { if (!cancelled) setError(true); });
     return () => { cancelled = true; };
   }, [days, listId, workflowId]);
