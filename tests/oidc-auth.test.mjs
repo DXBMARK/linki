@@ -240,3 +240,42 @@ test('consumeOidcAttemptDetailed returns distinguishable internal diagnostic rea
   assert.deepEqual(consumeOidcAttemptDetailed(db,'owner',state,binding,now),{error:'attempt_not_found'});
   db.close();
 });
+
+test('diagnostic mode captures sanitized 21-point OIDC outcomes without leaking secrets or emails',async()=>{
+  const {exchangeLinkedInCode,oidcFailureReason}=await moduleUnderTest();
+  const email='sensitive-operator@example.invalid';
+  const expected={nonce:claims.nonce,email};
+  const provider=(idClaims,info)=>async url=>{
+    if(url.endsWith('/accessToken'))return Response.json({access_token:'secret-access-tok',id_token:token({...claims,...idClaims}),expires_in:3600});
+    if(url.endsWith('/jwks'))return Response.json({keys:[key]});
+    return Response.json({sub:claims.sub,...info});
+  };
+  let captured=null;
+  await assert.rejects(
+    exchangeLinkedInCode(config,'secret-auth-code',expected,provider({email:undefined,email_verified:undefined},{email,email_verified:false}),now,d=>{captured=d;}),
+    err=>oidcFailureReason(err)==='email_unverified',
+  );
+  assert.ok(captured);
+  assert.equal(captured.token_http_status,200);
+  assert.equal(captured.jwks_http_status,200);
+  assert.equal(captured.userinfo_http_status,200);
+  assert.equal(captured.jwt_sig_ok,true);
+  assert.equal(captured.iss_ok,true);
+  assert.equal(captured.aud_ok,true);
+  assert.equal(captured.exp_ok,true);
+  assert.equal(captured.iat_ok,true);
+  assert.equal(captured.sub_match,true);
+  assert.equal(captured.userinfo_email_present,true);
+  assert.equal(captured.userinfo_email_match,true);
+  assert.equal(captured.userinfo_email_verified_type,'boolean');
+  assert.equal(captured.userinfo_email_verified_val,'false');
+  assert.doesNotMatch(JSON.stringify(captured),/sensitive-operator|secret-access-tok|secret-auth-code|fixture-nonce/);
+
+  let strEv=null;
+  await assert.rejects(
+    exchangeLinkedInCode(config,'secret-auth-code',expected,provider({email,email_verified:'true'},{email,email_verified:'true'}),now,d=>{strEv=d;}),
+    err=>oidcFailureReason(err)==='email_unverified',
+  );
+  assert.equal(strEv.userinfo_email_verified_type,'string');
+  assert.equal(strEv.userinfo_email_verified_val,'non_boolean');
+});
