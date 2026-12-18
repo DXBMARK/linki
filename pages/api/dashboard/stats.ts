@@ -9,7 +9,8 @@ export default function handler(req: NextApiRequest, res: NextApiResponse) {
 
     const listId = req.query.list_id as string | undefined;
     const workflowId = req.query.workflow_id as string | undefined;
-    const days = Math.min(Math.max(Number(req.query.days) || 7, 7), 90);
+    if (Array.isArray(listId) || Array.isArray(workflowId) || (listId && workflowId)) return res.status(400).json({ error: "Select one dashboard filter" });
+    const days = Math.floor(Math.min(Math.max(Number(req.query.days) || 7, 7), 90));
 
     // Fetch lists and workflows for filter dropdowns (always unfiltered)
     const lists = db.prepare("SELECT id, name FROM lists ORDER BY name").all() as { id: string; name: string }[];
@@ -75,8 +76,11 @@ export default function handler(req: NextApiRequest, res: NextApiResponse) {
       runsArg = listId!;
     }
 
-    // Targets in scope = distinct targets that appeared in scoped runs
-    const SCOPED_TARGETS = `SELECT DISTINCT target_id FROM run_profiles WHERE run_id IN (${runsSubquery})`;
+    // List totals represent current membership, even before any campaign is created.
+    // Workflow totals still represent distinct enrolled targets.
+    const SCOPED_TARGETS = listId
+      ? "SELECT DISTINCT target_id FROM list_targets WHERE list_id = ?"
+      : `SELECT DISTINCT target_id FROM run_profiles WHERE run_id IN (${runsSubquery})`;
 
     const totals = db.prepare(`
       SELECT
