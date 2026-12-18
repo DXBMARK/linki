@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { execFileSync, spawn } from "node:child_process";
 import { createHash, generateKeyPairSync, randomBytes, randomUUID, sign } from "node:crypto";
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import http from "node:http";
 import https from "node:https";
 import { createRequire } from "node:module";
@@ -69,9 +69,10 @@ function signIdToken({ nonce, sub = "linkedin-sub-e2e-1", email = accountEmail, 
   db.exec(`
     CREATE TABLE users (id TEXT PRIMARY KEY, email TEXT NOT NULL UNIQUE, password_hash TEXT NOT NULL, created_at TEXT DEFAULT (datetime('now')));
     CREATE TABLE accounts (
-      id TEXT PRIMARY KEY, name TEXT NOT NULL, email TEXT NOT NULL, li_at TEXT, jsessionid TEXT,
-      is_authenticated INTEGER DEFAULT 0, daily_conn_limit INTEGER DEFAULT 1, daily_msg_limit INTEGER DEFAULT 1,
-      daily_inmail_limit INTEGER DEFAULT 1, status TEXT DEFAULT 'active', created_at TEXT DEFAULT (datetime('now'))
+      id TEXT PRIMARY KEY, name TEXT NOT NULL, email TEXT NOT NULL UNIQUE, cookies_json TEXT,
+      is_authenticated INTEGER DEFAULT 0, daily_connection_limit INTEGER DEFAULT 1, daily_message_limit INTEGER DEFAULT 1,
+      daily_inmail_limit INTEGER DEFAULT 1, active_hours_start INTEGER DEFAULT 9, active_hours_end INTEGER DEFAULT 18,
+      timezone TEXT DEFAULT 'UTC', working_days TEXT DEFAULT '1,2,3,4,5', created_at TEXT DEFAULT (datetime('now'))
     );
   `);
   const hash = bcrypt.hashSync(randomBytes(24).toString("hex"), 10);
@@ -237,7 +238,7 @@ try {
   const outerPort = outerBridge.address().port;
 
   // TLS terminator for openenrich-staging.dxbmark.com
-  tlsServer = https.createServer({ key: execFileSync("cat", [keyPath]), cert: execFileSync("cat", [certPath]) }, (req, res) => {
+  tlsServer = https.createServer({ key: readFileSync(keyPath), cert: readFileSync(certPath) }, (req, res) => {
     const headers = { ...req.headers, host: HOST };
     const u = http.request({ hostname: "127.0.0.1", port: outerPort, path: req.url, method: req.method, headers }, (orig) => {
       res.writeHead(orig.statusCode ?? 502, orig.headers);
@@ -274,13 +275,18 @@ try {
     return ctx;
   }
 
+  async function startOfficialSignIn(page) {
+    await page.getByRole("button", { name: "Official sign-in" }).click();
+    await page.getByRole("button", { name: "Continue to LinkedIn" }).click();
+  }
+
   // 1. Reproduce failure when outer bridge strips __Secure-linki-oidc-attempt
   {
     outerStripOidcCookie = true;
     const ctx = await newAuthedContext();
     const page = await ctx.newPage();
     await page.goto(`${BASE_TLS}${PREFIX}/settings?tab=linkedin`);
-    await page.getByRole("button", { name: "Official sign-in" }).click();
+    await startOfficialSignIn(page);
     await page.waitForURL(/linkedin=failed&reason=invalid_attempt/);
     await page.getByText(/Reason: invalid_attempt/).waitFor();
     await ctx.close();
@@ -294,7 +300,7 @@ try {
     const ctx = await newAuthedContext();
     const page = await ctx.newPage();
     await page.goto(`${BASE_TLS}${PREFIX}/settings?tab=linkedin`);
-    await page.getByRole("button", { name: "Official sign-in" }).click();
+    await startOfficialSignIn(page);
     await page.waitForURL(/linkedin=failed&reason=invalid_attempt/);
     await ctx.close();
     outerStripPathRewrite = false;
@@ -306,7 +312,7 @@ try {
     const ctx = await newAuthedContext("bad_state");
     const page = await ctx.newPage();
     await page.goto(`${BASE_TLS}${PREFIX}/settings?tab=linkedin`);
-    await page.getByRole("button", { name: "Official sign-in" }).click();
+    await startOfficialSignIn(page);
     await page.waitForURL(/linkedin=failed&reason=invalid_attempt/);
     await ctx.close();
     console.log("PASS 3/10: State mismatch rejected with invalid_attempt");
@@ -363,11 +369,11 @@ try {
     const ctx = await newAuthedContext();
     const page = await ctx.newPage();
     await page.goto(`${BASE_TLS}${PREFIX}/settings?tab=linkedin`);
-    await page.getByRole("button", { name: "Official sign-in" }).click();
+    await startOfficialSignIn(page);
     await page.waitForURL(/linkedin=verified/);
-    await page.getByText(/Official sign-in verified/).waitFor();
+    await page.getByText(/Official sign-in recorded/).waitFor();
     await page.reload();
-    await page.getByText(/Official sign-in verified/).waitFor();
+    await page.getByText(/Official sign-in recorded/).waitFor();
     await ctx.close();
     console.log("PASS 7/10: Full browser authorization, callback, and reload persistence verified");
   }
