@@ -350,7 +350,7 @@ function LinkedInTab({ initialAccounts }: { initialAccounts: LiAccount[] }) {
   return (
     <div>
       {router.query.linkedin === "denied" && <p role="alert" className="text-warning text-sm mb-3">LinkedIn sign-in was canceled or denied.</p>}
-      {router.query.linkedin === "failed" && <p role="alert" className="text-error text-sm mb-3">LinkedIn sign-in could not be verified. No session was marked authenticated.</p>}
+      {router.query.linkedin === "failed" && <p role="alert" className="text-error text-sm mb-3">LinkedIn sign-in could not be verified. No session was marked authenticated. {typeof router.query.reason === "string" && /^[a-z_]{1,40}$/.test(router.query.reason) && <span>Reason: {router.query.reason}</span>}</p>}
       <div className="flex items-center justify-between mb-4">
         <p className="text-sm text-base-content/50">LinkedIn accounts · official sign-in does not grant Sales Navigator access</p>
         <button
