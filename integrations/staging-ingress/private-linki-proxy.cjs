@@ -4,6 +4,9 @@ const {createPublicKey,verify}=process.getBuiltinModule('node:crypto');
 const {readFileSync}=process.getBuiltinModule('node:fs');
 const {createRequire}=process.getBuiltinModule('node:module');
 const PREFIX='/leadops/linki';
+const OIDC_CONNECT_PATH=PREFIX+'/api/linkedin/connect';
+const OIDC_COOKIE='__Secure-linki-oidc-attempt';
+const OIDC_SET_COOKIE_RE=/^__Secure-linki-oidc-attempt=(?:[A-Za-z0-9_-]{43}|); Path=\/leadops\/linki\/api\/linkedin\/connect; Max-Age=(?:600|0); HttpOnly; Secure; SameSite=Lax$/;
 const SESSION='__Secure-linki-auth.session-token';
 const AUTH='cf-access-jwt-assertion';
 const HOST='openenrich-staging.dxbmark.com';
@@ -51,17 +54,34 @@ function respond(res,status){
  res.writeHead(status,{'content-type':'text/plain; charset=utf-8','cache-control':'private, no-store','x-content-type-options':'nosniff'});
  res.end(status===404?'Not found\n':'Service unavailable\n');
 }
+function readOidcAttemptCookie(cookieHeader){
+ if(typeof cookieHeader!=='string'||cookieHeader.length>8192)return null;
+ for(const part of cookieHeader.split(';')){
+  const trimmed=part.trim();
+  if(trimmed.startsWith(OIDC_COOKIE+'=')){
+   const val=trimmed.slice(OIDC_COOKIE.length+1);
+   if(/^[A-Za-z0-9_-]{43}$/.test(val))return val;
+  }
+ }
+ return null;
+}
 function createPrivateProxy({authenticate,mint,upstream='linki-native-internal',port=3000}) {
  return createServer({headersTimeout:4500,requestTimeout:20000,maxHeaderSize:18000},async(req,res)=>{
   if(req.headers.host!==HOST||!canonical(req.url)||!['GET','HEAD','POST','PUT','DELETE','PATCH'].includes(req.method))return respond(res,404);
   if(!['GET','HEAD'].includes(req.method)&&(req.headers.origin!==APP_ORIGIN||!['same-origin',undefined].includes(req.headers['sec-fetch-site'])))return respond(res,404);
   if(!await authenticate(req.headers[AUTH]))return respond(res,404);
   let token;try{token=await mint();}catch{return respond(res,502);}
-  const headers={host:HOST,'x-forwarded-host':HOST,'x-forwarded-proto':'https',cookie:SESSION+'='+token};
+  const isOidcConnect=req.url.split('?')[0]===OIDC_CONNECT_PATH;
+  const oidcAttempt=isOidcConnect?readOidcAttemptCookie(req.headers.cookie):null;
+  const headers={host:HOST,'x-forwarded-host':HOST,'x-forwarded-proto':'https',cookie:SESSION+'='+token+(oidcAttempt?'; '+OIDC_COOKIE+'='+oidcAttempt:'')};
   for(const h of ['accept','accept-language','content-type','content-length','origin','referer','range','user-agent','if-none-match','x-nextjs-data'])if(typeof req.headers[h]==='string')headers[h]=req.headers[h];
   const u=request({hostname:upstream,port,path:req.url,method:req.method,headers,timeout:18000},orig=>{
    const reply={'cache-control':'private, no-store','x-content-type-options':'nosniff','x-frame-options':'DENY','referrer-policy':'same-origin','x-robots-tag':'noindex, nofollow'};
    for(const h of ['content-type','content-disposition','content-length','content-encoding','etag','vary','content-range'])if(orig.headers[h]!==undefined)reply[h]=orig.headers[h];
+   if(isOidcConnect&&Array.isArray(orig.headers['set-cookie'])){
+    const allowed=orig.headers['set-cookie'].filter(v=>typeof v==='string'&&OIDC_SET_COOKIE_RE.test(v));
+    if(allowed.length)reply['set-cookie']=allowed;
+   }
    const location=orig.headers.location;
    if(location){
     let val=location;if(val.startsWith(APP_ORIGIN))val=val.slice(APP_ORIGIN.length);
