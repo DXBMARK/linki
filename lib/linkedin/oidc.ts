@@ -74,12 +74,13 @@ export function verifyLinkedInIdToken(token: string, keys: unknown[], clientId: 
   return { sub: claims.sub, exp: claims.exp, email: claims.email, email_verified: claims.email_verified };
 }
 
-async function jsonResponse(fetcher: typeof fetch, url: string, reason: FailureReason, init: RequestInit = {}): Promise<JsonObject> {
-  try { return await readJsonResponse(fetcher, url, init); }
+async function jsonResponse(fetcher: typeof fetch, url: string, reason: FailureReason, init: RequestInit = {}, meta?: { status?: number }): Promise<JsonObject> {
+  try { return await readJsonResponse(fetcher, url, init, meta); }
   catch { return fail(reason); }
 }
-async function readJsonResponse(fetcher: typeof fetch, url: string, init: RequestInit): Promise<JsonObject> {
+async function readJsonResponse(fetcher: typeof fetch, url: string, init: RequestInit, meta?: { status?: number }): Promise<JsonObject> {
   const response = await fetcher(url, { ...init, redirect: "error", cache: "no-store", signal: AbortSignal.timeout(5_000) });
+  if (meta) meta.status = response.status;
   if (!response.ok || !/^application\/json(?:\s*;|$)/i.test(response.headers.get("content-type") ?? "")) return fail();
   const reader = response.body?.getReader();
   if (!reader) return fail();
@@ -96,39 +97,171 @@ async function readJsonResponse(fetcher: typeof fetch, url: string, init: Reques
   } finally { await reader.cancel().catch(() => {}); }
   return object(JSON.parse(Buffer.concat(chunks).toString("utf8")));
 }
-export async function exchangeLinkedInCode(config: OidcConfig, code: string, expected: { nonce: string; email: string }, fetcher = fetch, now?: number) {
-  if (!code || code.length > 4096) return fail();
-  const tokens = await jsonResponse(fetcher, TOKEN, "token_exchange", {
-    method: "POST",
-    headers: { "Content-Type": "application/x-www-form-urlencoded", Accept: "application/json" },
-    body: new URLSearchParams({ grant_type: "authorization_code", code,
-      redirect_uri: config.redirectUri, client_id: config.clientId, client_secret: config.clientSecret }),
-  });
-  if (typeof tokens.id_token !== "string" || typeof tokens.access_token !== "string" ||
-      !tokens.access_token || tokens.access_token.length > 16_384) return fail("token_payload");
-  // LinkedIn's documented token response omits token_type. Its documented
-  // userinfo request uses Bearer. Reject an explicitly incompatible type.
-  if (tokens.token_type !== undefined &&
-      (typeof tokens.token_type !== "string" || tokens.token_type.toLowerCase() !== "bearer"))
-    return fail("unsupported_token_type");
-  const jwks = await jsonResponse(fetcher, JWKS, "jwks_request");
-  if (!Array.isArray(jwks.keys)) return fail("jwks_request");
-  const claims = verifyLinkedInIdToken(tokens.id_token, jwks.keys, config.clientId, expected.nonce, now ?? seconds());
-  const profile = await jsonResponse(fetcher, USERINFO, "userinfo_request", { headers: { Authorization: "Bearer " + tokens.access_token, Accept: "application/json" } });
-  if (profile.sub !== claims.sub) return fail("subject_mismatch");
-  // LinkedIn documents optional email claims. Accept a complete, verified pair
-  // from either authenticated source, never combine unrelated partial claims.
-  const sources = [profile, claims];
+function summarizeKeysTypes(obj: JsonObject): string {
+  return Object.keys(obj).sort().map(k => `${k}:${typeof obj[k]}`).join(",");
+}
+function inspectEmailVerified(val: unknown): { type: string; val: string } {
+  if (val === undefined) return { type: "undefined", val: "undefined" };
+  if (typeof val === "boolean") return { type: "boolean", val: val ? "true" : "false" };
+  return { type: typeof val, val: "non_boolean" };
+}
+export async function exchangeLinkedInCode(
+  config: OidcConfig,
+  code: string,
+  expected: { nonce: string; email: string },
+  fetcher = fetch,
+  now?: number,
+  debug?: (diag: Record<string, unknown>) => void,
+) {
+  const evalNow = now ?? seconds();
   const expectedEmail = normalizedEmail(expected.email);
-  for (const source of sources) {
-    if (source.email !== undefined && (typeof source.email !== "string" || normalizedEmail(source.email) !== expectedEmail)) return fail("email_mismatch");
-    if (source.email_verified !== undefined && source.email_verified !== true) return fail("email_unverified");
+  const diag: Record<string, unknown> = {};
+  if (!code || code.length > 4096) return fail();
+  const tokenMeta: { status?: number } = {};
+  let tokens: JsonObject;
+  try {
+    tokens = await jsonResponse(fetcher, TOKEN, "token_exchange", {
+      method: "POST",
+      headers: { "Content-Type": "application/x-www-form-urlencoded", Accept: "application/json" },
+      body: new URLSearchParams({ grant_type: "authorization_code", code,
+        redirect_uri: config.redirectUri, client_id: config.clientId, client_secret: config.clientSecret }),
+    }, tokenMeta);
+    diag.token_http_status = tokenMeta.status ?? null;
+    diag.token_keys_types = summarizeKeysTypes(tokens);
+    diag.token_type_val = tokens.token_type === undefined ? "undefined" : (typeof tokens.token_type === "string" && tokens.token_type.toLowerCase() === "bearer" ? "bearer" : "other");
+  } catch (err) {
+    diag.token_http_status = tokenMeta.status ?? null;
+    if (debug) debug(diag);
+    throw err;
   }
-  if (!sources.some(source => typeof source.email === "string" && normalizedEmail(source.email) === expectedEmail)) return fail("email_missing");
-  if (!sources.some(source => typeof source.email === "string" && normalizedEmail(source.email) === expectedEmail && source.email_verified === true)) return fail("email_unverified");
-  // Deliberately do not return or persist either token. This is a historical sign-in receipt,
-  // not current API authorization, a browser session, or Sales Navigator access.
-  return { sub: claims.sub, email: expectedEmail, verifiedAt: now ?? seconds() };
+
+  if (!debug) {
+    if (typeof tokens.id_token !== "string" || typeof tokens.access_token !== "string" ||
+        !tokens.access_token || tokens.access_token.length > 16_384) return fail("token_payload");
+    // LinkedIn's documented token response omits token_type. Its documented
+    // userinfo request uses Bearer. Reject an explicitly incompatible type.
+    if (tokens.token_type !== undefined &&
+        (typeof tokens.token_type !== "string" || tokens.token_type.toLowerCase() !== "bearer"))
+      return fail("unsupported_token_type");
+    const jwks = await jsonResponse(fetcher, JWKS, "jwks_request");
+    if (!Array.isArray(jwks.keys)) return fail("jwks_request");
+    const claims = verifyLinkedInIdToken(tokens.id_token, jwks.keys, config.clientId, expected.nonce, evalNow);
+    const profile = await jsonResponse(fetcher, USERINFO, "userinfo_request", { headers: { Authorization: "Bearer " + tokens.access_token, Accept: "application/json" } });
+    if (profile.sub !== claims.sub) return fail("subject_mismatch");
+    // LinkedIn documents optional email claims. Accept a complete, verified pair
+    // from either authenticated source, never combine unrelated partial claims.
+    const sources = [profile, claims];
+    for (const source of sources) {
+      if (source.email !== undefined && (typeof source.email !== "string" || normalizedEmail(source.email) !== expectedEmail)) return fail("email_mismatch");
+      if (source.email_verified !== undefined && source.email_verified !== true) return fail("email_unverified");
+    }
+    if (!sources.some(source => typeof source.email === "string" && normalizedEmail(source.email) === expectedEmail)) return fail("email_missing");
+    if (!sources.some(source => typeof source.email === "string" && normalizedEmail(source.email) === expectedEmail && source.email_verified === true)) return fail("email_unverified");
+    // Deliberately do not return or persist either token. This is a historical sign-in receipt,
+    // not current API authorization, a browser session, or Sales Navigator access.
+    return { sub: claims.sub, email: expectedEmail, verifiedAt: evalNow };
+  }
+
+  // Diagnostic mode: evaluate all safe checks independently before throwing first failure.
+  let firstError: unknown = null;
+  const recordErr = (e: unknown) => { if (!firstError) firstError = e; };
+  const hasIdToken = typeof tokens.id_token === "string";
+  const hasAccessToken = typeof tokens.access_token === "string" && tokens.access_token.length > 0 && tokens.access_token.length <= 16_384;
+  if (!hasIdToken || !hasAccessToken) recordErr(new OidcFailure("token_payload"));
+  if (tokens.token_type !== undefined && (typeof tokens.token_type !== "string" || tokens.token_type.toLowerCase() !== "bearer")) {
+    recordErr(new OidcFailure("unsupported_token_type"));
+  }
+
+  const jwksMeta: { status?: number } = {};
+  let jwksKeys: unknown[] | null = null;
+  try {
+    const jwks = await jsonResponse(fetcher, JWKS, "jwks_request", {}, jwksMeta);
+    diag.jwks_http_status = jwksMeta.status ?? null;
+    if (Array.isArray(jwks.keys)) {
+      jwksKeys = jwks.keys;
+      diag.jwks_keys_count = jwks.keys.length;
+    } else {
+      recordErr(new OidcFailure("jwks_request"));
+    }
+  } catch (e) {
+    diag.jwks_http_status = jwksMeta.status ?? null;
+    recordErr(e);
+  }
+
+  let verifiedClaims: { sub: string; exp: number; email?: unknown; email_verified?: unknown } | null = null;
+  let rawClaims: JsonObject | null = null;
+  if (hasIdToken && typeof tokens.id_token === "string") {
+    const parts = tokens.id_token.split(".");
+    if (parts.length === 3) {
+      try {
+        const hdr = decode(parts[0]);
+        diag.jwt_alg = typeof hdr.alg === "string" ? hdr.alg : "invalid";
+        diag.jwt_kid_present = typeof hdr.kid === "string" && hdr.kid.length > 0;
+        rawClaims = decode(parts[1]);
+        diag.iss_ok = typeof rawClaims.iss === "string" && ISSUERS.has(rawClaims.iss);
+        diag.aud_ok = rawClaims.aud === config.clientId || (Array.isArray(rawClaims.aud) && rawClaims.aud.length === 1 && rawClaims.aud[0] === config.clientId);
+        diag.azp_present = rawClaims.azp !== undefined;
+        diag.sub_present = typeof rawClaims.sub === "string" && rawClaims.sub.length > 0;
+        diag.iat_ok = typeof rawClaims.iat === "number" && Number.isSafeInteger(rawClaims.iat) && rawClaims.iat <= evalNow + 60 && rawClaims.iat >= evalNow - TTL - 60;
+        diag.exp_ok = typeof rawClaims.exp === "number" && Number.isSafeInteger(rawClaims.exp) && rawClaims.exp > evalNow;
+        diag.nbf_ok = rawClaims.nbf === undefined || (typeof rawClaims.nbf === "number" && Number.isSafeInteger(rawClaims.nbf) && rawClaims.nbf <= evalNow);
+        diag.id_nonce_present = rawClaims.nonce !== undefined;
+        diag.id_nonce_match = rawClaims.nonce === undefined ? null : rawClaims.nonce === expected.nonce;
+        diag.id_email_present = typeof rawClaims.email === "string";
+        diag.id_email_match = typeof rawClaims.email === "string" ? normalizedEmail(rawClaims.email) === expectedEmail : null;
+        const idEv = inspectEmailVerified(rawClaims.email_verified);
+        diag.id_email_verified_type = idEv.type;
+        diag.id_email_verified_val = idEv.val;
+      } catch {
+        diag.jwt_decode_ok = false;
+      }
+    }
+    if (jwksKeys) {
+      try {
+        verifiedClaims = verifyLinkedInIdToken(tokens.id_token, jwksKeys, config.clientId, expected.nonce, evalNow);
+        diag.jwt_sig_ok = true;
+      } catch (e) {
+        diag.jwt_sig_ok = false;
+        recordErr(e);
+      }
+    }
+  }
+
+  let profile: JsonObject | null = null;
+  if (hasAccessToken && typeof tokens.access_token === "string") {
+    const uiMeta: { status?: number } = {};
+    try {
+      profile = await jsonResponse(fetcher, USERINFO, "userinfo_request", { headers: { Authorization: "Bearer " + tokens.access_token, Accept: "application/json" } }, uiMeta);
+      diag.userinfo_http_status = uiMeta.status ?? null;
+      diag.userinfo_keys_types = summarizeKeysTypes(profile);
+      diag.userinfo_sub_present = typeof profile.sub === "string" && profile.sub.length > 0;
+      diag.sub_match = rawClaims ? profile.sub === rawClaims.sub : null;
+      diag.userinfo_email_present = typeof profile.email === "string";
+      diag.userinfo_email_match = typeof profile.email === "string" ? normalizedEmail(profile.email) === expectedEmail : null;
+      const uiEv = inspectEmailVerified(profile.email_verified);
+      diag.userinfo_email_verified_type = uiEv.type;
+      diag.userinfo_email_verified_val = uiEv.val;
+    } catch (e) {
+      diag.userinfo_http_status = uiMeta.status ?? null;
+      recordErr(e);
+    }
+  }
+
+  if (!firstError && verifiedClaims && profile) {
+    if (profile.sub !== verifiedClaims.sub) recordErr(new OidcFailure("subject_mismatch"));
+    const sources = [profile, verifiedClaims];
+    for (const source of sources) {
+      if (source.email !== undefined && (typeof source.email !== "string" || normalizedEmail(source.email) !== expectedEmail)) recordErr(new OidcFailure("email_mismatch"));
+      if (source.email_verified !== undefined && source.email_verified !== true) recordErr(new OidcFailure("email_unverified"));
+    }
+    if (!sources.some(source => typeof source.email === "string" && normalizedEmail(source.email) === expectedEmail)) recordErr(new OidcFailure("email_missing"));
+    if (!sources.some(source => typeof source.email === "string" && normalizedEmail(source.email) === expectedEmail && source.email_verified === true)) recordErr(new OidcFailure("email_unverified"));
+  }
+
+  debug(diag);
+  if (firstError) throw firstError;
+  if (!verifiedClaims) return fail("invalid_id_token");
+  return { sub: verifiedClaims.sub, email: expectedEmail, verifiedAt: evalNow };
 }
 
 export function ensureOidcSchema(db: DB) {

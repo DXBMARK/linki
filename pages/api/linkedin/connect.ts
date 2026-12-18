@@ -81,10 +81,18 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     }
     if (typeof code !== "string") return rejected("missing_code");
     stage = "exchange";
-    const receipt = await exchangeLinkedInCode(provider, code, attempt);
+    const debugEnabled = process.env.LINKI_OIDC_DEBUG === "1";
+    const receipt = await exchangeLinkedInCode(
+      provider,
+      code,
+      attempt,
+      undefined,
+      undefined,
+      debugEnabled ? (diag) => console.info("[linki-oidc-debug] corr=%s %s", corr, JSON.stringify(diag)) : undefined,
+    );
     stage = "receipt";
     if (!recordOidcReceipt(db, owner, attempt.account_id, provider, receipt)) return rejected("receipt_conflict");
-    console.info("[linki-oidc] corr=%s stage=verified", corr);
+    console.info("[linki-oidc] corr=%s stage=verified receipt_recorded=true", corr);
     return callback("verified");
   } catch (error) {
     // Only fixed reason codes; never log codes, tokens, provider error text or member data.

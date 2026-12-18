@@ -92,3 +92,14 @@ test('private runtime proxy forwards only __Secure-linki-oidc-attempt cookie on 
   assert.equal(other.headers['set-cookie'],undefined);
  } finally {proxy.closeAllConnections();up.closeAllConnections();proxy.close();up.close();}
 });
+
+test('ne010-linki-bridge forwards OIDC attempt cookie only on /api/linkedin/connect and preserves auth cookies',()=>{
+ const bridge=require('./ne010-linki-bridge.cjs');
+ const binding='a'.repeat(43);
+ const oidcSet='__Secure-linki-oidc-attempt='+binding+'; Path=/leadops/linki/api/linkedin/connect; Max-Age=600; HttpOnly; Secure; SameSite=Lax';
+ const authSet='__Secure-linki-auth.session-token=tok; Path=/leadops/linki; HttpOnly; Secure; SameSite=Lax';
+ assert.equal(bridge.cookies('__Secure-linki-oidc-attempt='+binding+'; other=x','/leadops/linki/api/linkedin/connect'),'__Secure-linki-oidc-attempt='+binding);
+ assert.equal(bridge.cookies('__Secure-linki-oidc-attempt='+binding+'; other=x','/leadops/linki/settings'),'');
+ assert.deepEqual(bridge.responseCookies([oidcSet,authSet],'/leadops/linki/api/linkedin/connect'),[oidcSet,authSet]);
+ assert.deepEqual(bridge.responseCookies([oidcSet,authSet],'/leadops/linki/settings'),[authSet]);
+});
