@@ -268,6 +268,7 @@ function LinkedInTab({ initialAccounts }: { initialAccounts: LiAccount[] }) {
     if (!authModal || loginInFlight.current) return;
     loginInFlight.current = true;
     setAuthLoading(true);
+    setChallengeMsg("");
     const body =
       loginStage === "creds"
         ? { step: "start", email: loginForm.email, password: loginForm.password }
@@ -290,9 +291,10 @@ function LinkedInTab({ initialAccounts }: { initialAccounts: LiAccount[] }) {
         loginInFlight.current = false;
         closeAuthModal();
         void refresh().catch(() => toast.error("Could not refresh accounts"));
-      } else if (data.status === "challenge" && data.kind === "captcha") {
+      } else if (data.status === "challenge" && (data.kind === "captcha" || data.kind === "unknown")) {
         toast.error(data.message);
         setLoginStage("creds");
+        setChallengeMsg(data.message);
       } else if (data.status === "challenge") {
         setChallengeMsg(data.message ?? "");
         if (data.kind === "app") {
@@ -303,11 +305,16 @@ function LinkedInTab({ initialAccounts }: { initialAccounts: LiAccount[] }) {
           setLoginForm((f) => ({ ...f, code: "" }));
         }
       } else {
+        setLoginStage("creds");
+        setChallengeMsg(data.message ?? "Login failed");
         toast.error(data.message ?? "Login failed");
       }
     } catch (error) {
       setLoginForm(f => ({ ...f, password: "", code: "" }));
-      toast.error(error instanceof Error && !["AbortError", "TimeoutError"].includes(error.name) ? error.message : "Login request did not complete. No automatic retry was sent.");
+      const message = error instanceof Error && !["AbortError", "TimeoutError"].includes(error.name) ? error.message : "Login request did not complete. No automatic retry was sent.";
+      setLoginStage("creds");
+      setChallengeMsg(message);
+      toast.error(message);
     } finally {
       loginInFlight.current = false;
       setAuthLoading(false);
@@ -424,7 +431,7 @@ function LinkedInTab({ initialAccounts }: { initialAccounts: LiAccount[] }) {
                   </span>
                 ) : null}
                 <span className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-xs font-medium ${a.is_authenticated ? "bg-success/15 text-success" : "bg-base-300 text-base-content/40"}`}>
-                  {a.is_authenticated ? <><RiCheckLine size={10} /> Auth</> : "Unauth"}
+                  {a.is_authenticated ? <><RiCheckLine size={10} /> Saved session</> : "Unauth"}
                 </span>
                 <button
                   className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-medium bg-primary/10 text-primary border border-primary/20 hover:bg-primary/20 transition-colors"
@@ -575,8 +582,9 @@ function LinkedInTab({ initialAccounts }: { initialAccounts: LiAccount[] }) {
             {authMode === "login" ? (
               <form onSubmit={submitLogin} className="flex flex-col gap-3">
                 <p className="text-xs text-base-content/50 -mt-1">
-                  Logs in on the server under the runner&apos;s exact browser fingerprint and captures all cookies. LinkedIn may ask for a code or a device approval.
+                  Attempts server sign-in. If LinkedIn requires verification, follow its official instructions. A saved session is not proof that authentication is still valid.
                 </p>
+                {loginStage === "creds" && challengeMsg && <div className="bg-error/10 text-error text-xs rounded-lg p-3" role="alert">{challengeMsg}</div>}
                 {loginStage === "creds" ? (
                   <>
                     <div>

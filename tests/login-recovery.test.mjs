@@ -128,3 +128,82 @@ test("boot reconciliation preserves canceled rows and resumable non-canceled row
   assert.equal(resume.status,"scheduled");assert.equal(resume.cancel_requested,0);assert.equal(resume.start_page,4);
   db.close();
 });
+
+async function classifierFixture(state, { pin = false, captcha = false, wrong = false } = {}) {
+  const s = await readFile(new URL("../lib/linkedin/session.ts", import.meta.url), "utf8");
+  const { stripTypeScriptTypes } = await import("node:module");
+  const src = s.slice(s.indexOf("async function classifyLoginState("), s.indexOf("export async function startHeadlessLogin"));
+  let now = 0;
+  const logs = [];
+  const classify = new Function("trustedLoginPage", "PIN_SELECTOR", "Date", "console",
+    stripTypeScriptTypes(src) + ";return classifyLoginState;")(
+    () => state, "fixture-pin", { now: () => now }, { log: (...args) => logs.push(args.join(" ")) });
+  const page = {
+    url: () => "https://example.invalid/PRIVATE_FIXTURE",
+    locator: selector => ({ first: () => ({ count: async () => Number(pin), isVisible: async () => pin }), count: async () => Number(captcha) }),
+    getByText: () => ({ count: async () => Number(wrong) }),
+    waitForTimeout: async ms => { now += ms; },
+  };
+  return { result: await classify(page), logs, now };
+}
+
+test("unconfirmed authentication reports a bounded observation timeout without private page data", async () => {
+  const { result, logs, now } = await classifierFixture("other");
+  assert.equal(result.status, "error");
+  assert.match(result.message, /did not confirm authentication/);
+  assert.match(result.message, /No automatic retry/);
+  assert.ok(now >= 20_000 && now <= 20_800);
+  assert.match(logs.join(" "), /outcome=observation_timeout/);
+  assert.doesNotMatch(JSON.stringify({ result, logs }), /PRIVATE_FIXTURE/);
+});
+
+test("an unidentified checkpoint never guesses app approval", async () => {
+  const { result, logs } = await classifierFixture("checkpoint");
+  assert.equal(result.status, "error");
+  assert.match(result.message, /directly with LinkedIn/);
+  assert.match(logs.join(" "), /outcome=unconfirmed_checkpoint/);
+});
+
+test("explicit challenge and untrusted outcomes remain fail closed", async () => {
+  for (const [state, options, expected] of [
+    ["checkpoint", { pin: true }, "otp"],
+    ["checkpoint", { captcha: true }, "captcha"],
+    ["untrusted", { pin: true }, "error"],
+    ["other", { wrong: true }, "error"],
+    ["authenticated", {}, "authenticated"],
+  ]) {
+    const { result, logs } = await classifierFixture(state, options);
+    assert.equal(result.kind || result.status, expected);
+    assert.doesNotMatch(JSON.stringify({ result, logs }), /PRIVATE_FIXTURE/);
+  }
+});
+
+test("terminal login failure resets the dialog and keeps the failure visible", async () => {
+  const s = await readFile(new URL("../pages/settings.tsx", import.meta.url), "utf8");
+  const handler = s.slice(s.indexOf("async function submitLogin("), s.indexOf("async function refresh()"));
+  assert.match(handler, /setLoginStage\("creds"\);\s*setChallengeMsg\(data\.message/);
+  assert.match(s, /role="alert"[^>]*>\{challengeMsg\}/);
+});
+
+test("unexpected sign-in destination stops before credential handling and closes context", async () => {
+  const s = await readFile(new URL("../lib/linkedin/session.ts", import.meta.url), "utf8");
+  const { stripTypeScriptTypes } = await import("node:module");
+  const src = s.slice(s.indexOf("export async function startHeadlessLogin"), s.indexOf("export async function submitLoginChallenge")).replace(/^export /, "");
+  let closed = 0, accessed = 0;
+  const logs = [];
+  const page = {
+    goto: async () => {},
+    url: () => "https://example.invalid/PRIVATE_FIXTURE",
+    locator: () => { accessed++; throw Error("must not access form"); },
+  };
+  const ctx = { newPage: async () => page, close: async () => { closed++; } };
+  const run = new Function("sweepPendingLogins", "clearPendingLogin", "getBrowser", "contextOptions", "trustedLoginPage", "console",
+    stripTypeScriptTypes(src) + ";return startHeadlessLogin;")(
+    () => {}, async () => {}, async () => ({ newContext: async () => ctx }), () => ({}), () => "untrusted", { log: (...args) => logs.push(args.join(" ")) });
+  const result = await run("PRIVATE_ACCOUNT", "PRIVATE_EMAIL", "PRIVATE_PASSWORD");
+  assert.equal(result.status, "error");
+  assert.equal(accessed, 0);
+  assert.equal(closed, 1);
+  assert.match(logs.join(" "), /outcome=unexpected_initial_page/);
+  assert.doesNotMatch(JSON.stringify({ result, logs }), /PRIVATE_/);
+});

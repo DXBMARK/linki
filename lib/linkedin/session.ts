@@ -286,22 +286,27 @@ async function persistLogin(accountId: string, ctx: BrowserContext): Promise<voi
 /**
  * Inspect the page after a login/verify submit and classify the outcome.
  * LinkedIn varies its challenge per attempt — email/SMS code OR device (app)
- * approval — so we detect both: a visible code input = otp; a checkpoint page
- * with no code input and no captcha = device approval.
+ * approval. Only report an observed challenge; an unidentified checkpoint
+ * is not proof of a device-approval request.
  */
 async function classifyLoginState(page: Page): Promise<LoginResult> {
   const start = Date.now();
   const deadline = start + 20_000;
   while (Date.now() < deadline) {
     const state = trustedLoginPage(page.url());
-    if (state === "untrusted") return { status: "error", message: "Unexpected authentication page." };
+    if (state === "untrusted") {
+      console.log("[login] outcome=untrusted_page");
+      return { status: "error", message: "Unexpected authentication page. Check your account directly with LinkedIn." };
+    }
     if (state === "authenticated") {
+      console.log("[login] outcome=authenticated_page_observed");
       return { status: "authenticated" };
     }
 
     // Email/SMS PIN entry
     const pin = page.locator(PIN_SELECTOR).first();
-    if ((await pin.count()) > 0 && (await pin.isVisible().catch(() => false))) {
+    if (state === "checkpoint" && (await pin.count()) > 0 && (await pin.isVisible().catch(() => false))) {
+      console.log("[login] outcome=code_challenge");
       return {
         status: "challenge",
         kind: "otp",
@@ -313,18 +318,11 @@ async function classifyLoginState(page: Page): Promise<LoginResult> {
       // CAPTCHA (Arkose / FunCaptcha) — cannot be solved headlessly
       const cap = page.locator("iframe[src*='arkoselabs'], iframe[title*='captcha'], #captcha-internal");
       if ((await cap.count().catch(() => 0)) > 0) {
+        console.log("[login] outcome=captcha_challenge");
         return {
           status: "challenge",
           kind: "captcha",
           message: "LinkedIn requires a CAPTCHA. Complete verification directly with LinkedIn; this flow cannot proceed.",
-        };
-      }
-      // Device/app approval: a settled checkpoint with no code input and no captcha
-      if (Date.now() - start > 4_000) {
-        return {
-          status: "challenge",
-          kind: "app",
-          message: "LinkedIn sent a sign-in request to your LinkedIn mobile app. Approve it there, then click Continue.",
         };
       }
     }
@@ -334,19 +332,25 @@ async function classifyLoginState(page: Page): Promise<LoginResult> {
       .getByText(/that.?s not the right password|please enter a valid|couldn.?t find a linkedin account/i)
       .count()
       .catch(() => 0);
-    if (wrongPw > 0) return { status: "error", message: "Wrong email or password." };
+    if (wrongPw > 0) {
+      console.log("[login] outcome=credentials_rejected");
+      return { status: "error", message: "LinkedIn rejected the email or password." };
+    }
 
     await page.waitForTimeout(800);
   }
 
-  if (trustedLoginPage(page.url()) === "checkpoint") {
-    return {
-      status: "challenge",
-      kind: "unknown",
-      message: "LinkedIn presented a security checkpoint. If you got a code enter it; if it's an app request, approve it and click Continue.",
-    };
+  const finalState = trustedLoginPage(page.url());
+  if (finalState === "checkpoint") {
+    console.log("[login] outcome=unconfirmed_checkpoint");
+    return { status: "error", message: "LinkedIn requested an unidentified security verification. Complete it directly with LinkedIn. No automatic retry was sent." };
   }
-  return { status: "error", message: "Login did not complete." };
+  if (finalState === "untrusted") {
+    console.log("[login] outcome=untrusted_page");
+    return { status: "error", message: "Unexpected authentication page. Check your account directly with LinkedIn." };
+  }
+  console.log("[login] outcome=observation_timeout");
+  return { status: "error", message: "LinkedIn did not confirm authentication within the observation window. Check your account directly with LinkedIn. No automatic retry was sent." };
 }
 
 export async function startHeadlessLogin(
@@ -356,28 +360,43 @@ export async function startHeadlessLogin(
 ): Promise<LoginResult> {
   let ctx: BrowserContext | undefined;
   let retained = false;
+  let phase = "setup";
   try {
     sweepPendingLogins();
     await clearPendingLogin(accountId);
+    phase = "browser";
     const b = await getBrowser(true);
+    phase = "context";
     ctx = await b.newContext(contextOptions());
     const page = await ctx.newPage();
+    phase = "navigation";
     await page.goto("https://www.linkedin.com/login", { waitUntil: "domcontentloaded", timeout: 30_000 });
     // LinkedIn's React login page uses dynamic ids — target by type+visibility
     // (old #username/#password kept as a fallback for the legacy layout).
+    phase = "form";
+    if (trustedLoginPage(page.url()) !== "other") {
+      console.log("[login] outcome=unexpected_initial_page");
+      return { status: "error", message: "Unexpected sign-in page. Check your account directly with LinkedIn." };
+    }
     const emailInput = page.locator("input#username, input[type='email']:visible").first();
     await emailInput.waitFor({ state: "visible", timeout: 20_000 });
+    if (trustedLoginPage(page.url()) !== "other") return { status: "error", message: "Sign-in page changed unexpectedly." };
     await emailInput.fill(email);
     const passwordInput = page.locator("input#password, input[type='password']:visible").first();
+    if (trustedLoginPage(page.url()) !== "other") return { status: "error", message: "Sign-in page changed unexpectedly." };
     await passwordInput.fill(password);
+    phase = "submission";
+    if (trustedLoginPage(page.url()) !== "other") return { status: "error", message: "Sign-in page changed unexpectedly." };
     await Promise.all([
       page.waitForLoadState("domcontentloaded").catch(() => {}),
       passwordInput.press("Enter"),
     ]);
 
+    phase = "observation";
     const result = await classifyLoginState(page);
-    console.log(`[login] start account=${accountId} -> ${result.status}${"kind" in result ? "/" + result.kind : ""}`);
+    console.log(`[login] result=${result.status}`);
     if (result.status === "authenticated") {
+      phase = "persistence";
       await persistLogin(accountId, ctx);
       return result;
     }
@@ -388,8 +407,8 @@ export async function startHeadlessLogin(
     }
     return result;
   } catch {
-    console.log(`[login] start account=${accountId} ERROR`);
-    return { status: "error", message: "Authentication did not complete." };
+    console.log(`[login] outcome=operation_failed phase=${phase}`);
+    return { status: "error", message: "Authentication stopped during " + phase + ". Check your account directly with LinkedIn. No automatic retry was sent." };
   } finally {
     if (!retained) await ctx?.close().catch(() => {});
   }
