@@ -147,11 +147,20 @@ test('API contract rejects unauthenticated and wrong-origin requests; callback i
   };
   const withoutCookie=await invoke({fixtureOwner:'owner',query:{state,code:'fixture-code'}});
   assert.match(withoutCookie.location,/reason=invalid_attempt/);
+  const wrongCookie=await invoke({fixtureOwner:'owner',cookies:{'__Secure-linki-oidc-attempt':'b'.repeat(43)},query:{state,code:'fixture-code'}});
+  assert.match(wrongCookie.location,/reason=invalid_attempt/);
+  db.exec("INSERT INTO users VALUES('other-owner')");
+  const wrongOwner=await invoke({fixtureOwner:'other-owner',cookies:cookies(start),query:{state,code:'fixture-code'}});
+  assert.match(wrongOwner.location,/reason=invalid_attempt/);
   const denied=await invoke({fixtureOwner:'owner',cookies:cookies(start),query:{state,error:'user_cancelled_authorize'}});
   assert.equal(denied.status,303);assert.match(denied.location,/linkedin=denied/);
   const replay=await invoke({fixtureOwner:'owner',cookies:cookies(start),query:{state,code:'fixture-code'}});
   assert.match(replay.location,/linkedin=failed/);
-  const next=await invoke(post);
+  const first=await invoke(post);
+  const second=await invoke(post);
+  const superseded=await invoke({fixtureOwner:'owner',cookies:cookies(first),query:{state:new URL(first.body.authorizationUrl).searchParams.get('state'),code:'fixture-code'}});
+  assert.match(superseded.location,/reason=invalid_attempt/);
+  const next=second;
   const valid=await invoke({fixtureOwner:'owner',cookies:cookies(next),query:{state:new URL(next.body.authorizationUrl).searchParams.get('state'),code:'fixture-code'}});
   assert.match(valid.location,/linkedin=verified/);
   assert.match(valid.headers['Set-Cookie'],/Max-Age=0/);
@@ -159,6 +168,9 @@ test('API contract rejects unauthenticated and wrong-origin requests; callback i
   assert.equal(status.body.receipts.length,1);
   assert.equal(db.prepare("SELECT is_authenticated FROM accounts WHERE id='acct'").get().is_authenticated,0);
   assert.doesNotMatch(JSON.stringify(status),/fixture-code|fixture-secret|fixture-subject/);
+  env.LINKI_LINKEDIN_REDIRECT_URI='https://example.invalid/wrong/callback';
+  assert.equal((await invoke({fixtureOwner:'owner'})).body.configured,false);
+  assert.equal((await invoke(post)).status,503);
   db.close();
 });
 

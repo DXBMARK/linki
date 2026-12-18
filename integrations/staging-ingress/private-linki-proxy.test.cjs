@@ -51,3 +51,44 @@ test('private runtime proxy is fail-closed, forwards native paths and trusted au
  assert.equal((await fetch(url+'/leadops/linki/outside',{headers:defaultHdr,redirect:'manual'})).status,502);
  } finally {proxy.closeAllConnections();up.closeAllConnections();proxy.close();up.close();}
 });
+
+test('private runtime proxy forwards only __Secure-linki-oidc-attempt cookie on /api/linkedin/connect',async()=>{
+ const {createPrivateProxy}=await proxyModule;
+ const binding='A'.repeat(43);
+ const oidcCookie='__Secure-linki-oidc-attempt='+binding+'; Path=/leadops/linki/api/linkedin/connect; Max-Age=600; HttpOnly; Secure; SameSite=Lax';
+ const clearCookie='__Secure-linki-oidc-attempt=; Path=/leadops/linki/api/linkedin/connect; Max-Age=0; HttpOnly; Secure; SameSite=Lax';
+ let upstreamCookie;
+ const up=createServer((req,res)=>{
+  upstreamCookie=req.headers.cookie;
+  if(req.method==='POST'&&req.url==='/leadops/linki/api/linkedin/connect'){
+   res.setHeader('Set-Cookie',[oidcCookie,'spoofed-upstream=bad; Path=/leadops/linki; HttpOnly']);
+   return res.end(JSON.stringify({authorizationUrl:'https://www.linkedin.com/oauth/v2/authorization?state=abc'}));
+  }
+  if(req.method==='GET'&&req.url.startsWith('/leadops/linki/api/linkedin/connect?')){
+   res.setHeader('Set-Cookie',clearCookie);
+   res.writeHead(303,{location:'https://openenrich-staging.dxbmark.com/leadops/linki/settings?tab=linkedin&linkedin=verified'});
+   return res.end();
+  }
+  res.setHeader('Set-Cookie',oidcCookie);
+  res.end(JSON.stringify({ok:true}));
+ });
+ const native=await listen(up);
+ const proxy=createPrivateProxy({authenticate:async a=>a==='verified',mint:async()=>'server-side-session',upstream:'127.0.0.1',port:native});
+ const port=await listen(proxy), url='http://127.0.0.1:'+port;
+ const fetch=(target,opt={})=>new Promise((resolve,reject)=>{const x=request(target,{headers:opt.headers,method:opt.method},y=>{const v=[];y.on('data',a=>v.push(a));y.on('end',()=>resolve({status:y.statusCode,headers:y.headers,body:Buffer.concat(v).toString()}));});x.on('error',reject);x.end();});
+ const host='openenrich-staging.dxbmark.com', defaultHdr={host,'cf-access-jwt-assertion':'verified'};
+ try{
+  const post=await fetch(url+'/leadops/linki/api/linkedin/connect',{method:'POST',headers:{...defaultHdr,origin:'https://'+host,'sec-fetch-site':'same-origin'}});
+  assert.equal(post.status,200);
+  assert.deepEqual(post.headers['set-cookie'],[oidcCookie]);
+  const cb=await fetch(url+'/leadops/linki/api/linkedin/connect?code=c&state=s',{headers:{...defaultHdr,cookie:'__Secure-linki-auth.session-token=forged; __Secure-linki-oidc-attempt='+binding+'; other=drop'}});
+  assert.equal(cb.status,303);
+  assert.equal(cb.headers.location,'/leadops/linki/settings?tab=linkedin&linkedin=verified');
+  assert.equal(upstreamCookie,'__Secure-linki-auth.session-token=server-side-session; __Secure-linki-oidc-attempt='+binding);
+  assert.deepEqual(cb.headers['set-cookie'],[clearCookie]);
+  const other=await fetch(url+'/leadops/linki/api/accounts',{headers:{...defaultHdr,cookie:'__Secure-linki-oidc-attempt='+binding}});
+  assert.equal(other.status,200);
+  assert.equal(upstreamCookie,'__Secure-linki-auth.session-token=server-side-session');
+  assert.equal(other.headers['set-cookie'],undefined);
+ } finally {proxy.closeAllConnections();up.closeAllConnections();proxy.close();up.close();}
+});
