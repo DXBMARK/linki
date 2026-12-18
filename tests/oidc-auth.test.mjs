@@ -31,16 +31,18 @@ test('authorization state is time-bounded, bound to operator/account, and consum
   const db=new DatabaseSync(':memory:');
   db.exec("CREATE TABLE accounts(id TEXT PRIMARY KEY,email TEXT,is_authenticated INTEGER);INSERT INTO accounts VALUES('acct','fixture@example.invalid',0)");
   ensureOidcSchema(db);
-  const attempt=createOidcAttempt(db,'owner','acct','fixture@example.invalid',config,now);
+  const binding='a'.repeat(43);
+  const attempt=createOidcAttempt(db,'owner','acct','fixture@example.invalid',config,binding,now);
   const url=new URL(attempt.authorizationUrl);
   assert.equal(url.origin,'https://www.linkedin.com');
   assert.equal(url.searchParams.get('scope'),'openid profile email');
   const state=url.searchParams.get('state');
-  assert.equal(consumeOidcAttempt(db,'other',state,now),undefined);
-  assert.equal(consumeOidcAttempt(db,'owner',state,now).account_id,'acct');
-  assert.equal(consumeOidcAttempt(db,'owner',state,now),undefined);
-  const expired=createOidcAttempt(db,'owner','acct','fixture@example.invalid',config,now);
-  assert.equal(consumeOidcAttempt(db,'owner',new URL(expired.authorizationUrl).searchParams.get('state'),now+601),undefined);
+  assert.equal(consumeOidcAttempt(db,'other',state,binding,now),undefined);
+  assert.equal(consumeOidcAttempt(db,'owner',state,'b'.repeat(43),now),undefined);
+  assert.equal(consumeOidcAttempt(db,'owner',state,binding,now).account_id,'acct');
+  assert.equal(consumeOidcAttempt(db,'owner',state,binding,now),undefined);
+  const expired=createOidcAttempt(db,'owner','acct','fixture@example.invalid',config,binding,now);
+  assert.equal(consumeOidcAttempt(db,'owner',new URL(expired.authorizationUrl).searchParams.get('state'),binding,now+601),undefined);
   db.close();
 });
 test('provider response binds verified email and userinfo subject; no token leaks',async()=>{
@@ -106,7 +108,21 @@ test('API contract rejects unauthenticated and wrong-origin requests; callback i
   const deps={...oidc,getToken:async({req})=>req.fixtureOwner?{sub:req.fixtureOwner}:null,getDb:()=>db,
     linkiAuthOrigin:()=> 'https://example.invalid',linkiSessionTokenOptions:()=>({}),linkiPath:x=>'/leadops/linki'+x,
     deploymentProfile:()=> 'normal',process:{env},exchangeLinkedInCode:async(_cfg,code,attempt)=>{
-      assert.equal(code,'fixture-code');return {sub:'fixture-subject',email:attempt.email,verifiedAt:now};
+      assert.equal(code,'fixture-code');
+      return oidc.exchangeLinkedInCode(_cfg, code, attempt, async (url, init)=>{
+        if(url.endsWith('/accessToken')) {
+          assert.equal(init.body.get('redirect_uri'),config.redirectUri);
+          assert.equal(init.body.get('grant_type'),'authorization_code');
+          assert.equal(init.body.get('client_secret'),config.clientSecret);
+          return Response.json({access_token:'fixture-access',id_token:token({...claims,iss:'https://www.linkedin.com/oauth',nonce:attempt.nonce})});
+        }
+        if(url.endsWith('/jwks'))return Response.json({keys:[key]});
+        if(url.endsWith('/userinfo')) {
+          assert.equal(init.headers.Authorization,'Bearer fixture-access');
+          return Response.json({sub:claims.sub,email:attempt.email,email_verified:true});
+        }
+        throw Error('Unexpected endpoint');
+      },now);
     }};
   const handler=new Function(...Object.keys(deps),stripTypeScriptTypes(body)+';return handler;')(...Object.values(deps));
   async function invoke(req) {
@@ -123,16 +139,72 @@ test('API contract rejects unauthenticated and wrong-origin requests; callback i
   const start=await invoke(post);
   assert.equal(start.status,200);
   const state=new URL(start.body.authorizationUrl).searchParams.get('state');
-  const denied=await invoke({fixtureOwner:'owner',query:{state,error:'user_cancelled_authorize'}});
+  const cookies = result => {
+    const val=result.headers['Set-Cookie'];
+    assert.match(val,/HttpOnly; Secure; SameSite=Lax/);
+    assert.match(val,/Path=\/leadops\/linki\/api\/linkedin\/connect/);
+    return {'__Secure-linki-oidc-attempt':val.split(';')[0].split('=')[1]};
+  };
+  const withoutCookie=await invoke({fixtureOwner:'owner',query:{state,code:'fixture-code'}});
+  assert.match(withoutCookie.location,/reason=invalid_attempt/);
+  const denied=await invoke({fixtureOwner:'owner',cookies:cookies(start),query:{state,error:'user_cancelled_authorize'}});
   assert.equal(denied.status,303);assert.match(denied.location,/linkedin=denied/);
-  const replay=await invoke({fixtureOwner:'owner',query:{state,code:'fixture-code'}});
+  const replay=await invoke({fixtureOwner:'owner',cookies:cookies(start),query:{state,code:'fixture-code'}});
   assert.match(replay.location,/linkedin=failed/);
   const next=await invoke(post);
-  const valid=await invoke({fixtureOwner:'owner',query:{state:new URL(next.body.authorizationUrl).searchParams.get('state'),code:'fixture-code'}});
+  const valid=await invoke({fixtureOwner:'owner',cookies:cookies(next),query:{state:new URL(next.body.authorizationUrl).searchParams.get('state'),code:'fixture-code'}});
   assert.match(valid.location,/linkedin=verified/);
+  assert.match(valid.headers['Set-Cookie'],/Max-Age=0/);
   const status=await invoke({fixtureOwner:'owner'});
   assert.equal(status.body.receipts.length,1);
   assert.equal(db.prepare("SELECT is_authenticated FROM accounts WHERE id='acct'").get().is_authenticated,0);
   assert.doesNotMatch(JSON.stringify(status),/fixture-code|fixture-secret|fixture-subject/);
   db.close();
+});
+
+test('LinkedIn live discovery issuer and documented token response without token_type',async()=>{
+  const {exchangeLinkedInCode,oidcFailureReason}=await moduleUnderTest();
+  const expected={nonce:claims.nonce,email:'fixture@example.invalid'};
+  const profile={sub:claims.sub,email:expected.email,email_verified:true};
+  const provider=(payload={},type,info=profile)=>async url=>{
+    if(url.endsWith('/accessToken'))return Response.json({access_token:'fixture-access',id_token:token({...claims,iss:'https://www.linkedin.com/oauth',...payload}),...(type===undefined?{}:{token_type:type})});
+    if(url.endsWith('/jwks'))return Response.json({keys:[key]});
+    if(url.endsWith('/userinfo'))return Response.json(info);
+    throw Error('private-error-text');
+  };
+  const invoke=(fetcher)=>exchangeLinkedInCode(config,'fixture-code',expected,fetcher,now);
+  assert.equal((await invoke(provider())).sub,claims.sub);
+  for(const [fetcher,reason] of [
+    [provider({},'MAC'),'unsupported_token_type'],
+    [provider({iss:'https://www.linkedin.com.evil.invalid'}),'issuer_mismatch'],
+    [provider({nonce:undefined}),'nonce_missing'],
+    [provider({nonce:'wrong'}),'nonce_mismatch'],
+    [provider({},undefined,{...profile,email:undefined}),'email_missing'],
+    [provider({},undefined,{...profile,email_verified:undefined}),'email_unverified'],
+    [provider({},undefined,{...profile,email:'other@example.invalid'}),'email_mismatch'],
+    [provider({},undefined,{...profile,sub:'wrong'}),'subject_mismatch'],
+    [async()=>{throw Error('private-error-text')},'token_exchange'],
+  ]) {
+    await assert.rejects(invoke(fetcher),err=>{
+      assert.equal(oidcFailureReason(err),reason);
+      assert.doesNotMatch(err.message,/private-error-text|fixture-code|fixture-access|other@example/);
+      return true;
+    });
+  }
+  assert.equal(oidcFailureReason(new Error('private-error-text')),'unexpected_error');
+});
+
+test('optional userinfo email claims may be verified by signed ID token but conflicts fail closed',async()=>{
+  const {exchangeLinkedInCode,oidcFailureReason}=await moduleUnderTest();
+  const email='fixture@example.invalid', expected={nonce:claims.nonce,email};
+  const provider=(idClaims,info)=>async url=>{
+    if(url.endsWith('/accessToken'))return Response.json({access_token:'fixture-access',id_token:token({...claims,...idClaims})});
+    if(url.endsWith('/jwks'))return Response.json({keys:[key]});
+    return Response.json({sub:claims.sub,...info});
+  };
+  const invoke=(idClaims,info)=>exchangeLinkedInCode(config,'fixture-code',expected,provider(idClaims,info),now);
+  assert.equal((await invoke({email,email_verified:true},{})).email,email);
+  await assert.rejects(invoke({email,email_verified:true},{email:'other@example.invalid'}),e=>oidcFailureReason(e)==='email_mismatch');
+  await assert.rejects(invoke({email,email_verified:true},{email_verified:false}),e=>oidcFailureReason(e)==='email_unverified');
+  await assert.rejects(invoke({email},{email_verified:true}),e=>oidcFailureReason(e)==='email_unverified');
 });
