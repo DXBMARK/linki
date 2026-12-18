@@ -1,5 +1,6 @@
 import type { NextApiRequest, NextApiResponse } from "next";
 import { getDb } from "@/lib/db";
+import { getListSummaries } from "@/lib/list-summaries";
 import { randomUUID } from "crypto";
 import { z } from "zod";
 
@@ -10,15 +11,7 @@ export default function handler(req: NextApiRequest, res: NextApiResponse) {
   const db = getDb();
 
   if (req.method === "GET") {
-    const lists = db
-      .prepare(
-        `SELECT l.*, COUNT(lt.target_id) as target_count
-         FROM lists l
-         LEFT JOIN list_targets lt ON lt.list_id = l.id
-         GROUP BY l.id
-         ORDER BY l.created_at DESC`
-      )
-      .all();
+    const lists = getListSummaries(db);
     return res.json(lists);
   }
 

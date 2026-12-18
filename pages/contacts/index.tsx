@@ -75,8 +75,9 @@ function ConnectionIcon({ t }: { t: Contact }) {
   );
 }
 
-export default function ContactsPage({ lists, total: initialTotal }: { lists: ListOption[]; total: number }) {
+export default function ContactsPage({ lists: initialLists, total: initialTotal }: { lists: ListOption[]; total: number }) {
   const router = useRouter();
+  const [lists, setLists] = useState(initialLists);
   const [contacts, setContacts] = useState<Contact[]>([]);
   const [total, setTotal] = useState(initialTotal);
   const [page, setPage] = useState(0);
@@ -134,6 +135,16 @@ export default function ContactsPage({ lists, total: initialTotal }: { lists: Li
     return () => controller.abort();
   }, [page, listId, debouncedSearch, filters, reloadVersion]);
 
+  async function refreshListOptions() {
+    try {
+      const response = await linkiFetch("/api/lists");
+      if (!response.ok) throw new Error("List refresh failed");
+      const data = await response.json();
+      if (!Array.isArray(data)) throw new Error("Invalid list response");
+      setLists((data as ListOption[]).sort((a, b) => a.name.localeCompare(b.name)));
+    } catch { toast.error("Could not refresh list counts"); }
+  }
+
   function resetQuery() { setLoading(true); setSelected(new Set()); }
   function reloadContacts() { resetQuery(); setReloadVersion((v) => v + 1); }
   function changePage(p: number) { if (p !== page) { resetQuery(); setPage(p); } }
@@ -184,6 +195,8 @@ export default function ContactsPage({ lists, total: initialTotal }: { lists: Li
     setShowAddToList(false);
     setAddToListId("");
     setSelected(new Set());
+    void refreshListOptions();
+    reloadContacts();
   }
 
   async function deleteSelected() {
@@ -200,6 +213,7 @@ export default function ContactsPage({ lists, total: initialTotal }: { lists: Li
     toast.success(`Deleted ${data.deleted} contact${data.deleted !== 1 ? "s" : ""}`);
     setShowDeleteConfirm(false);
     setSelected(new Set());
+    void refreshListOptions();
     reloadContacts();
   }
 
@@ -220,6 +234,7 @@ export default function ContactsPage({ lists, total: initialTotal }: { lists: Li
     toast.success("Contact created");
     setShowNewContact(false);
     setNewContactForm({ full_name: "", linkedin_url: "", title: "", company: "", location: "", email: "", phone: "", list_id: "" });
+    void refreshListOptions();
     if (page === 0) reloadContacts(); else changePage(0);
   }
 
