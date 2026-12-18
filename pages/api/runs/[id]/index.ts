@@ -1,3 +1,4 @@
+import { linkedinBrowserAutomationAvailable, LINKEDIN_DATA_ACCESS_REQUIRED } from "@/lib/linkedin/access-policy";
 import type { NextApiRequest, NextApiResponse } from "next";
 import { getDb } from "@/lib/db";
 
@@ -72,6 +73,7 @@ export default function handler(req: NextApiRequest, res: NextApiResponse) {
   if (req.method === "PATCH") {
     const { status } = req.body;
     if (!status) return res.status(400).json({ error: "status required" });
+    if (!linkedinBrowserAutomationAvailable() && !["paused", "stopped", "canceled"].includes(status)) return res.status(403).json({ error: LINKEDIN_DATA_ACCESS_REQUIRED });
     db.prepare("UPDATE runs SET status = ? WHERE id = ?").run(status, id);
     return res.json({ ok: true });
   }

@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import type { NextRequest } from "next/server";
 import { isAuthenticated } from "@/lib/auth";
+import { blockedLinkedInOperation, LINKEDIN_DATA_ACCESS_REQUIRED } from "@/lib/linkedin/access-policy";
 import { getToken } from "next-auth/jwt";
 import { linkiBasePath } from "@/lib/app-path";
 import { linkiAuthOrigin, linkiLoginUrl, linkiSessionTokenOptions } from "@/lib/linki-auth-path";
@@ -68,7 +69,10 @@ export async function proxy(req: NextRequest) {
   }
   if (PUBLIC_AUTH.has(path) || COMMERCIAL_DISCOVERY.has(path)) return noStore(NextResponse.next());
   if (isApi) {
-    if (await isAuthenticated(req)) return noStore(NextResponse.next());
+    if (await isAuthenticated(req)) {
+      if (blockedLinkedInOperation(req.method, path)) return denied(403, LINKEDIN_DATA_ACCESS_REQUIRED);
+      return noStore(NextResponse.next());
+    }
     return denied(401, "Not authenticated");
   }
   if (!await browserSubject(req, secret)) return noStore(NextResponse.redirect(linkiLoginUrl(req.url)));

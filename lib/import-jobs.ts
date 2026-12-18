@@ -1,3 +1,4 @@
+import { linkedinBrowserAutomationAvailable, requireLinkedInBrowserAutomation } from "@/lib/linkedin/access-policy";
 import type DatabaseType from "better-sqlite3";
 import type { ScrapedProfile } from "@/lib/linkedin/scraper";
 import { getDb } from "@/lib/db";
@@ -84,6 +85,7 @@ export function startImport(
   db: DB,
   opts: { listId: string; accountId: string; salesNavUrl: string; enrich?: boolean }
 ): { importId: string } {
+  requireLinkedInBrowserAutomation();
   cancelImportsForList(db, opts.listId); // supersede any prior import for this list
   const importId = randomUUID();
   db.prepare(
@@ -143,6 +145,7 @@ export function reconcileStaleImports(db: DB = getDb()): void {
 
 /** Runner hook (called each tick): start the next due batch if none is running. */
 export async function processScheduledImports(db: DB): Promise<void> {
+  if (!linkedinBrowserAutomationAvailable()) return;
   if (importRunning) return;
   const due = db
     .prepare(
