@@ -136,3 +136,35 @@ test('API contract rejects unauthenticated and wrong-origin requests; callback i
   assert.doesNotMatch(JSON.stringify(status),/fixture-code|fixture-secret|fixture-subject/);
   db.close();
 });
+
+test('LinkedIn live discovery issuer and documented token response without token_type',async()=>{
+  const {exchangeLinkedInCode,oidcFailureReason}=await moduleUnderTest();
+  const expected={nonce:claims.nonce,email:'fixture@example.invalid'};
+  const profile={sub:claims.sub,email:expected.email,email_verified:true};
+  const provider=(payload={},type,info=profile)=>async url=>{
+    if(url.endsWith('/accessToken'))return Response.json({access_token:'fixture-access',id_token:token({...claims,iss:'https://www.linkedin.com/oauth',...payload}),...(type===undefined?{}:{token_type:type})});
+    if(url.endsWith('/jwks'))return Response.json({keys:[key]});
+    if(url.endsWith('/userinfo'))return Response.json(info);
+    throw Error('private-error-text');
+  };
+  const invoke=(fetcher)=>exchangeLinkedInCode(config,'fixture-code',expected,fetcher,now);
+  assert.equal((await invoke(provider())).sub,claims.sub);
+  for(const [fetcher,reason] of [
+    [provider({},'MAC'),'unsupported_token_type'],
+    [provider({iss:'https://www.linkedin.com.evil.invalid'}),'issuer_mismatch'],
+    [provider({nonce:undefined}),'nonce_missing'],
+    [provider({nonce:'wrong'}),'nonce_mismatch'],
+    [provider({},undefined,{...profile,email:undefined}),'email_missing'],
+    [provider({},undefined,{...profile,email_verified:undefined}),'email_unverified'],
+    [provider({},undefined,{...profile,email:'other@example.invalid'}),'email_mismatch'],
+    [provider({},undefined,{...profile,sub:'wrong'}),'subject_mismatch'],
+    [async()=>{throw Error('private-error-text')},'token_exchange'],
+  ]) {
+    await assert.rejects(invoke(fetcher),err=>{
+      assert.equal(oidcFailureReason(err),reason);
+      assert.doesNotMatch(err.message,/private-error-text|fixture-code|fixture-access|other@example/);
+      return true;
+    });
+  }
+  assert.equal(oidcFailureReason(new Error('private-error-text')),'unexpected_error');
+});
