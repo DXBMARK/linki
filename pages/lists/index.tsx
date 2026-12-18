@@ -4,6 +4,7 @@ import { useState, useEffect, useRef } from "react";
 import { GetServerSideProps } from "next";
 import { useRouter } from "next/router";
 import { getDb } from "@/lib/db";
+import { getListSummaries } from "@/lib/list-summaries";
 import { toast } from "sonner";
 import { RiAddLine, RiDeleteBinLine, RiCloseLine, RiCalendarLine } from "react-icons/ri";
 
@@ -38,20 +39,7 @@ interface ImportJob {
 
 export const getServerSideProps: GetServerSideProps = async () => {
   const db = getDb();
-  const lists = db
-    .prepare(
-      `SELECT l.*, COUNT(lt.target_id) as target_count,
-              ar.id as active_run_id,
-              ar.status as active_run_status,
-              w.name as active_workflow_name
-       FROM lists l
-       LEFT JOIN list_targets lt ON lt.list_id = l.id
-       LEFT JOIN runs ar ON ar.list_id = l.id AND ar.status IN ('running', 'paused')
-       LEFT JOIN workflows w ON w.id = ar.workflow_id
-       GROUP BY l.id
-       ORDER BY l.created_at DESC`
-    )
-    .all();
+  const lists = getListSummaries(db);
   return { props: { initialLists: lists } };
 };
 
@@ -71,6 +59,7 @@ export default function ListsPage({ initialLists }: { initialLists: List[] }) {
     async function poll() {
       try {
         const r = await linkiFetch("/api/imports");
+        if (!r.ok) throw new Error("Import status unavailable");
         const data = await r.json();
         if (!alive) return;
         setJobs(data.jobs ?? []);
@@ -79,7 +68,7 @@ export default function ListsPage({ initialLists }: { initialLists: List[] }) {
         // A batch just finished → refresh list counts
         const running = (data.jobs ?? []).filter((j: ImportJob) => j.status === "running").length;
         if (running < prevRunningRef.current) {
-          linkiFetch("/api/lists").then((lr) => lr.json()).then((d) => { if (alive) setLists(d); }).catch(() => {});
+          linkiFetch("/api/lists").then((lr) => { if (!lr.ok) throw new Error("List refresh failed"); return lr.json(); }).then((d) => { if (alive && Array.isArray(d)) setLists(d); }).catch(() => {});
         }
         prevRunningRef.current = running;
       } catch { /* ignore */ }
@@ -91,8 +80,11 @@ export default function ListsPage({ initialLists }: { initialLists: List[] }) {
 
   async function cancelImport(id: string) {
     if (!confirm("Cancel this import? A running batch stops at its next page.")) return;
-    await linkiFetch(`/api/imports/${id}/cancel`, { method: "POST" });
-    toast.success("Import canceled");
+    try {
+      const res = await linkiFetch(`/api/imports/${id}/cancel`, { method: "POST" });
+      if (!res.ok) throw new Error("Cancel failed");
+      toast.success("Import canceled");
+    } catch { toast.error("Import could not be canceled"); }
   }
 
   const activeJobs = jobs.filter((j) => j.status === "running" || j.status === "scheduled");
@@ -100,8 +92,13 @@ export default function ListsPage({ initialLists }: { initialLists: List[] }) {
   for (const j of jobs) if (j.status === "running") runningByList[j.list_id] = j;
 
   async function refresh() {
-    const res = await linkiFetch("/api/lists");
-    setLists(await res.json());
+    try {
+      const res = await linkiFetch("/api/lists");
+      if (!res.ok) throw new Error("List refresh failed");
+      const data = await res.json();
+      if (!Array.isArray(data)) throw new Error("Invalid list response");
+      setLists(data);
+    } catch { toast.error("Could not refresh lists"); }
   }
 
   async function createList(e: React.FormEvent) {
@@ -132,14 +129,14 @@ export default function ListsPage({ initialLists }: { initialLists: List[] }) {
     <>
     <Head>
       <title>Lists — Linki</title>
-      <meta name="description" content="Lead lists imported from LinkedIn Sales Navigator." />
+      <meta name="description" content="Local lead lists from authorized sources." />
       <meta name="robots" content="noindex, nofollow" />
     </Head>
     <div>
       <div className="flex items-center justify-between mb-6">
         <div>
           <h1 className="text-xl font-semibold">Lists</h1>
-          <p className="text-base-content/50 text-sm mt-0.5">Lead lists imported from Sales Navigator</p>
+          <p className="text-base-content/50 text-sm mt-0.5">Local lead lists from authorized sources. LinkedIn live import requires separately approved API access.</p>
         </div>
         <button data-tour="lists-new" className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-sm font-medium bg-primary text-primary-content hover:bg-primary/90 transition-colors" onClick={() => setShowModal(true)}>
           <RiAddLine size={15} /> New List
@@ -203,7 +200,7 @@ export default function ListsPage({ initialLists }: { initialLists: List[] }) {
 
       {lists.length === 0 ? (
         <div className="text-center py-16 text-base-content/40 text-sm">
-          No lists yet. Create one and import leads from Sales Navigator.
+          No lists yet. Create one and add authorized contacts or import an authorized CSV.
         </div>
       ) : (
         <div className="overflow-x-auto rounded-lg border border-base-300/50">
@@ -304,7 +301,7 @@ export default function ListsPage({ initialLists }: { initialLists: List[] }) {
                 <label className="label text-xs text-base-content/50 pb-1">Description (optional)</label>
                 <input
                   className="input input-bordered input-sm w-full bg-base-300/50"
-                  placeholder="e.g. Founders from Sales Nav search"
+                  placeholder="e.g. Customer-approved cohort"
                   value={form.description}
                   onChange={(e) => setForm({ ...form, description: e.target.value })}
                 />

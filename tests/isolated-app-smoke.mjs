@@ -204,6 +204,21 @@ try {
   assert.equal(await page.getByRole("button",{name:/CSV file/}).isEnabled(),true);
   console.log("PASS: local CSV import/replay, membership, dashboard, export and disabled unauthorized source");
 
+  // Contact filter option counts must refresh after a membership-changing write.
+  await page.goto(base + "/contacts");
+  await page.getByRole("heading", { name: "Contacts", exact: true }).waitFor();
+  await page.getByRole("combobox").first().selectOption({ label: "Import reconciliation fixture (3)" });
+  const fixtureRow = page.getByRole("row").filter({ hasText: "fixture-import-a@example.invalid" });
+  await fixtureRow.getByRole("checkbox").check();
+  await page.getByRole("button", { name: "Delete", exact: true }).click();
+  await page.getByRole("button", { name: "Delete permanently", exact: true }).click();
+  await page.getByRole("option", {name: "Import reconciliation fixture (2)", exact: true}).waitFor({state:"attached"});
+  await fixtureRow.waitFor({state:"detached"});
+  const afterDelete = await (await context.request.get(base + "/api/dashboard/stats?list_id=" + importedList)).json();
+  assert.equal(afterDelete.totals.total_targets,2);
+  console.log("PASS: contact deletion refreshes list selector and dashboard counts");
+
+
   await page.goto(base + "/dialer/settings");
   await page.getByRole("heading", { name: "Dialer settings" }).waitFor();
   const miso = page.getByRole("button", { name: /Miso/ });
