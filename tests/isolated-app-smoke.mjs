@@ -171,6 +171,39 @@ try {
   await page.getByText("Fixture Alpha", { exact: true }).waitFor();
   console.log("PASS: real contact retrieval and debounced search");
 
+  // A real local import must agree across list detail, dashboard and export.
+  // Synthetic addresses only; no provider requests or customer records.
+  const before = await (await context.request.get(base + "/api/dashboard/stats")).json();
+  const created = await context.request.post(base + "/api/lists", {data:{name:"Import reconciliation fixture"}});
+  assert.equal(created.status(),201);
+  const importedList = (await created.json()).id;
+  const csv = "email,first_name,last_name\nfixture-import-a@example.invalid,Import,Alpha\nfixture-import-b@example.invalid,Import,Beta\nfixture-import-c@example.invalid,Import,Gamma";
+  const importUrl = base + "/api/lists/" + importedList + "/import-csv";
+  const imported = await context.request.post(importUrl,{data:{csv}});
+  assert.equal(imported.status(),200);
+  assert.deepEqual(await imported.json(),{imported:3,updated:0,skipped:0,errors:[]});
+  const replay = await context.request.post(importUrl,{data:{csv}});
+  assert.equal(replay.status(),200);
+  assert.deepEqual(await replay.json(),{imported:0,updated:0,skipped:3,errors:[]});
+  const detail = await (await context.request.get(base + "/api/lists/" + importedList)).json();
+  assert.equal(detail.targets.length,3);
+  const allLists = await (await context.request.get(base + "/api/lists")).json();
+  assert.equal(allLists.find(l=>l.id===importedList).target_count,3);
+  const scoped = await (await context.request.get(base + "/api/dashboard/stats?list_id=" + importedList)).json();
+  assert.equal(scoped.totals.total_targets,3);
+  const global = await (await context.request.get(base + "/api/dashboard/stats")).json();
+  assert.equal(global.totals.total_targets,before.totals.total_targets+3);
+  const exported = await context.request.get(base + "/api/lists/" + importedList + "/export-csv");
+  assert.equal(exported.status(),200);
+  const exportedText = await exported.text();
+  for (const suffix of ["a","b","c"]) assert.ok(exportedText.includes("fixture-import-"+suffix+"@example.invalid"));
+  await page.goto(base + "/lists/" + importedList);
+  await page.getByRole("heading",{name:"Import reconciliation fixture"}).waitFor();
+  await page.getByRole("button",{name:"Import",exact:true}).click();
+  assert.equal(await page.getByRole("button",{name:/Sales Navigator search/}).isEnabled(),false);
+  assert.equal(await page.getByRole("button",{name:/CSV file/}).isEnabled(),true);
+  console.log("PASS: local CSV import/replay, membership, dashboard, export and disabled unauthorized source");
+
   await page.goto(base + "/dialer/settings");
   await page.getByRole("heading", { name: "Dialer settings" }).waitFor();
   const miso = page.getByRole("button", { name: /Miso/ });

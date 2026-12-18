@@ -1,4 +1,5 @@
 import { linkiFetch, linkiPath } from "@/lib/app-path";
+import { linkedinBrowserAutomationAvailable } from "@/lib/linkedin/access-policy";
 import Head from "next/head";
 import { useState, useEffect, useRef } from "react";
 import { GetServerSideProps } from "next";
@@ -525,7 +526,7 @@ export default function ListDetailPage({
               : `${targets.length}`} leads
           </span>
           {initialList.sales_nav_url && (
-            <button className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-sm font-medium text-base-content/60 hover:text-base-content hover:bg-base-300/50 transition-colors" data-linki-external="" onClick={() => setShowSync(true)}>
+            <button className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-sm font-medium text-base-content/60 hover:text-base-content hover:bg-base-300/50 transition-colors" data-linki-external="" disabled={!linkedinBrowserAutomationAvailable()} title="Requires approved LinkedIn data API access" onClick={() => setShowSync(true)}>
               <RiRefreshLine size={15} /> Sync Status
             </button>
           )}
@@ -627,7 +628,7 @@ export default function ListDetailPage({
 
       {targets.length === 0 && !importing ? (
         <div className="text-center py-16 text-base-content/40 text-sm">
-          No leads yet. Import from a Sales Navigator list URL.
+          No local leads yet. Add authorized contacts or import an authorized CSV.
         </div>
       ) : filteredTargets.length === 0 && !importing ? (
         <div className="text-center py-16 text-base-content/40 text-sm">
@@ -955,12 +956,12 @@ export default function ListDetailPage({
                   <button
                     type="button"
                     className="flex items-start gap-3 p-3 rounded-lg border border-base-300/60 hover:border-primary/50 hover:bg-base-300/30 transition-colors text-left"
-                    data-linki-external="" onClick={() => setImportSource("sales_nav")}
+                    data-linki-external="" disabled={!linkedinBrowserAutomationAvailable()} onClick={() => setImportSource("sales_nav")}
                   >
                     <RiSearchLine size={18} className="text-primary mt-0.5" />
                     <span>
                       <span className="block text-sm font-medium">Sales Navigator search</span>
-                      <span className="block text-xs text-base-content/50 mt-0.5">Paste a Sales Nav list/search URL — Linki scrapes it using a connected LinkedIn account.</span>
+                      <span className="block text-xs text-base-content/50 mt-0.5">Unavailable: separately approved LinkedIn data API access is required.</span>
                     </span>
                   </button>
                   <button
@@ -971,7 +972,7 @@ export default function ListDetailPage({
                     <RiDownloadLine size={18} className="text-primary mt-0.5" />
                     <span>
                       <span className="block text-sm font-medium">CSV file</span>
-                      <span className="block text-xs text-base-content/50 mt-0.5">Upload leads you already have — from another export, or emails scraped from websites.</span>
+                      <span className="block text-xs text-base-content/50 mt-0.5">Upload contacts you are authorized to import. This does not sync LinkedIn.</span>
                     </span>
                   </button>
                   {apolloConfigured && (
