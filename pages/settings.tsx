@@ -1,4 +1,3 @@
-import { waitForLoginJob } from "@/lib/login-client";
 import { linkiFetch, linkiPath, managementOnlyUi } from "@/lib/app-path";
 import Head from "next/head";
 import { useState, useEffect, useSyncExternalStore, useRef } from "react";
@@ -9,7 +8,7 @@ import { getDb } from "@/lib/db";
 import { toast } from "sonner";
 import {
   RiAddLine, RiDeleteBinLine, RiEditLine, RiMailLine,
-  RiShieldCheckLine, RiShieldKeyholeLine, RiSmartphoneLine, RiDownloadLine, RiCheckLine, RiCloseLine,
+  RiShieldCheckLine, RiShieldKeyholeLine, RiDownloadLine, RiCheckLine, RiCloseLine,
   RiLockPasswordLine, RiPlugLine,
   RiLinkedinBoxLine, RiMessage2Line, RiSettings3Line, RiFileCopyLine,
   RiLockLine, RiLockUnlockLine, RiFlashlightLine, RiArrowDownSLine, RiCompassLine,
@@ -235,32 +234,35 @@ function LinkedInTab({ initialAccounts }: { initialAccounts: LiAccount[] }) {
   const [form, setForm] = useState(BLANK_LI_FORM);
   const [loading, setLoading] = useState(false);
   const [authModal, setAuthModal] = useState<string | null>(null);
-  const [authMode, setAuthMode] = useState<"login" | "cookies">("login");
-  const [authForm, setAuthForm] = useState({ li_at: "", document_cookie: "" });
-  const [loginForm, setLoginForm] = useState({ email: "", password: "", code: "" });
-  const [loginStage, setLoginStage] = useState<"creds" | "code" | "approve">("creds");
-  const [challengeMsg, setChallengeMsg] = useState("");
   const [authLoading, setAuthLoading] = useState(false);
+  const [authError, setAuthError] = useState("");
+  const [officialStatus, setOfficialStatus] = useState<{ configured: boolean; receipts: { account_id: string; verified_at: number }[] } | null>(null);
   const loginInFlight = useRef(false);
+  const router = useRouter();
+
+  useEffect(() => {
+    if (managementOnlyUi()) return;
+    const controller = new AbortController();
+    void linkiFetch("/api/linkedin/connect", { cache: "no-store", signal: controller.signal }).then(async res => {
+      if (!res.ok) throw new Error("Status unavailable");
+      const status = await res.json();
+      if (typeof status.configured !== "boolean" || !Array.isArray(status.receipts)) throw new Error("Invalid status");
+      setOfficialStatus(status);
+    }).catch(() => {});
+    return () => controller.abort();
+  }, []);
 
   function openAuthModal(account: LiAccount) {
     if (loginInFlight.current) return;
     if (managementOnlyUi()) { toast.info("External LinkedIn authentication is disabled."); return; }
+    setAuthError("");
     setAuthModal(account.id);
-    setAuthMode("login");
-    setLoginStage("creds");
-    setChallengeMsg("");
-    setLoginForm({ email: account.email ?? "", password: "", code: "" });
-    setAuthForm({ li_at: "", document_cookie: "" });
   }
 
   function closeAuthModal() {
     if (loginInFlight.current) return;
     setAuthModal(null);
-    setLoginStage("creds");
-    setChallengeMsg("");
-    setLoginForm({ email: "", password: "", code: "" });
-    setAuthForm({ li_at: "", document_cookie: "" });
+    setAuthError("");
   }
 
   async function submitLogin(e: React.FormEvent) {
@@ -268,53 +270,20 @@ function LinkedInTab({ initialAccounts }: { initialAccounts: LiAccount[] }) {
     if (!authModal || loginInFlight.current) return;
     loginInFlight.current = true;
     setAuthLoading(true);
-    setChallengeMsg("");
-    const body =
-      loginStage === "creds"
-        ? { step: "start", email: loginForm.email, password: loginForm.password }
-        : loginStage === "approve"
-          ? { step: "await" }
-          : { step: "verify", code: loginForm.code };
+    setAuthError("");
     try {
-      const data = await waitForLoginJob(
-        () => linkiFetch(`/api/accounts/${authModal}/login`, {
-          method: "POST", headers: { "Content-Type": "application/json" },
-          body: JSON.stringify(body), signal: AbortSignal.timeout(12_000),
-        }),
-        (id) => linkiFetch(`/api/accounts/${authModal}/login?job=${encodeURIComponent(id)}`, {
-          cache: "no-store", signal: AbortSignal.timeout(12_000),
-        }),
-      );
-      setLoginForm(f => ({ ...f, password: "", code: "" }));
-      if (data.status === "authenticated") {
-        toast.success("Logged in successfully");
-        loginInFlight.current = false;
-        closeAuthModal();
-        void refresh().catch(() => toast.error("Could not refresh accounts"));
-      } else if (data.status === "challenge" && (data.kind === "captcha" || data.kind === "unknown")) {
-        toast.error(data.message);
-        setLoginStage("creds");
-        setChallengeMsg(data.message);
-      } else if (data.status === "challenge") {
-        setChallengeMsg(data.message ?? "");
-        if (data.kind === "app") {
-          if (loginStage === "approve") toast.error("Still waiting — approve the request in your LinkedIn app, then click Continue.");
-          setLoginStage("approve");
-        } else {
-          setLoginStage("code");
-          setLoginForm((f) => ({ ...f, code: "" }));
-        }
-      } else {
-        setLoginStage("creds");
-        setChallengeMsg(data.message ?? "Login failed");
-        toast.error(data.message ?? "Login failed");
-      }
+      const res = await linkiFetch("/api/linkedin/connect", {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ accountId: authModal }), signal: AbortSignal.timeout(12_000),
+      });
+      if (!res.ok) throw new Error(res.status === 503 ? "Official LinkedIn application is not configured." : "Could not start official LinkedIn sign-in.");
+      const data = await res.json();
+      if (typeof data.authorizationUrl !== "string") throw new Error("Invalid authorization response.");
+      const target = new URL(data.authorizationUrl);
+      if (target.origin !== "https://www.linkedin.com" || target.pathname !== "/oauth/v2/authorization" || target.username || target.password) throw new Error("Invalid authorization destination.");
+      window.location.assign(target.href);
     } catch (error) {
-      setLoginForm(f => ({ ...f, password: "", code: "" }));
-      const message = error instanceof Error && !["AbortError", "TimeoutError"].includes(error.name) ? error.message : "Login request did not complete. No automatic retry was sent.";
-      setLoginStage("creds");
-      setChallengeMsg(message);
-      toast.error(message);
+      setAuthError(error instanceof Error ? error.message : "Could not start LinkedIn sign-in.");
     } finally {
       loginInFlight.current = false;
       setAuthLoading(false);
@@ -378,26 +347,12 @@ function LinkedInTab({ initialAccounts }: { initialAccounts: LiAccount[] }) {
     setAccounts((prev) => prev.filter((a) => a.id !== id));
   }
 
-  async function submitAuth(e: React.FormEvent) {
-    e.preventDefault();
-    if (!authModal) return;
-    setAuthLoading(true);
-    const res = await linkiFetch(`/api/accounts/${authModal}/authenticate`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(authForm),
-    });
-    setAuthLoading(false);
-    if (!res.ok) { toast.error((await res.json()).error ?? "Authentication failed"); return; }
-    toast.success("Account authenticated");
-    closeAuthModal();
-    refresh();
-  }
-
   return (
     <div>
+      {router.query.linkedin === "denied" && <p role="alert" className="text-warning text-sm mb-3">LinkedIn sign-in was canceled or denied.</p>}
+      {router.query.linkedin === "failed" && <p role="alert" className="text-error text-sm mb-3">LinkedIn sign-in could not be verified. No session was marked authenticated.</p>}
       <div className="flex items-center justify-between mb-4">
-        <p className="text-sm text-base-content/50">LinkedIn accounts used for browser automation</p>
+        <p className="text-sm text-base-content/50">LinkedIn accounts · official sign-in does not grant Sales Navigator access</p>
         <button
           className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-sm font-medium bg-primary text-primary-content hover:bg-primary/90 transition-colors"
           onClick={openCreate}
@@ -430,14 +385,15 @@ function LinkedInTab({ initialAccounts }: { initialAccounts: LiAccount[] }) {
                     <span className="w-1.5 h-1.5 rounded-full bg-warning animate-pulse" /> In use
                   </span>
                 ) : null}
-                <span className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-xs font-medium ${a.is_authenticated ? "bg-success/15 text-success" : "bg-base-300 text-base-content/40"}`}>
-                  {a.is_authenticated ? <><RiCheckLine size={10} /> Saved session</> : "Unauth"}
+                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-xs font-medium bg-base-300 text-base-content/60">
+                  {a.is_authenticated ? "Legacy session (unverified)" : "No legacy session"}
                 </span>
+                {officialStatus?.receipts.some(r => r.account_id === a.id) && <span className="text-xs text-success" title="Historical sign-in receipt; no active API access established">Official sign-in recorded</span>}
                 <button
                   className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-medium bg-primary/10 text-primary border border-primary/20 hover:bg-primary/20 transition-colors"
                   data-linki-external="" onClick={() => openAuthModal(a)}
                 >
-                  <RiShieldKeyholeLine size={12} /> Authenticate
+                  <RiShieldKeyholeLine size={12} /> Official sign-in
                 </button>
                 <button
                   className="inline-flex items-center p-1.5 rounded-lg text-base-content/40 hover:text-base-content hover:bg-base-300/50 transition-colors"
@@ -559,89 +515,16 @@ function LinkedInTab({ initialAccounts }: { initialAccounts: LiAccount[] }) {
       {authModal && (
         <div className="modal modal-open">
           <div className="modal-box bg-base-200 border border-base-300/50 max-w-lg">
-            <h3 className="font-semibold text-base mb-1">Authenticate LinkedIn Account</h3>
-
-            {/* Mode toggle */}
-            <div className="inline-flex rounded-lg bg-base-300/50 p-0.5 mb-4 mt-2">
-              <button
-                type="button"
-                disabled={authLoading} onClick={() => { setAuthMode("login"); setLoginStage("creds"); }}
-                className={`px-3 py-1 rounded-md text-xs font-medium transition-colors ${authMode === "login" ? "bg-primary text-primary-content" : "text-base-content/60 hover:text-base-content"}`}
-              >
-                Server login
-              </button>
-              <button
-                type="button"
-                disabled={authLoading} onClick={() => setAuthMode("cookies")}
-                className={`px-3 py-1 rounded-md text-xs font-medium transition-colors ${authMode === "cookies" ? "bg-primary text-primary-content" : "text-base-content/60 hover:text-base-content"}`}
-              >
-                Paste cookies
-              </button>
-            </div>
-
-            {authMode === "login" ? (
-              <form onSubmit={submitLogin} className="flex flex-col gap-3">
-                <p className="text-xs text-base-content/50 -mt-1">
-                  Attempts server sign-in. If LinkedIn requires verification, follow its official instructions. A saved session is not proof that authentication is still valid.
-                </p>
-                {loginStage === "creds" && challengeMsg && <div className="bg-error/10 text-error text-xs rounded-lg p-3" role="alert">{challengeMsg}</div>}
-                {loginStage === "creds" ? (
-                  <>
-                    <div>
-                      <label className="label text-xs text-base-content/50 pb-1">Email <span className="text-error">*</span></label>
-                      <input type="email" autoComplete="off" className="input input-bordered input-sm w-full bg-base-300/50" placeholder="you@example.com" value={loginForm.email} onChange={(e) => setLoginForm({ ...loginForm, email: e.target.value })} required />
-                    </div>
-                    <div>
-                      <label className="label text-xs text-base-content/50 pb-1">Password <span className="text-error">*</span></label>
-                      <input type="password" autoComplete="off" className="input input-bordered input-sm w-full bg-base-300/50" placeholder="••••••••" value={loginForm.password} onChange={(e) => setLoginForm({ ...loginForm, password: e.target.value })} required />
-                    </div>
-                  </>
-                ) : loginStage === "approve" ? (
-                  <div className="bg-info/10 text-info text-xs rounded-lg p-3 flex items-start gap-2">
-                    <RiSmartphoneLine size={16} className="shrink-0 mt-0.5" />
-                    <span>{challengeMsg || "Approve the sign-in request in your LinkedIn mobile app, then click Continue."}</span>
-                  </div>
-                ) : (
-                  <div>
-                    <div className="bg-info/10 text-info text-xs rounded-lg p-3 mb-2">{challengeMsg}</div>
-                    <label className="label text-xs text-base-content/50 pb-1">Verification code <span className="text-error">*</span></label>
-                    <input inputMode="numeric" autoComplete="one-time-code" className="input input-bordered input-sm w-full bg-base-300/50 font-mono tracking-widest" placeholder="123456" value={loginForm.code} onChange={(e) => setLoginForm({ ...loginForm, code: e.target.value })} required />
-                  </div>
-                )}
-                <div className="modal-action mt-1">
-                  <button type="button" className="inline-flex items-center px-3 py-1.5 rounded-lg text-sm text-base-content/60 hover:text-base-content hover:bg-base-300/50 transition-colors" onClick={closeAuthModal}>Cancel</button>
-                  <button type="submit" className="inline-flex items-center gap-1.5 px-4 py-1.5 rounded-lg text-sm font-medium bg-primary text-primary-content hover:bg-primary/90 transition-colors disabled:opacity-50" disabled={authLoading}>
-                    {authLoading ? <span className="loading loading-spinner loading-xs" /> : loginStage === "creds" ? "Log in" : loginStage === "approve" ? "I approved — Continue" : "Verify code"}
-                  </button>
-                </div>
-              </form>
-            ) : (
-              <>
-                <div className="bg-base-300/50 rounded-lg p-3 text-xs text-base-content/60 mb-4 space-y-1.5">
-                  <p className="font-medium text-base-content/80">How to get your cookies:</p>
-                  <p>1. Open <strong>linkedin.com</strong> in Chrome and make sure you are logged in</p>
-                  <p>2. Open DevTools → <strong>Application</strong> → <strong>Cookies</strong> → <strong>https://www.linkedin.com</strong></p>
-                  <p>3. Find <strong>li_at</strong> → double-click the Value cell → copy it → paste below</p>
-                  <p>4. Open the DevTools <strong>Console</strong> tab → run <code className="bg-base-300 px-1 rounded">document.cookie</code> → copy the output → paste below</p>
-                </div>
-                <form onSubmit={submitAuth} className="flex flex-col gap-3">
-                  <div>
-                    <label className="label text-xs text-base-content/50 pb-1">li_at cookie value <span className="text-error">*</span></label>
-                    <input className="input input-bordered input-sm w-full bg-base-300/50 font-mono text-xs" placeholder="AQEDATxxxxxx..." value={authForm.li_at} onChange={(e) => setAuthForm({ ...authForm, li_at: e.target.value })} required />
-                  </div>
-                  <div>
-                    <label className="label text-xs text-base-content/50 pb-1">document.cookie output (optional)</label>
-                    <textarea className="textarea textarea-bordered w-full bg-base-300/50 font-mono text-xs h-24 resize-none" placeholder={'bcookie="v=2&..."; JSESSIONID="ajax:..."; ...'} value={authForm.document_cookie} onChange={(e) => setAuthForm({ ...authForm, document_cookie: e.target.value })} />
-                  </div>
-                  <div className="modal-action mt-1">
-                    <button type="button" className="inline-flex items-center px-3 py-1.5 rounded-lg text-sm text-base-content/60 hover:text-base-content hover:bg-base-300/50 transition-colors" onClick={closeAuthModal}>Cancel</button>
-                    <button type="submit" className="inline-flex items-center gap-1.5 px-4 py-1.5 rounded-lg text-sm font-medium bg-primary text-primary-content hover:bg-primary/90 transition-colors disabled:opacity-50" disabled={authLoading}>
-                      {authLoading ? <span className="loading loading-spinner loading-xs" /> : "Save Cookies"}
-                    </button>
-                  </div>
-                </form>
-              </>
-            )}
+            <h3 className="font-semibold text-base mb-1">Sign in with LinkedIn</h3>
+            <form onSubmit={submitLogin} className="flex flex-col gap-3 mt-3">
+              <p className="text-xs text-base-content/60">You will sign in and approve access on LinkedIn itself. Linki does not receive your password or browser cookies. This records sign-in only; it does not enable Sales Navigator, contact imports or outreach.</p>
+              {officialStatus?.configured !== true && <div className="bg-warning/10 text-warning text-xs rounded-lg p-3" role="status">Official LinkedIn application is not configured or is unavailable.</div>}
+              {authError && <div className="bg-error/10 text-error text-xs rounded-lg p-3" role="alert">{authError}</div>}
+              <div className="modal-action mt-1">
+                <button type="button" className="btn btn-sm" onClick={closeAuthModal} disabled={authLoading}>Cancel</button>
+                <button type="submit" className="btn btn-primary btn-sm" disabled={authLoading || officialStatus?.configured !== true}>{authLoading ? "Connecting…" : "Continue to LinkedIn"}</button>
+              </div>
+            </form>
           </div>
           <div className="modal-backdrop" onClick={closeAuthModal} />
         </div>

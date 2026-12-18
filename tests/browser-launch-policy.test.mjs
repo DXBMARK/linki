@@ -9,7 +9,7 @@ test("production browser launches use one shared, sandboxed launcher", () => {
   assert.doesNotMatch(session, /--(?:no-sandbox|disable-setuid-sandbox)/);
   assert.doesNotMatch(session, /playwright-extra|StealthPlugin|puppeteer-extra-plugin-stealth/);
   assert.match(session, /launchLinkedinBrowser\(headless\)/);
-  assert.match(session, /launchLinkedinBrowser\(false\)/);
+  assert.doesNotMatch(session, /launchLinkedinBrowser\(false\)/); // legacy manual launcher retired
   const launcher = readFileSync(new URL("../lib/linkedin/browser-launch.ts", import.meta.url), "utf8");
   assert.match(launcher, /chromiumSandbox:\s*true/);
   assert.doesNotMatch(launcher, /--(?:no-sandbox|disable-setuid-sandbox)|ignoreDefaultArgs/);
@@ -24,3 +24,4 @@ test("security challenges remain user-controlled", () => {
   assert.ok(!session.includes("button:has-text('Yes')"));
   assert.doesNotMatch(session, /\/sales\/home/);
 });
+

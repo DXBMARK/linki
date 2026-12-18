@@ -157,7 +157,7 @@ export async function saveSessionState(accountId: string): Promise<void> {
   if (!ctx) return;
   const db = getDb();
   const state = await ctx.storageState();
-  db.prepare("UPDATE accounts SET cookies_json = ?, is_authenticated = 1 WHERE id = ?").run(
+  db.prepare("UPDATE accounts SET cookies_json = ? WHERE id = ?").run(
     encryptSecret(JSON.stringify(state)),
     accountId
   );
@@ -188,50 +188,8 @@ export async function markNeedsReauth(accountId: string): Promise<void> {
  * to complete login manually. Returns when the user reaches /feed.
  * Saves the full storage state to DB and marks account as authenticated.
  */
-export async function authenticateAccount(accountId: string): Promise<void> {
-  const db = getDb();
-  const account = db.prepare("SELECT * FROM accounts WHERE id = ?").get(accountId) as
-    | { email: string }
-    | undefined;
-  if (!account) throw new Error(`Account ${accountId} not found`);
-
-  // Close any existing context for this account — start fresh
-  await closeSession(accountId);
-
-  // Always launch a VISIBLE browser for manual login
-  const visibleBrowser = await launchLinkedinBrowser(false);
-
-  try {
-    const ctx = await visibleBrowser.newContext({
-      viewport: { width: 1440, height: 900 },
-      locale: "en-US",
-    });
-
-    const page = await ctx.newPage();
-    await page.goto("https://www.linkedin.com/login");
-
-    // Pre-fill email to save the user a step
-    try {
-      await page.waitForSelector("input#username", { timeout: 5000 });
-      await page.fill("input#username", account.email);
-    } catch {
-      // Input not found — page may have redirected already
-    }
-
-    // Wait up to 3 minutes for the user to complete login and reach /feed
-    await page.waitForURL("**/feed/**", { timeout: 180_000 });
-
-    // Save full storage state (cookies + localStorage) to DB
-    const state = await ctx.storageState();
-    db.prepare("UPDATE accounts SET cookies_json = ?, is_authenticated = 1 WHERE id = ?").run(
-      encryptSecret(JSON.stringify(state)),
-      accountId
-    );
-
-    await ctx.close();
-  } finally {
-    await visibleBrowser.close();
-  }
+export async function authenticateAccount(_accountId: string): Promise<void> {
+  throw new Error("Use official LinkedIn sign-in in Settings.");
 }
 
 // ─── Server-side headless login ───────────────────────────────────────────────
@@ -272,15 +230,8 @@ function sweepPendingLogins(): void {
 setInterval(sweepPendingLogins, 30_000).unref();
 
 /** Persist the session after successful user authentication without additional navigation. */
-async function persistLogin(accountId: string, ctx: BrowserContext): Promise<void> {
-  const db = getDb();
-  const state = await ctx.storageState();
-  db.prepare("UPDATE accounts SET cookies_json = ?, is_authenticated = 1 WHERE id = ?").run(
-    encryptSecret(JSON.stringify(state)),
-    accountId
-  );
-  // Drop any stale runtime context so the runner reloads the fresh cookies.
-  await closeSession(accountId);
+async function persistLogin(_accountId: string, _ctx: BrowserContext): Promise<void> {
+  throw new Error("Legacy browser login cannot establish provider authorization.");
 }
 
 /**
@@ -299,8 +250,8 @@ async function classifyLoginState(page: Page): Promise<LoginResult> {
       return { status: "error", message: "Unexpected authentication page. Check your account directly with LinkedIn." };
     }
     if (state === "authenticated") {
-      console.log("[login] outcome=authenticated_page_observed");
-      return { status: "authenticated" };
+      console.log("[login] outcome=unverified_page");
+      return { status: "error", message: "A page URL does not verify authentication. Use official LinkedIn sign-in." };
     }
 
     // Email/SMS PIN entry
