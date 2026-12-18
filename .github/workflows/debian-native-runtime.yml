@@ -22,6 +22,8 @@ on:
       - 'pages/api/accounts/**/login.ts'
       - 'tests/login-recovery.test.mjs'
       - 'tests/oidc-auth.test.mjs'
+      - 'tests/official-access-policy.test.mjs'
+      - 'lib/linkedin/access-policy.ts'
       - 'lib/linkedin/oidc.ts'
       - 'lib/linkedin/li-stats.ts'
       - 'pages/api/linkedin/connect.ts'
@@ -47,6 +49,8 @@ on:
       - 'pages/api/accounts/**/login.ts'
       - 'tests/login-recovery.test.mjs'
       - 'tests/oidc-auth.test.mjs'
+      - 'tests/official-access-policy.test.mjs'
+      - 'lib/linkedin/access-policy.ts'
       - 'lib/linkedin/oidc.ts'
       - 'lib/linkedin/li-stats.ts'
       - 'pages/api/linkedin/connect.ts'
@@ -71,7 +75,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          node --test tests/browser-launch-policy.test.mjs tests/stats-sync.test.mjs tests/login-recovery.test.mjs tests/oidc-auth.test.mjs
+          node --test tests/browser-launch-policy.test.mjs tests/stats-sync.test.mjs tests/login-recovery.test.mjs tests/oidc-auth.test.mjs tests/official-access-policy.test.mjs
           policy="$RUNNER_TEMP/playwright-seccomp.json"
           curl --fail --silent --show-error --location --retry 3 -o "$policy" https://raw.githubusercontent.com/microsoft/playwright/v1.66.0/utils/docker/seccomp_profile.json
           echo "cc3e61cabda6bbc1e53e54d27ba4d55a9d3be829b6dd1a596f4a7b31b1cc7849  $policy" | sha256sum -c -
