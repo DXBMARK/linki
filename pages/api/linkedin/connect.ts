@@ -4,7 +4,7 @@ import { getDb } from "@/lib/db";
 import { linkiAuthOrigin, linkiSessionTokenOptions } from "@/lib/linki-auth-path";
 import { linkiPath } from "@/lib/app-path";
 import { deploymentProfile } from "@/lib/internal-eval-policy";
-import { createOidcAttempt, consumeOidcAttempt, ensureOidcSchema, exchangeLinkedInCode, recordOidcReceipt, listOidcReceipts, oidcFailureReason } from "@/lib/linkedin/oidc";
+import { createOidcAttempt, consumeOidcAttempt, ensureOidcSchema, exchangeLinkedInCode, recordOidcReceipt, listOidcReceipts, oidcFailureReason, newOidcBrowserBinding } from "@/lib/linkedin/oidc";
 
 export const config = { api: { bodyParser: { sizeLimit: "2kb" } } };
 
@@ -28,7 +28,12 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   const clientSecret = process.env.LINKI_LINKEDIN_CLIENT_SECRET;
   const redirectUri = origin ? origin + linkiPath("/api/linkedin/connect") : "";
   const configured = !!(origin?.startsWith("https:") && clientId && clientSecret && redirectUri === process.env.LINKI_LINKEDIN_REDIRECT_URI);
-  const callback = (result: "verified" | "denied" | "failed") => res.redirect(303, linkiPath(`/settings?tab=linkedin&linkedin=${result}`));
+  const cookieName = "__Secure-linki-oidc-attempt";
+  const cookiePath = linkiPath("/api/linkedin/connect");
+  const setBinding = (value: string, maxAge: number) => res.setHeader("Set-Cookie",
+    `${cookieName}=${value}; Path=${cookiePath}; Max-Age=${maxAge}; HttpOnly; Secure; SameSite=Lax`);
+  const callback = (result: "verified" | "denied" | "failed", reason?: string) =>
+    res.redirect(303, linkiPath(`/settings?tab=linkedin&linkedin=${result}${reason ? "&reason=" + encodeURIComponent(reason) : ""}`));
 
   if (!configured || !clientId || !clientSecret) {
     if (req.method === "GET" && !Object.keys(req.query).length) return res.json({ configured: false, receipts: [] });
@@ -37,7 +42,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   const provider = { clientId, clientSecret, redirectUri };
   const rejected = (reason: "missing_state" | "invalid_attempt" | "missing_code" | "receipt_conflict") => {
     console.warn("[linki-oidc] rejected", reason);
-    return callback("failed");
+    return callback("failed", reason);
   };
   let stage: "database" | "exchange" | "receipt" = "database";
   try {
@@ -49,13 +54,17 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       if (typeof id !== "string" || !/^[A-Za-z0-9_-]{1,128}$/.test(id)) return res.status(400).json({ error: "Invalid account" });
       const account = db.prepare("SELECT email FROM accounts WHERE id=?").get(id) as { email: string } | undefined;
       if (!account) return res.status(404).json({ error: "Account not found" });
-      return res.json(createOidcAttempt(db, owner, id, account.email, provider));
+      const binding = newOidcBrowserBinding();
+      const attempt = createOidcAttempt(db, owner, id, account.email, provider, binding);
+      setBinding(binding, 600);
+      return res.json(attempt);
     }
     if (!Object.keys(req.query).length) return res.json({ configured: true, receipts: listOidcReceipts(db, owner, provider) });
     const { state, code, error } = req.query;
     if (typeof state !== "string") return rejected("missing_state");
-    const attempt = consumeOidcAttempt(db, owner, state);
+    const attempt = consumeOidcAttempt(db, owner, state, req.cookies?.[cookieName] ?? "");
     if (!attempt || attempt.client_id !== clientId || attempt.redirect_uri !== redirectUri) return rejected("invalid_attempt");
+    setBinding("", 0);
     if (error !== undefined) return callback("denied");
     if (typeof code !== "string") return rejected("missing_code");
     stage = "exchange";
@@ -65,8 +74,9 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     return callback("verified");
   } catch (error) {
     // Only fixed reason codes; never log codes, tokens, provider error text or member data.
-    console.warn("[linki-oidc] rejected", stage === "exchange" ? oidcFailureReason(error) : stage + "_error");
-    if (req.method === "GET" && Object.keys(req.query).length) return callback("failed");
+    const reason = stage === "exchange" ? oidcFailureReason(error) : stage + "_error";
+    console.warn("[linki-oidc] rejected", reason);
+    if (req.method === "GET" && Object.keys(req.query).length) return callback("failed", reason);
     return res.status(503).json({ error: "LinkedIn authorization unavailable" });
   }
 }
