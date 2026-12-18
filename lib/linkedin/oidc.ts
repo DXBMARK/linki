@@ -151,9 +151,47 @@ export function createOidcAttempt(db: DB, owner: string, accountId: string, emai
     scope: "openid profile email", state, nonce }).toString();
   return { authorizationUrl: url.toString() };
 }
+export type AttemptFailureReason =
+  | "invalid_state"
+  | "missing_binding_cookie"
+  | "invalid_binding_cookie"
+  | "attempt_not_found"
+  | "attempt_owner_mismatch"
+  | "attempt_expired";
+
+export type ConsumeOidcAttemptResult =
+  | { attempt: OidcAttempt }
+  | { error: AttemptFailureReason };
+
+export function consumeOidcAttemptDetailed(
+  db: DB,
+  owner: string,
+  state: string,
+  binding: string,
+  now = seconds(),
+): ConsumeOidcAttemptResult {
+  if (!validBinding(state)) return { error: "invalid_state" };
+  if (!binding) return { error: "missing_binding_cookie" };
+  if (!validBinding(binding)) return { error: "invalid_binding_cookie" };
+  const key = attemptKey(state, binding);
+  const attempt = db
+    .prepare(
+      "DELETE FROM linkedin_oidc_attempts WHERE state_hash = ? AND operator_id = ? AND expires_at > ? RETURNING account_id, email, nonce, client_id, redirect_uri",
+    )
+    .get(key, owner, now) as OidcAttempt | undefined;
+  if (attempt) return { attempt };
+  const existing = db
+    .prepare("SELECT operator_id, expires_at FROM linkedin_oidc_attempts WHERE state_hash = ?")
+    .get(key) as { operator_id: string; expires_at: number } | undefined;
+  if (!existing) return { error: "attempt_not_found" };
+  if (existing.operator_id !== owner) return { error: "attempt_owner_mismatch" };
+  if (existing.expires_at <= now) return { error: "attempt_expired" };
+  return { error: "attempt_not_found" };
+}
+
 export function consumeOidcAttempt(db: DB, owner: string, state: string, binding: string, now = seconds()): OidcAttempt | undefined {
-  if (!validBinding(state) || !validBinding(binding)) return undefined;
-  return db.prepare("DELETE FROM linkedin_oidc_attempts WHERE state_hash = ? AND operator_id = ? AND expires_at > ? RETURNING account_id, email, nonce, client_id, redirect_uri").get(attemptKey(state, binding), owner, now) as OidcAttempt | undefined;
+  const result = consumeOidcAttemptDetailed(db, owner, state, binding, now);
+  return "attempt" in result ? result.attempt : undefined;
 }
 export function recordOidcReceipt(db: DB, owner: string, accountId: string, config: OidcConfig, receipt: { sub: string; email: string; verifiedAt: number }): boolean {
   const row = db.prepare("INSERT INTO linkedin_oidc_receipts (account_id, operator_id, email, client_id, subject, verified_at) SELECT id, ?, ?, ?, ?, ? FROM accounts WHERE id = ? AND lower(trim(email)) = ? ON CONFLICT(account_id) DO UPDATE SET operator_id=excluded.operator_id,email=excluded.email,client_id=excluded.client_id,subject=excluded.subject,verified_at=excluded.verified_at WHERE linkedin_oidc_receipts.client_id=excluded.client_id AND linkedin_oidc_receipts.subject=excluded.subject RETURNING account_id")

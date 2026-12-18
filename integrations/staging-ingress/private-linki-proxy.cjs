@@ -82,6 +82,9 @@ function createPrivateProxy({authenticate,mint,upstream='linki-native-internal',
     const allowed=orig.headers['set-cookie'].filter(v=>typeof v==='string'&&OIDC_SET_COOKIE_RE.test(v));
     if(allowed.length)reply['set-cookie']=allowed;
    }
+   if(isOidcConnect){
+    console.info('[private-linki-proxy] oidc-connect method=%s status=%s attempt_cookie_in=%s attempt_set_cookie_out=%s',req.method,orig.statusCode??502,Boolean(oidcAttempt),Array.isArray(reply['set-cookie'])&&reply['set-cookie'].length>0);
+   }
    const location=orig.headers.location;
    if(location){
     let val=location;if(val.startsWith(APP_ORIGIN))val=val.slice(APP_ORIGIN.length);

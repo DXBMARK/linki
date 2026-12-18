@@ -220,3 +220,23 @@ test('optional userinfo email claims may be verified by signed ID token but conf
   await assert.rejects(invoke({email,email_verified:true},{email_verified:false}),e=>oidcFailureReason(e)==='email_unverified');
   await assert.rejects(invoke({email},{email_verified:true}),e=>oidcFailureReason(e)==='email_unverified');
 });
+
+test('consumeOidcAttemptDetailed returns distinguishable internal diagnostic reason codes',async()=>{
+  const {createOidcAttempt,consumeOidcAttemptDetailed,ensureOidcSchema}=await moduleUnderTest();
+  const db=new DatabaseSync(':memory:');
+  db.exec("CREATE TABLE accounts(id TEXT PRIMARY KEY,email TEXT,is_authenticated INTEGER);INSERT INTO accounts VALUES('acct','fixture@example.invalid',0)");
+  ensureOidcSchema(db);
+  const binding='a'.repeat(43);
+  const attempt=createOidcAttempt(db,'owner','acct','fixture@example.invalid',config,binding,now);
+  const state=new URL(attempt.authorizationUrl).searchParams.get('state');
+  assert.deepEqual(consumeOidcAttemptDetailed(db,'owner','short',binding,now),{error:'invalid_state'});
+  assert.deepEqual(consumeOidcAttemptDetailed(db,'owner',state,'',now),{error:'missing_binding_cookie'});
+  assert.deepEqual(consumeOidcAttemptDetailed(db,'owner',state,'short',now),{error:'invalid_binding_cookie'});
+  assert.deepEqual(consumeOidcAttemptDetailed(db,'owner',state,'b'.repeat(43),now),{error:'attempt_not_found'});
+  assert.deepEqual(consumeOidcAttemptDetailed(db,'other',state,binding,now),{error:'attempt_owner_mismatch'});
+  assert.deepEqual(consumeOidcAttemptDetailed(db,'owner',state,binding,now+601),{error:'attempt_expired'});
+  const ok=consumeOidcAttemptDetailed(db,'owner',state,binding,now);
+  assert.equal(ok.attempt?.account_id,'acct');
+  assert.deepEqual(consumeOidcAttemptDetailed(db,'owner',state,binding,now),{error:'attempt_not_found'});
+  db.close();
+});
