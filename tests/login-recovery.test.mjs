@@ -2,18 +2,24 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 
-test("login does not parse a gateway response before checking it; loading resets on every path", async () => {
+test("official sign-in checks gateway response before parsing and always resets loading", async () => {
   const s=await readFile(new URL("../pages/settings.tsx",import.meta.url),"utf8");
   const handler=s.slice(s.indexOf("async function submitLogin("),s.indexOf("async function refresh()",s.indexOf("async function submitLogin(")));
-  assert.match(handler,/waitForLoginJob\(/);
+  assert.match(handler,/if \(!res\.ok\)[\s\S]*await res\.json\(\)/);
   assert.match(handler,/finally\s*\{[\s\S]*setAuthLoading\(false\)/);
-  assert.doesNotMatch(handler,/await res\.json\(\)/);
+  assert.match(handler,/target\.origin !== "https:\/\/www\.linkedin\.com"/);
+  assert.doesNotMatch(handler,/loginForm|authForm|step: "start"|li_at/);
 });
-test("login POST returns a job instead of holding the request open", async () => {
-  const s=await readFile(new URL("../pages/api/accounts/[id]/login.ts",import.meta.url),"utf8");
-  assert.match(s,/res\.status\(202\)\.json\(job\)/);
-  assert.match(s,/jobs\.get\(token\.sub, id, req\.query\.job\)/);
-  assert.doesNotMatch(s,/res\.json\(await (startHeadlessLogin|submitLoginChallenge|awaitLoginApproval)/);
+test("retired credential and cookie APIs refuse all submissions without parsing or browser work", async () => {
+  for (const path of ["login","authenticate"]) {
+    const {default:handler,config}=await import(`../pages/api/accounts/[id]/${path}.ts`);
+    assert.equal(config.api.bodyParser,false);
+    const req={method:"POST",get body(){throw Error("must not read credentials")}};
+    let status,body;
+    handler(req,{setHeader(){},status(n){status=n;return this},json(x){body=x}});
+    assert.equal(status,410);
+    assert.match(body.error,/official LinkedIn/);
+  }
 });
 test("restarted imports with a cancel request remain canceled",async()=>{
   const s=await readFile(new URL("../lib/import-jobs.ts",import.meta.url),"utf8");
@@ -170,7 +176,7 @@ test("explicit challenge and untrusted outcomes remain fail closed", async () =>
     ["checkpoint", { captcha: true }, "captcha"],
     ["untrusted", { pin: true }, "error"],
     ["other", { wrong: true }, "error"],
-    ["authenticated", {}, "authenticated"],
+    ["authenticated", {}, "error"],
   ]) {
     const { result, logs } = await classifierFixture(state, options);
     assert.equal(result.kind || result.status, expected);
@@ -181,8 +187,8 @@ test("explicit challenge and untrusted outcomes remain fail closed", async () =>
 test("terminal login failure resets the dialog and keeps the failure visible", async () => {
   const s = await readFile(new URL("../pages/settings.tsx", import.meta.url), "utf8");
   const handler = s.slice(s.indexOf("async function submitLogin("), s.indexOf("async function refresh()"));
-  assert.match(handler, /setLoginStage\("creds"\);\s*setChallengeMsg\(data\.message/);
-  assert.match(s, /role="alert"[^>]*>\{challengeMsg\}/);
+  assert.match(handler, /catch \(error\) \{[\s\S]*setAuthError\(/);
+  assert.match(s, /role="alert"[^>]*>\{authError\}/);
 });
 
 test("unexpected sign-in destination stops before credential handling and closes context", async () => {

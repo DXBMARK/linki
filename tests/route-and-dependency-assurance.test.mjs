@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import { createRequire } from "node:module";
-import { evaluationApi } from "../lib/internal-eval-policy.ts";
+import { evaluationApi, operatorApi } from "../lib/internal-eval-policy.ts";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
@@ -20,6 +20,12 @@ test("every public-build API route and server page has an explicit reviewed entr
       const expected=r.dataOnly.includes(method+" owner")?"owner":"deny";
       assert.equal(evaluationApi(method,r.example),expected,r.file+" "+method);
     }
+  }
+});
+test("official LinkedIn connect is denied in both restricted deployment profiles",()=>{
+  for(const method of ["GET","POST","PUT","PATCH","DELETE","OPTIONS","HEAD"]){
+    assert.equal(evaluationApi(method,"/api/linkedin/connect"),"deny");
+    assert.equal(operatorApi(method,"/api/linkedin/connect"),"deny");
   }
 });
 test("patched URL and IP parsers handle local synthetic fixtures without outbound calls",()=>{
