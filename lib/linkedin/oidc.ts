@@ -19,6 +19,9 @@ const TTL = 600;
 const seconds = () => Math.floor(Date.now() / 1000);
 const digest = (value: string) => createHash("sha256").update(value).digest("hex");
 const random = () => randomBytes(32).toString("base64url");
+export const newOidcBrowserBinding = random;
+const validBinding = (value: string) => /^[A-Za-z0-9_-]{43}$/.test(value);
+const attemptKey = (state: string, binding: string) => digest(state + ":" + binding);
 const normalizedEmail = (email: string) => email.trim().toLowerCase();
 const FAILURE_REASONS = [
   "invalid_provider_payload", "invalid_id_token", "invalid_signature", "issuer_mismatch",
@@ -44,7 +47,7 @@ function decode(part: string): JsonObject {
   if (!/^[A-Za-z0-9_-]+$/.test(part)) return fail();
   return object(JSON.parse(Buffer.from(part, "base64url").toString("utf8")));
 }
-export function verifyLinkedInIdToken(token: string, keys: unknown[], clientId: string, nonce: string, now = seconds()): { sub: string; exp: number } {
+export function verifyLinkedInIdToken(token: string, keys: unknown[], clientId: string, nonce: string, now = seconds()): { sub: string; exp: number; email?: unknown; email_verified?: unknown } {
   if (!token || token.length > 32_768) return fail("invalid_id_token");
   const parts = token.split(".");
   if (parts.length !== 3 || !/^[A-Za-z0-9_-]+$/.test(parts[2])) return fail("invalid_id_token");
@@ -67,7 +70,7 @@ export function verifyLinkedInIdToken(token: string, keys: unknown[], clientId: 
       (claims.nbf !== undefined && (typeof claims.nbf !== "number" || !Number.isSafeInteger(claims.nbf) || claims.nbf > now))) return fail("invalid_claims");
   if (claims.nonce === undefined) return fail("nonce_missing");
   if (claims.nonce !== nonce) return fail("nonce_mismatch");
-  return { sub: claims.sub, exp: claims.exp };
+  return { sub: claims.sub, exp: claims.exp, email: claims.email, email_verified: claims.email_verified };
 }
 
 async function jsonResponse(fetcher: typeof fetch, url: string, reason: FailureReason, init: RequestInit = {}): Promise<JsonObject> {
@@ -112,12 +115,19 @@ export async function exchangeLinkedInCode(config: OidcConfig, code: string, exp
   const claims = verifyLinkedInIdToken(tokens.id_token, jwks.keys, config.clientId, expected.nonce, now ?? seconds());
   const profile = await jsonResponse(fetcher, USERINFO, "userinfo_request", { headers: { Authorization: "Bearer " + tokens.access_token, Accept: "application/json" } });
   if (profile.sub !== claims.sub) return fail("subject_mismatch");
-  if (typeof profile.email !== "string" || !normalizedEmail(profile.email)) return fail("email_missing");
-  if (profile.email_verified !== true) return fail("email_unverified");
-  if (normalizedEmail(profile.email) !== normalizedEmail(expected.email)) return fail("email_mismatch");
+  // LinkedIn documents optional email claims. Accept a complete, verified pair
+  // from either authenticated source, never combine unrelated partial claims.
+  const sources = [profile, claims];
+  const expectedEmail = normalizedEmail(expected.email);
+  for (const source of sources) {
+    if (source.email !== undefined && (typeof source.email !== "string" || normalizedEmail(source.email) !== expectedEmail)) return fail("email_mismatch");
+    if (source.email_verified !== undefined && source.email_verified !== true) return fail("email_unverified");
+  }
+  if (!sources.some(source => typeof source.email === "string" && normalizedEmail(source.email) === expectedEmail)) return fail("email_missing");
+  if (!sources.some(source => typeof source.email === "string" && normalizedEmail(source.email) === expectedEmail && source.email_verified === true)) return fail("email_unverified");
   // Deliberately do not return or persist either token. This is a historical sign-in receipt,
   // not current API authorization, a browser session, or Sales Navigator access.
-  return { sub: claims.sub, email: normalizedEmail(profile.email), verifiedAt: now ?? seconds() };
+  return { sub: claims.sub, email: expectedEmail, verifiedAt: now ?? seconds() };
 }
 
 export function ensureOidcSchema(db: DB) {
@@ -131,18 +141,19 @@ export function ensureOidcSchema(db: DB) {
     UNIQUE(client_id, subject)
   );`);
 }
-export function createOidcAttempt(db: DB, owner: string, accountId: string, email: string, config: OidcConfig, now = seconds()) {
+export function createOidcAttempt(db: DB, owner: string, accountId: string, email: string, config: OidcConfig, binding: string, now = seconds()) {
+  if (!validBinding(binding)) throw new Error("Invalid browser binding");
   const state = random(), nonce = random();
   db.prepare("DELETE FROM linkedin_oidc_attempts WHERE expires_at <= ? OR (operator_id = ? AND account_id = ?)").run(now, owner, accountId);
-  db.prepare("INSERT INTO linkedin_oidc_attempts VALUES (?, ?, ?, ?, ?, ?, ?, ?)").run(digest(state), owner, accountId, normalizedEmail(email), nonce, config.clientId, config.redirectUri, now + TTL);
+  db.prepare("INSERT INTO linkedin_oidc_attempts VALUES (?, ?, ?, ?, ?, ?, ?, ?)").run(attemptKey(state, binding), owner, accountId, normalizedEmail(email), nonce, config.clientId, config.redirectUri, now + TTL);
   const url = new URL(AUTHORIZATION);
   url.search = new URLSearchParams({ response_type: "code", client_id: config.clientId, redirect_uri: config.redirectUri,
     scope: "openid profile email", state, nonce }).toString();
   return { authorizationUrl: url.toString() };
 }
-export function consumeOidcAttempt(db: DB, owner: string, state: string, now = seconds()): OidcAttempt | undefined {
-  if (!/^[A-Za-z0-9_-]{43}$/.test(state)) return undefined;
-  return db.prepare("DELETE FROM linkedin_oidc_attempts WHERE state_hash = ? AND operator_id = ? AND expires_at > ? RETURNING account_id, email, nonce, client_id, redirect_uri").get(digest(state), owner, now) as OidcAttempt | undefined;
+export function consumeOidcAttempt(db: DB, owner: string, state: string, binding: string, now = seconds()): OidcAttempt | undefined {
+  if (!validBinding(state) || !validBinding(binding)) return undefined;
+  return db.prepare("DELETE FROM linkedin_oidc_attempts WHERE state_hash = ? AND operator_id = ? AND expires_at > ? RETURNING account_id, email, nonce, client_id, redirect_uri").get(attemptKey(state, binding), owner, now) as OidcAttempt | undefined;
 }
 export function recordOidcReceipt(db: DB, owner: string, accountId: string, config: OidcConfig, receipt: { sub: string; email: string; verifiedAt: number }): boolean {
   const row = db.prepare("INSERT INTO linkedin_oidc_receipts (account_id, operator_id, email, client_id, subject, verified_at) SELECT id, ?, ?, ?, ?, ? FROM accounts WHERE id = ? AND lower(trim(email)) = ? ON CONFLICT(account_id) DO UPDATE SET operator_id=excluded.operator_id,email=excluded.email,client_id=excluded.client_id,subject=excluded.subject,verified_at=excluded.verified_at WHERE linkedin_oidc_receipts.client_id=excluded.client_id AND linkedin_oidc_receipts.subject=excluded.subject RETURNING account_id")
