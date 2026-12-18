@@ -49,16 +49,17 @@ const b64url = (obj) => Buffer.from(JSON.stringify(obj)).toString("base64url");
 function signIdToken({ nonce, sub = "linkedin-sub-e2e-1", email = accountEmail, emailVerified = true }) {
   const now = Math.floor(Date.now() / 1000);
   const header = b64url({ alg: "RS256", kid: jwk.kid });
-  const payload = b64url({
+  const claimsObj = {
     iss: "https://www.linkedin.com/oauth",
     aud: clientId,
     sub,
-    nonce,
     email,
     email_verified: emailVerified,
     iat: now - 1,
     exp: now + 300,
-  });
+  };
+  if (nonce !== undefined) claimsObj.nonce = nonce;
+  const payload = b64url(claimsObj);
   const sig = sign("RSA-SHA256", Buffer.from(`${header}.${payload}`), privateKey).toString("base64url");
   return `${header}.${payload}.${sig}`;
 }
@@ -418,6 +419,7 @@ try {
   }
 
   // 10. Application restart between authorization POST and GET callback -> SQLite persistence survives
+  // (also omits nonce in id_token to match LinkedIn's live OIDC discovery claims_supported)
   {
     const ctx = await newAuthedContext();
     const page = await ctx.newPage();
@@ -428,14 +430,13 @@ try {
     }, { p: PREFIX, id: accountId });
     const u = new URL(post.authorizationUrl);
     const s = u.searchParams.get("state");
-    const n = u.searchParams.get("nonce");
     await stopNextApp();
     await startNextApp(nextPort);
-    issuedCodes.set("restart-code", { state: s, nonce: n });
+    issuedCodes.set("restart-code", { state: s, nonce: undefined });
     await page.goto(`${BASE_TLS}${OIDC_CONNECT_PATH}?code=restart-code&state=${encodeURIComponent(s)}`);
     await page.waitForURL(/linkedin=verified/);
     await ctx.close();
-    console.log("PASS 10/10: Application restart between POST and GET callback succeeded");
+    console.log("PASS 10/10: Application restart between POST and GET callback (and omitted LinkedIn nonce) succeeded");
   }
 
   // Verify no raw secrets, cookies, codes, or tokens leaked in Next.js logs
