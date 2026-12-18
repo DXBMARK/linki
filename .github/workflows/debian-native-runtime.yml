@@ -39,6 +39,8 @@ on:
       - 'tests/browser-launch-policy.test.mjs'
       - 'tests/browser-sandbox-smoke.mjs'
       - 'tests/native-prefix-browser.mjs'
+      - 'tests/oidc-proxy-browser.mjs'
+      - 'tests/fixtures/mock-linkedin-oidc.cjs'
       - 'tests/data-only-app-smoke.mjs'
   push:
     branches: [main]
@@ -152,6 +154,7 @@ jobs:
           docker run --rm "${flags[@]}" linki-debian:candidate node tests/browser-runtime-smoke.cjs
           docker run --rm "${flags[@]}" -e LINKI_TEST_BASE_PATH=/leadops/linki linki-debian:candidate node tests/data-only-app-smoke.mjs
           docker run --rm "${flags[@]}" linki-debian:candidate node tests/native-prefix-browser.mjs
+          docker run --rm "${flags[@]}" linki-debian:candidate node tests/oidc-proxy-browser.mjs
           runtime=$(docker run -d "${flags[@]}" --mount "type=volume,source=$state,target=/data" -e LINKI_BASE_PATH=/leadops/linki -e LINKI_DEPLOYMENT_PROFILE=normal -e LINKI_DB_PATH=/data/linki.db -e NEXTAUTH_URL=http://127.0.0.1:3000/leadops/linki/api/auth -e NEXTAUTH_SECRET="$(openssl rand -hex 32)" linki-debian:candidate node node_modules/next/dist/bin/next start --hostname 127.0.0.1)
           ready() {
             for i in $(seq 1 60); do
