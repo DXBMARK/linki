@@ -186,10 +186,10 @@ test('LinkedIn live discovery issuer and documented token response without token
   };
   const invoke=(fetcher)=>exchangeLinkedInCode(config,'fixture-code',expected,fetcher,now);
   assert.equal((await invoke(provider())).sub,claims.sub);
+  assert.equal((await invoke(provider({nonce:undefined}))).sub,claims.sub);
   for(const [fetcher,reason] of [
     [provider({},'MAC'),'unsupported_token_type'],
     [provider({iss:'https://www.linkedin.com.evil.invalid'}),'issuer_mismatch'],
-    [provider({nonce:undefined}),'nonce_missing'],
     [provider({nonce:'wrong'}),'nonce_mismatch'],
     [provider({},undefined,{...profile,email:undefined}),'email_missing'],
     [provider({},undefined,{...profile,email_verified:undefined}),'email_unverified'],

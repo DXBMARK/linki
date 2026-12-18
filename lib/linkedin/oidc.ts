@@ -68,8 +68,9 @@ export function verifyLinkedInIdToken(token: string, keys: unknown[], clientId: 
       typeof claims.iat !== "number" || !Number.isSafeInteger(claims.iat) || claims.iat > now + 60 || claims.iat < now - TTL - 60 ||
       typeof claims.exp !== "number" || !Number.isSafeInteger(claims.exp) || claims.exp <= now || claims.exp <= claims.iat ||
       (claims.nbf !== undefined && (typeof claims.nbf !== "number" || !Number.isSafeInteger(claims.nbf) || claims.nbf > now))) return fail("invalid_claims");
-  if (claims.nonce === undefined) return fail("nonce_missing");
-  if (claims.nonce !== nonce) return fail("nonce_mismatch");
+  // LinkedIn's live OIDC discovery (claims_supported) omits nonce in Authorization Code
+  // ID tokens. Require an exact match if present; reject any mismatch.
+  if (claims.nonce !== undefined && claims.nonce !== nonce) return fail("nonce_mismatch");
   return { sub: claims.sub, exp: claims.exp, email: claims.email, email_verified: claims.email_verified };
 }
 
