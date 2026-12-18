@@ -506,10 +506,10 @@ export default function Dashboard() {
     if (workflowId) params.set("workflow_id", workflowId);
 
     Promise.all([
-      linkiFetch(`/api/dashboard/stats?${params}`).then(r => r.json()),
-      linkiFetch(`/api/dashboard/agent-stats?days=${days}`).then(r => r.json()),
+      linkiFetch(`/api/dashboard/stats?${params}`, { cache: "no-store" }).then(r => { if (!r.ok) throw new Error("Dashboard request failed"); return r.json(); }),
+      linkiFetch(`/api/dashboard/agent-stats?days=${days}`, { cache: "no-store" }).then(r => { if (!r.ok) throw new Error("Agent stats request failed"); return r.json(); }),
     ])
-      .then(([s, a]) => { if (!cancelled) { setStats(s); setAgentStats(a); } })
+      .then(([s, a]) => { if (!cancelled) { setStats(s); setAgentStats(a); setError(false); } })
       .catch(() => { if (!cancelled) setError(true); });
     return () => { cancelled = true; };
   }, [days, listId, workflowId]);
@@ -547,7 +547,7 @@ export default function Dashboard() {
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <h1 className="text-xl font-semibold text-base-content">Dashboard</h1>
-          <p className="text-base-content/40 text-sm mt-0.5">Your outreach at a glance.</p>
+          <p className="text-base-content/40 text-sm mt-0.5">Current local records and historical outreach activity. Not a live LinkedIn feed.</p>
         </div>
 
         <div className="flex flex-wrap items-center gap-3" data-tour="dashboard-filters">
