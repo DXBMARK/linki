@@ -134,12 +134,22 @@ try {
   }
   console.log("PASS: synthetic provider credential non-disclosure through native API");
   const loginRoute = base + "/api/accounts/secret-fixture/login";
-  assert.equal((await fetch(loginRoute,{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({step:"await"})})).status,401);
-  for(const data of [{},{step:"invalid"},{step:"verify",code:[]},{step:"await",password:"fixture"},{step:"start",email:"other@example.invalid",password:"fixture"}]){
-    const response=await context.request.post(loginRoute,{data});
-    assert.equal(response.status(),400,"invalid account login request denied before external activity");
+  const authRoute = base + "/api/accounts/secret-fixture/authenticate";
+  const officialRoute = base + "/api/linkedin/connect";
+  for (const route of [loginRoute, authRoute, officialRoute]) {
+    assert.equal((await fetch(route,{method:"POST",headers:{"content-type":"application/json"},body:"{}"})).status,401,"anonymous denied");
   }
-  console.log("PASS: synthetic account-login authentication and input validation; no external account contacted");
+  for (const route of [loginRoute, authRoute]) {
+    for (const data of [{},{step:"invalid"},{step:"verify",code:[]},{step:"await",password:"fixture"},{step:"start",email:"other@example.invalid",password:"fixture"}]) {
+      const response = await context.request.post(route,{data});
+      assert.equal(response.status(),410,"retired account login denied before external activity");
+    }
+  }
+  const status = await context.request.get(officialRoute);
+  assert.equal(status.status(),200);
+  assert.deepEqual(await status.json(),{configured:false,receipts:[]});
+  assert.equal((await context.request.post(officialRoute,{data:{accountId:"secret-fixture"},headers:{origin:base}})).status(),503,"unconfigured official sign-in fails closed");
+  console.log("PASS: account login routes retired; anonymous and unconfigured official sign-in denied; no external account contacted");
 
   await page.goto(base + "/contacts");
   await page.getByRole("heading", { name: "Contacts", exact: true }).waitFor();
