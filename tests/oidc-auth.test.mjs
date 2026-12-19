@@ -277,5 +277,62 @@ test('diagnostic mode captures sanitized 21-point OIDC outcomes without leaking 
     err=>oidcFailureReason(err)==='email_unverified',
   );
   assert.equal(strEv.userinfo_email_verified_type,'string');
-  assert.equal(strEv.userinfo_email_verified_val,'non_boolean');
+  assert.equal(strEv.userinfo_email_verified_val,'string_true');
+});
+
+test('NE-OPS-042-R5: exact observed LinkedIn response (ID token string email_verified + UserInfo boolean true) succeeds with debug ON/OFF parity',async()=>{
+  const {exchangeLinkedInCode,oidcFailureReason}=await moduleUnderTest();
+  const email='ownthereroomuk@example.invalid';
+  const expected={nonce:claims.nonce,email};
+  const makeProvider=(idPatch,infoPatch)=>async url=>{
+    if(url.endsWith('/accessToken'))return Response.json({access_token:'live-like-access',id_token:token({...claims,iss:'https://www.linkedin.com/oauth',nonce:undefined,email,...idPatch}),expires_in:5184000,scope:'email,openid,profile',token_type:'Bearer'});
+    if(url.endsWith('/jwks'))return Response.json({keys:[key]});
+    return Response.json({sub:claims.sub,email,...infoPatch});
+  };
+
+  // 1. Exact observed LinkedIn response: ID token has string "true" & no nonce; UserInfo has boolean true
+  for(const debugMode of [false,true]){
+    let diag=null;
+    const res=await exchangeLinkedInCode(config,'code-live',expected,makeProvider({email_verified:'true'},{email_verified:true}),now,debugMode?(d=>{diag=d;}):undefined);
+    assert.equal(res.sub,claims.sub);
+    assert.equal(res.email,email);
+    if(debugMode){
+      assert.equal(diag.id_email_verified_type,'string');
+      assert.equal(diag.id_email_verified_val,'string_true');
+      assert.equal(diag.userinfo_email_verified_type,'boolean');
+      assert.equal(diag.userinfo_email_verified_val,'true');
+      assert.equal(diag.sub_match,true);
+    }
+  }
+
+  // 2. Malformed ID token email_verified string with authoritative UserInfo boolean true -> succeeds; without UserInfo boolean true -> fails
+  for(const debugMode of [false,true]){
+    const res=await exchangeLinkedInCode(config,'code-malformed-id',expected,makeProvider({email_verified:'yes'},{email_verified:true}),now,debugMode?(()=>{}) :undefined);
+    assert.equal(res.sub,claims.sub);
+  }
+
+  // 3. Rejections with strict Debug ON/OFF parity:
+  const rejectCases=[
+    ['string false in ID token contradicts UserInfo true', {email_verified:'false'}, {email_verified:true}, 'email_unverified'],
+    ['boolean false in ID token contradicts UserInfo true', {email_verified:false}, {email_verified:true}, 'email_unverified'],
+    ['boolean false in UserInfo contradicts ID token true', {email_verified:true}, {email_verified:false}, 'email_unverified'],
+    ['string false in UserInfo rejected', {email_verified:true}, {email_verified:'false'}, 'email_unverified'],
+    ['string true in ID token without UserInfo boolean true rejected (no truthiness coercion)', {email_verified:'true'}, {email_verified:undefined}, 'email_unverified'],
+    ['malformed string in ID token without UserInfo boolean true rejected', {email_verified:'yes'}, {email_verified:undefined}, 'email_unverified'],
+    ['malformed string in UserInfo rejected even with ID token boolean true', {email_verified:true}, {email_verified:'yes'}, 'email_unverified'],
+    ['missing email_verified in both rejected', {email_verified:undefined}, {email_verified:undefined}, 'email_unverified'],
+    ['email mismatch in ID token rejected', {email:'other@example.invalid',email_verified:'true'}, {email_verified:true}, 'email_mismatch'],
+    ['subject mismatch between ID token and UserInfo rejected', {email_verified:'true'}, {sub:'different-sub',email_verified:true}, 'subject_mismatch'],
+  ];
+  for(const [label,idPatch,infoPatch,expectedReason] of rejectCases){
+    for(const debugMode of [false,true]){
+      await assert.rejects(
+        exchangeLinkedInCode(config,'code-rej',expected,makeProvider(idPatch,infoPatch),now,debugMode?(()=>{}) :undefined),
+        err=>{
+          assert.equal(oidcFailureReason(err),expectedReason,`${label} (debug=${debugMode})`);
+          return true;
+        },
+      );
+    }
+  }
 });

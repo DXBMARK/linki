@@ -105,7 +105,7 @@ const providerServer = http.createServer(async (req, res) => {
     res.writeHead(200, { "content-type": "application/json" });
     return res.end(JSON.stringify({
       access_token: "mock-access-token-" + code,
-      id_token: signIdToken({ nonce: entry.nonce }),
+      id_token: signIdToken({ nonce: entry.nonce, emailVerified: entry.idEmailVerified ?? true }),
       token_type: "Bearer",
       expires_in: 3600,
     }));
@@ -432,7 +432,7 @@ try {
     const s = u.searchParams.get("state");
     await stopNextApp();
     await startNextApp(nextPort);
-    issuedCodes.set("restart-code", { state: s, nonce: undefined });
+    issuedCodes.set("restart-code", { state: s, nonce: undefined, idEmailVerified: "true" });
     await page.goto(`${BASE_TLS}${OIDC_CONNECT_PATH}?code=restart-code&state=${encodeURIComponent(s)}`);
     await page.waitForURL(/linkedin=verified/);
     await ctx.close();
