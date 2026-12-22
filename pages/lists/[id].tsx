@@ -1,5 +1,6 @@
 import { linkiFetch, linkiPath } from "@/lib/app-path";
 import { useLinkedInAutomation } from "@/lib/use-linkedin-automation";
+import { importInBrowser, useLinkiExtension } from "@/lib/use-browser-import";
 import Head from "next/head";
 import { useState, useEffect, useRef } from "react";
 import { GetServerSideProps } from "next";
@@ -163,6 +164,8 @@ export default function ListDetailPage({
   const [importing, setImporting] = useState(false);
 
   const automation = useLinkedInAutomation();
+  const extension = useLinkiExtension(importSource === "sales_nav");
+  const importAccount = importForm.account_id || (extension ? "browser" : "");
   const [apolloLists, setApolloLists] = useState<{ id: string; name: string; count: number }[]>([]);
   const [apolloListsLoading, setApolloListsLoading] = useState(false);
   const [apolloListId, setApolloListId] = useState("");
@@ -369,7 +372,8 @@ export default function ListDetailPage({
 
   async function runImport(e: React.FormEvent) {
     e.preventDefault();
-    if (!importForm.account_id) { toast.error("Select an account"); return; }
+    if (!importAccount) { toast.error("Select an account"); return; }
+    if (importAccount === "browser") return runBrowserImport();
     setImporting(true);
     setImportJob(null);
     const res = await linkiFetch(`/api/lists/${initialList.id}/import`, {
@@ -391,6 +395,47 @@ export default function ListDetailPage({
     setShowImport(false);
     setImportSource("pick");
     startImportPoll();
+  }
+
+  // Reads the list in this browser's own LinkedIn tab, then stores the leads through Linki.
+  async function runBrowserImport() {
+    const url = importForm.sales_nav_url.trim();
+    const show = (change: { phase?: string; count?: number; total?: number; status?: string; error?: string | null }) =>
+      setImportJob((job) => ({
+        id: "browser", page: 0, total_pages: 0, imported: 0, skipped: 0, count: 0, total: 0, error: null, phase: "browser",
+        ...(job?.id === "browser" ? job : {}), status: "running", ...change,
+      }));
+    setImporting(true);
+    setImportJob(null);
+    try {
+      const allowed = await linkiFetch(`/api/lists/${initialList.id}/import-browser`);
+      const { limit, error } = await allowed.json();
+      if (!allowed.ok) throw new Error(error ?? "Import failed");
+      if (limit < 1) throw new Error("Today's import limit is used up. Try again tomorrow.");
+      setShowImport(false);
+      setImportSource("pick");
+      show({ count: 0, total: 0, error: null });
+      const { leads, total, page, error: stopped } = await importInBrowser(url, limit, ({ step, count, total }) =>
+        show({ phase: step === "reading" ? "browser" : step, ...(step === "reading" ? { count, total } : {}) }));
+      const res = await linkiFetch(`/api/lists/${initialList.id}/import-browser`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ url, leads, total, page, error: stopped ?? null }),
+      });
+      const saved = await res.json();
+      if (!res.ok) throw new Error(saved.error ?? "Import failed");
+      const listData = await linkiFetch(`/api/lists/${initialList.id}`).then((r) => r.json());
+      setTargets(listData.targets);
+      if (stopped) throw new Error(leads.length > 0 ? `${stopped} ${leads.length} leads were saved.` : stopped);
+      show({ status: "done", count: leads.length, total });
+      toast.success(`Read ${leads.length} leads: ${saved.imported} added, ${saved.skipped} already in this list and updated`);
+    } catch (failure) {
+      const error = failure instanceof Error ? failure.message : "Import failed";
+      show({ status: "error", error });
+      toast.error(error);
+    } finally {
+      setImporting(false);
+    }
   }
 
   function openApolloImport() {
@@ -595,6 +640,8 @@ export default function ListDetailPage({
         const scheduled = importJob.status === 'scheduled';
         const pct = importJob.total > 0 ? Math.round((importJob.count / importJob.total) * 100) : 0;
         const label = scheduled ? 'Queued — starting shortly…' :
+          importJob.phase === 'sign-in' ? 'Waiting for you to sign in on the LinkedIn tab…' :
+          importJob.phase === 'contract' ? 'Waiting for you to choose the Sales Navigator contract on the LinkedIn tab…' :
           importJob.phase === 'visiting' ? 'Visiting profiles…' :
           importJob.phase === 'enriching' ? 'Resolving profile URLs…' :
           'Scraping leads…';
@@ -616,7 +663,9 @@ export default function ListDetailPage({
               </div>
             )}
             <p className="text-xs text-base-content/40 mt-2">
-              This runs in the background — you can leave this page and come back.
+              {importJob.id === "browser"
+                ? "Linki is reading the list in a LinkedIn tab of this browser. Keep both tabs open."
+                : "This runs in the background — you can leave this page and come back."}
             </p>
           </div>
         );
@@ -1016,11 +1065,20 @@ export default function ListDetailPage({
               <>
                 <h3 className="font-semibold text-base mb-1">Import from Sales Navigator</h3>
                 <p className="text-base-content/50 text-xs mb-3">
-                  Paste a Sales Navigator people list URL. The selected account must be authenticated.
+                  {extension
+                    ? "Paste a Sales Navigator people list URL. Linki reads it in a LinkedIn tab of this browser, with the account you are signed in to."
+                    : "Paste a Sales Navigator people list URL. The selected account must be authenticated."}
                 </p>
+                {!extension && (
+                  <div className="bg-warning/10 border border-warning/20 rounded-lg p-3 mb-4 space-y-1 text-xs text-base-content/70">
+                    <p className="font-medium">Recommended: import through this browser</p>
+                    <p>LinkedIn may end a session used from the server. With the Linki extension the list is read in your own LinkedIn tab.</p>
+                    <p>Open chrome://extensions, turn on Developer mode, choose Load unpacked and select the <code>extension</code> folder of Linki. Then reload this page.</p>
+                  </div>
+                )}
                 <div className="bg-base-300/40 border border-base-300/60 rounded-lg p-3 mb-4 space-y-1.5 text-xs text-base-content/50">
                   <p className="font-medium text-base-content/70">What gets fetched and when</p>
-                  <p><span className="text-base-content/60">Now —</span> Basic profile data only (name, title, company, location). One page load per 25 contacts with ~90s gaps.</p>
+                  <p><span className="text-base-content/60">Now —</span> Basic profile data only (name, title, company, location). One page load per 25 contacts with {importAccount === "browser" ? "5s" : "~90s"} gaps.</p>
                   <p><span className="text-base-content/60">When a run starts —</span> LinkedIn URL resolved per contact right before first action.</p>
                   <p><span className="text-base-content/60">Before message —</span> Full Sales Nav profile (headline, positions) fetched for AI context.</p>
                   <p><span className="text-base-content/60">Before email —</span> Apollo enrichment runs to get email address + company data.</p>
@@ -1040,11 +1098,13 @@ export default function ListDetailPage({
                     <label className="label text-xs text-base-content/50 pb-1">Account to use</label>
                     <select
                       className="w-full px-3 py-1.5 rounded-lg text-sm bg-base-300 border border-base-300/80 text-base-content focus:outline-none focus:border-primary/50 cursor-pointer"
-                      value={importForm.account_id}
+                      value={importAccount}
                       onChange={(e) => setImportForm({ ...importForm, account_id: e.target.value })}
                       required
                     >
-                      <option value="">Select account...</option>
+                      {extension
+                        ? <option value="browser">This browser (Linki extension)</option>
+                        : <option value="">Select account...</option>}
                       {accounts.map((a) => (
                         <option key={a.id} value={a.id} disabled={!a.is_authenticated}>
                           {a.name} {!a.is_authenticated ? "(not authenticated)" : ""}

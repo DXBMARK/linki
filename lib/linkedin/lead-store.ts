@@ -1,8 +1,10 @@
 import type DatabaseType from "better-sqlite3";
 import { randomUUID } from "node:crypto";
 import type { ScrapedProfile } from "@/lib/linkedin/scraper";
+import type { BrowserImport } from "@/lib/linkedin/browser-leads";
 
-/** Save scraped leads to a list. A lead already known by its Sales Navigator ID is updated, never duplicated. */
+/** Save scraped leads to a list. A lead already known by its Sales Navigator ID is updated, never duplicated.
+ *  A detail this import did not see keeps the value already stored. */
 export function insertProfiles(db: DatabaseType.Database, listId: string, profiles: ScrapedProfile[]): { imported: number; skipped: number } {
   const insertTarget = db.prepare(
     `INSERT INTO targets (
@@ -16,17 +18,17 @@ export function insertProfiles(db: DatabaseType.Database, listId: string, profil
        first_name = excluded.first_name,
        last_name = excluded.last_name,
        full_name = excluded.full_name,
-       title = excluded.title,
-       company = excluded.company,
-       location = excluded.location,
-       degree = excluded.degree,
-       object_urn = excluded.object_urn,
-       summary = excluded.summary,
-       open_link = excluded.open_link,
-       company_industry = excluded.company_industry,
-       company_location = excluded.company_location,
-       tenure_months = excluded.tenure_months,
-       spotlight_badges = excluded.spotlight_badges`
+       title = COALESCE(excluded.title, targets.title),
+       company = COALESCE(excluded.company, targets.company),
+       location = COALESCE(excluded.location, targets.location),
+       degree = COALESCE(excluded.degree, targets.degree),
+       object_urn = COALESCE(excluded.object_urn, targets.object_urn),
+       summary = COALESCE(excluded.summary, targets.summary),
+       open_link = CASE WHEN excluded.object_urn IS NULL THEN targets.open_link ELSE excluded.open_link END,
+       company_industry = COALESCE(excluded.company_industry, targets.company_industry),
+       company_location = COALESCE(excluded.company_location, targets.company_location),
+       tenure_months = COALESCE(excluded.tenure_months, targets.tenure_months),
+       spotlight_badges = COALESCE(excluded.spotlight_badges, targets.spotlight_badges)`
   );
   const insertLink = db.prepare("INSERT OR IGNORE INTO list_targets (list_id, target_id) VALUES (?, ?)");
   const findTarget = db.prepare("SELECT id FROM targets WHERE linkedin_url = ?");
@@ -57,4 +59,18 @@ export function insertProfiles(db: DatabaseType.Database, listId: string, profil
     }
   })();
   return { imported, skipped };
+}
+
+/** Stores the leads and the import's own record together, including an import that stopped early. */
+export function saveBrowserImport(db: DatabaseType.Database, listId: string, read: BrowserImport): { importId: string; imported: number; skipped: number } {
+  const importId = randomUUID();
+  return db.transaction(() => {
+    const { imported, skipped } = insertProfiles(db, listId, read.profiles);
+    db.prepare(
+      `INSERT INTO list_imports (id, list_id, sales_nav_url, status, page, total_pages, count, total, imported, skipped, error, source, finished_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'browser', datetime('now'))`
+    ).run(importId, listId, read.url, read.error ? "error" : "done", read.page, Math.ceil(read.total / 25), read.profiles.length, read.total, imported, skipped, read.error);
+    db.prepare("UPDATE lists SET sales_nav_url = ? WHERE id = ?").run(read.url, listId);
+    return { importId, imported, skipped };
+  })();
 }

@@ -59,7 +59,7 @@ export function importedToday(db: DB): number {
   const row = db
     .prepare(
       `SELECT COALESCE(SUM(imported), 0) c FROM list_imports
-       WHERE status IN ('done', 'running') AND source = 'linkedin'
+       WHERE status IN ('done', 'running') AND source IN ('linkedin', 'browser')
          AND date(COALESCE(finished_at, started_at)) = date('now')`
     )
     .get() as { c: number };

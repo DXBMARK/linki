@@ -3,7 +3,8 @@ import assert from "node:assert/strict";
 import { DatabaseSync } from "node:sqlite";
 import { sessionStateFromInput, hasLinkedInSession, scopeSessionCookies } from "../lib/linkedin/session-cookies.ts";
 import { pauseLeftoverWorkOnce } from "../lib/linkedin/activation.ts";
-import { insertProfiles } from "../lib/linkedin/lead-store.ts";
+import { insertProfiles, saveBrowserImport } from "../lib/linkedin/lead-store.ts";
+import { readBrowserImport } from "../lib/linkedin/browser-leads.ts";
 import { salesNavPlace } from "../lib/linkedin/scraper.ts";
 
 const li_at = "A".repeat(60);
@@ -65,6 +66,36 @@ test("a lead keeps one record when its Sales Navigator link changes between impo
   assert.deepEqual(db.prepare("SELECT id, title, linkedin_url u FROM targets WHERE id = 'csv'").all().map(r => ({ ...r })), [{ id: "csv", title: "CEO", u: "https://www.linkedin.com/in/ACw_1" }]);
   assert.equal(db.prepare("SELECT count(*) n FROM targets").get().n, 2);
   db.close();
+});
+const LIST = "https://www.linkedin.com/sales/lists/people/7000000000000000001";
+const row = { url: "https://www.linkedin.com/sales/lead/ACw_1,NAME_SEARCH,new", name: "Amina Al Fixture", title: "Owner", company: null, location: "London", degree: 2 };
+test("leads read by the browser update known contacts without erasing stored details", () => {
+  const db = new DatabaseSync(":memory:");
+  const cols = "first_name,last_name,full_name,title,company,location,degree,object_urn,summary,open_link,company_industry,company_location,tenure_months,spotlight_badges";
+  db.exec(`CREATE TABLE lists (id TEXT PRIMARY KEY, sales_nav_url TEXT); INSERT INTO lists VALUES ('l', NULL);
+    CREATE TABLE targets (id TEXT PRIMARY KEY, linkedin_url TEXT UNIQUE, sales_nav_url TEXT, ${cols});
+    CREATE TABLE list_targets (list_id TEXT, target_id TEXT, PRIMARY KEY (list_id, target_id));
+    CREATE TABLE list_imports (id TEXT, list_id TEXT, sales_nav_url TEXT, status TEXT, page, total_pages, count, total, imported, skipped, error TEXT, source TEXT, finished_at TEXT);
+    INSERT INTO targets (id, linkedin_url, sales_nav_url, full_name, company, summary, object_urn, open_link)
+      VALUES ('known','https://www.linkedin.com/in/ACw_1','https://www.linkedin.com/sales/lead/ACw_1,NAME_SEARCH,old','A','Fixture Ltd','About','urn:1',1);`);
+  db.transaction = work => () => { db.exec("SAVEPOINT s"); try { const r = work(); db.exec("RELEASE s"); return r; } catch (e) { db.exec("ROLLBACK TO s; RELEASE s"); throw e; } };
+  const leads = [row, { ...row, url: "https://www.linkedin.com/sales/lead/ACw_2,NAME_SEARCH,new", name: "Mono" }];
+  const { imported, skipped } = saveBrowserImport(db, "l", readBrowserImport({ url: LIST, page: 1, total: 2, leads }));
+  assert.deepEqual([imported, skipped], [2, 0]);
+  assert.deepEqual({ ...db.prepare("SELECT full_name f, last_name l, title t, company c, summary s, object_urn u, open_link o, degree d FROM targets WHERE id = 'known'").get() },
+    { f: "Amina Al Fixture", l: "Al Fixture", t: "Owner", c: "Fixture Ltd", s: "About", u: "urn:1", o: 1, d: 2 });
+  saveBrowserImport(db, "l", readBrowserImport({ url: LIST, page: 1, total: 2, leads: [], error: "LinkedIn is signed out" }));
+  assert.deepEqual(db.prepare("SELECT status, count, imported, error, source FROM list_imports ORDER BY rowid").all().map(r => ({ ...r })),
+    [{ status: "done", count: 2, imported: 2, error: null, source: "browser" }, { status: "error", count: 0, imported: 0, error: "LinkedIn is signed out", source: "browser" }]);
+  db.close();
+});
+test("browser imports accept only plain lead rows from a lead list", () => {
+  const body = { url: LIST, page: 1, total: 1, leads: [row] };
+  assert.equal(readBrowserImport(body).profiles.length, 1);
+  for (const change of [{ url: "https://www.linkedin.com/in/a" }, { url: LIST + " x" }, { page: -1 }, { total: "1" }, { leads: [] }, { leads: "x" }, { leads: Array(1001).fill(row) }, { error: "x".repeat(501) },
+    ...[{ url: "javascript:alert(1)" }, { url: "https://evil.example/sales/lead/ACw_1,NAME_SEARCH,x" }, { url: row.url + "?a=1" }, { name: " " }, { name: 1 }, { title: "x".repeat(501) }, { company: {} }, { degree: 4 }].map(bad => ({ leads: [{ ...row, ...bad }] }))])
+    assert.equal(readBrowserImport({ ...body, ...change }), null, JSON.stringify(change).slice(0, 80));
+  for (const input of [null, "x", {}, { ...body, leads: [null] }]) assert.equal(readBrowserImport(input), null);
 });
 test("contract selection is not mistaken for a signed-out page", () => {
   for (const [url, place] of [["https://www.linkedin.com/sales/contract-chooser?accountId=1", "chooser"], ["https://www.linkedin.com/sales/login", "sign-in"],
