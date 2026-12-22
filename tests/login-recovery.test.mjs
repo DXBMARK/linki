@@ -136,7 +136,7 @@ test("boot reconciliation preserves canceled rows and resumable non-canceled row
   db.close();
 });
 
-async function classifierFixture(state, { pin = false, captcha = false, wrong = false } = {}) {
+async function classifierFixture(state, { pin = false, captcha = false, wrong = false, form = false } = {}) {
   const s = await readFile(new URL("../lib/linkedin/session.ts", import.meta.url), "utf8");
   const { stripTypeScriptTypes } = await import("node:module");
   const src = s.slice(s.indexOf("async function classifyLoginState("), s.indexOf("export async function startHeadlessLogin"));
@@ -147,7 +147,7 @@ async function classifierFixture(state, { pin = false, captcha = false, wrong = 
     () => state, "fixture-pin", { now: () => now }, { log: (...args) => logs.push(args.join(" ")) });
   const page = {
     url: () => "https://example.invalid/PRIVATE_FIXTURE",
-    locator: selector => ({ first: () => ({ count: async () => Number(pin), isVisible: async () => pin }), count: async () => Number(captcha) }),
+    locator: selector => selector.includes("password") ? { count: async () => Number(form) } : ({ first: () => ({ count: async () => Number(pin), isVisible: async () => pin }), count: async () => Number(captcha) }),
     getByText: () => ({ count: async () => Number(wrong) }),
     waitForTimeout: async ms => { now += ms; },
   };
@@ -162,6 +162,11 @@ test("unconfirmed authentication reports a bounded observation timeout without p
   assert.ok(now >= 20_000 && now <= 20_800);
   assert.match(logs.join(" "), /outcome=observation_timeout/);
   assert.doesNotMatch(JSON.stringify({ result, logs }), /PRIVATE_FIXTURE/);
+});
+
+test("a sign-in form left open is reported as a refused login", async () => {
+  const { result, logs } = await classifierFixture("other", { form: true });
+  assert.equal(result.status, "error"); assert.match(result.message, /Existing session/); assert.match(logs.join(" "), /form=open/);
 });
 
 test("an unidentified checkpoint never guesses app approval", async () => {
