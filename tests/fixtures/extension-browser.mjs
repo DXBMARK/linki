@@ -74,13 +74,13 @@ export async function browserWith({ total, signIn = "ready", appPort }) {
   if (!appPort) await linki.goto(LINKI);
   const run = (url, limit = 1000) => linki.evaluate(({ url, limit }) => new Promise(resolve => {
     const steps = [];
-    window.addEventListener("message", ({ data }) => {
-      if (data?.from !== "linki-extension") return;
+    window.addEventListener("message", ({ data, origin }) => {
+      if (origin !== location.origin || data?.from !== "linki-extension") return;
       if (data.type === "progress") steps.push(data.step);
       if (data.type === "done") resolve({ ...data, steps: [...new Set(steps)] });
     });
     window.postMessage({ from: "linki-page", type: "import", url, limit }, location.origin);
   }), { url, limit });
-  const linkedInTabs = () => context.pages().filter(page => page.url().includes("linkedin.com")).length;
+  const linkedInTabs = () => context.pages().filter(page => new URL(page.url()).hostname === "www.linkedin.com").length;
   return { context, linki, run, linkedInTabs };
 }

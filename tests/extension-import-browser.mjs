@@ -7,7 +7,7 @@ async function importsList() {
   const list = await browserWith({ total: 27 });
   try {
     const version = await list.linki.evaluate(() => new Promise(resolve => {
-      window.addEventListener("message", ({ data }) => { if (data?.type === "ready") resolve(data.version); });
+      window.addEventListener("message", ({ data, origin }) => { if (origin === location.origin && data?.type === "ready") resolve(data.version); });
       window.postMessage({ from: "linki-page", type: "ping" }, location.origin);
     }));
     assert.match(version, /^\d+\.\d+\.\d+$/);
