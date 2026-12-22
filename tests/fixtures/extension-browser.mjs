@@ -25,7 +25,7 @@ const fillRows = `const io = new IntersectionObserver(seen => { for (const { isI
   io.unobserve(td);
   const n = td.dataset.n, [, company, place] = td.parentElement.cells;
   td.querySelector("a").textContent = "Lead " + n;
-  td.insertAdjacentHTML("beforeend", "<div>" + degree + "</div><div>Saved Badge</div><div>Director " + n + "</div>");
+  td.insertAdjacentHTML("beforeend", "<div>" + document.querySelector("table").title + "</div><div>Saved Badge</div><div>Director " + n + "</div>");
   company.innerHTML = n % 2 ? "<div>Company " + n + "</div><div>Save</div>" : "Add Account";
   place.textContent = "London, England";
 } });
@@ -36,7 +36,7 @@ const listPage = (page, total, degree) => {
     const n = (page - 1) * 25 + i + 1;
     return `<tr style="height:200px"><td data-n="${n}"><a href="/sales/lead/ACwAAFIXTURE${n},NAME_SEARCH,tok${n}?_ntb=x"></a></td><td></td><td></td></tr>`;
   });
-  return html(`<button><b>${total}</b><div>Total results</div></button><table>${rows.join("")}</table><script>const degree = "${degree}"; ${fillRows}</script>`);
+  return html(`<button><b>${total}</b><div>Total results</div></button><table title="${degree}">${rows.join("")}</table><script>${fillRows}</script>`);
 };
 const forward = (path, ms) => html(`<main>Fixture</main><script>setTimeout(() => location.replace("${path}"), ${ms})</script>`);
 
@@ -59,7 +59,7 @@ export async function browserWith({ total, signIn = "ready", appPort, profile = 
     if (url.pathname === "/in/me/") return signedIn ? forward(`/in/${profile}/`, 300) : forward("/login", 0);
     if (url.pathname === "/login") { signedIn = true; return forward("/feed/", 3000); }
     if (url.pathname.startsWith("/in/")) return html("<h1>Profile</h1>");
-    if (url.pathname in counters) return html(`<main></main><script>setTimeout(() => { document.querySelector("main").innerHTML = ${JSON.stringify(counters[url.pathname])}; }, 500)</script>`);
+    if (url.pathname in counters) return html(`<main></main><template>${counters[url.pathname]}</template><script>setTimeout(() => document.querySelector("main").append(document.querySelector("template").content), 500)</script>`);
     // Signing in lands on the feed, so the extension has to open the list again itself.
     if (url.pathname === "/sales/login") { signedIn = true; return forward("/feed/", 3000); }
     return url.pathname === "/feed/" ? html("<main>Feed</main>") : null;
