@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { DatabaseSync } from "node:sqlite";
-import { sessionStateFromInput, hasLinkedInSession } from "../lib/linkedin/session-cookies.ts";
+import { sessionStateFromInput, hasLinkedInSession, scopeSessionCookies } from "../lib/linkedin/session-cookies.ts";
 import { pauseLeftoverWorkOnce } from "../lib/linkedin/activation.ts";
 import { insertProfiles } from "../lib/linkedin/lead-store.ts";
 import { salesNavPlace } from "../lib/linkedin/scraper.ts";
@@ -11,9 +11,17 @@ const li_at = "A".repeat(60);
 test("a pasted session becomes storage state with one secure session cookie", () => {
   const state = sessionStateFromInput({ li_at: ` "${li_at}" `, document_cookie: `li_at=other; JSESSIONID="ajax:1"; bcookie=v=2&x` });
   assert.deepEqual(state.cookies.map(c => [c.name, c.value]), [["li_at", li_at], ["JSESSIONID", '"ajax:1"'], ["bcookie", "v=2&x"]]);
-  assert.ok(state.cookies.every(c => c.domain === ".linkedin.com" && c.secure));
+  assert.ok(state.cookies.every(c => c.secure));
+  assert.deepEqual(state.cookies.map(c => c.domain), [".www.linkedin.com", ".www.linkedin.com", ".linkedin.com"]);
   assert.equal(state.cookies[0].httpOnly, true);
   assert.equal(hasLinkedInSession(state.cookies), true);
+});
+test("sessions saved on the parent domain move to the domain LinkedIn uses", () => {
+  const c = (name, domain, value = "old") => ({ name, domain, value });
+  const { cookies, origins } = scopeSessionCookies({ origins: [], cookies: [c("li_at", ".linkedin.com"), c("JSESSIONID", ".linkedin.com"), c("JSESSIONID", ".www.linkedin.com", "new"), c("bcookie", ".linkedin.com")] });
+  assert.deepEqual(cookies, [c("li_at", ".www.linkedin.com"), c("JSESSIONID", ".www.linkedin.com", "new"), c("bcookie", ".linkedin.com")]);
+  assert.deepEqual(origins, []);
+  assert.deepEqual(scopeSessionCookies({}), {});
 });
 test("malformed session input is refused", () => {
   for (const input of [null, "x", {}, { li_at: 1 }, { li_at: "short" }, { li_at: li_at + "; a=b" }, { li_at: li_at + "\nx" }, { li_at, document_cookie: [] }, { li_at, document_cookie: "x".repeat(16001) }])

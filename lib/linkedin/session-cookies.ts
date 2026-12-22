@@ -6,6 +6,21 @@ export type SessionCookie = {
 const VALUE = /^[\x21\x23-\x2b\x2d-\x3a\x3c-\x5b\x5d-\x7e]+$/;
 const NAME = /^[!#$%&'*+.^_`|~0-9A-Za-z-]{1,128}$/;
 
+// LinkedIn scopes these to www.linkedin.com. Stored on the parent domain they survive next to the
+// replacements LinkedIn sends, and every request then carries both values.
+const WWW_COOKIES = new Set(["li_at", "JSESSIONID", "li_a", "li_rm", "timezone", "li_theme", "li_theme_set"]);
+const WWW = ".www.linkedin.com";
+
+/** Move session cookies saved by earlier versions to the domain LinkedIn uses. */
+export function scopeSessionCookies<T extends { cookies?: { name: string; domain: string }[] }>(state: T): T {
+  if (!Array.isArray(state?.cookies)) return state;
+  const current = new Set(state.cookies.filter(c => c.domain.endsWith("www.linkedin.com")).map(c => c.name));
+  const cookies = state.cookies
+    .filter(c => !(WWW_COOKIES.has(c.name) && c.domain === ".linkedin.com" && current.has(c.name)))
+    .map(c => WWW_COOKIES.has(c.name) && c.domain === ".linkedin.com" ? { ...c, domain: WWW } : c);
+  return { ...state, cookies };
+}
+
 /** Build Playwright storage state from an operator-supplied session; null when malformed. */
 export function sessionStateFromInput(input: unknown): { cookies: SessionCookie[]; origins: [] } | null {
   if (!input || typeof input !== "object") return null;
@@ -14,7 +29,7 @@ export function sessionStateFromInput(input: unknown): { cookies: SessionCookie[
   const session = li_at.trim().replace(/^"(.*)"$/, "$1");
   if (session.length < 20 || session.length > 4096 || !VALUE.test(session)) return null;
   const cookie = (name: string, value: string, httpOnly: boolean): SessionCookie =>
-    ({ name, value, domain: ".linkedin.com", path: "/", expires: -1, httpOnly, secure: true, sameSite: "None" });
+    ({ name, value, domain: WWW_COOKIES.has(name) ? WWW : ".linkedin.com", path: "/", expires: -1, httpOnly, secure: true, sameSite: "None" });
   const cookies = new Map([["li_at", cookie("li_at", session, true)]]);
   for (const part of document_cookie.split(";")) {
     const at = part.indexOf("=");

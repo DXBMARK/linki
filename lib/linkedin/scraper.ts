@@ -326,6 +326,8 @@ export async function openSalesNavSearch<T>(page: Page, url: string, api: string
     if (got.data) return got.data;
 
     if (place === "sign-in") throw new Error(SESSION_ENDED);
+    // LinkedIn sends a page back to itself while it discards a session it no longer accepts.
+    if (place === "failed" && navError === "net::ERR_TOO_MANY_REDIRECTS") throw new Error(SESSION_ENDED);
     if (place === "failed") throw new Error(`LinkedIn page did not load (${navError || "network error"}). The saved session was kept.`);
     if (place === "chooser") throw new Error(contracts > 1
       ? `LinkedIn asks to choose between ${contracts} Sales Navigator contracts. The saved session was kept.`
@@ -333,7 +335,7 @@ export async function openSalesNavSearch<T>(page: Page, url: string, api: string
     if (apiStatus && apiStatus !== 200) throw new Error(`Sales Navigator refused the list (HTTP ${apiStatus}). The saved session was kept.`);
     throw new Error("Sales Navigator opened but did not return the list. The saved session was kept.");
   } catch (error) {
-    console.error(`[scraper] ${api} not received. Path: ${trail.slice(-12).join(" > ")} > at ${publicPath(page.url())}`);
+    console.error(`[scraper] ${api} not received. Path: ${trail.filter((step, i) => step !== trail[i - 1]).slice(-12).join(" > ")} > at ${publicPath(page.url())}`);
     throw error;
   } finally {
     page.off("response", onResponse);

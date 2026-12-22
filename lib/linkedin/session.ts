@@ -4,7 +4,7 @@ import { launchLinkedinBrowser } from "@/lib/linkedin/browser-launch";
 import { getDb } from "@/lib/db";
 import { encryptSecret, decryptSecret } from "@/lib/crypto";
 import { trustedLoginPage } from "@/lib/linkedin/login-policy";
-import { hasLinkedInSession } from "@/lib/linkedin/session-cookies";
+import { hasLinkedInSession, scopeSessionCookies } from "@/lib/linkedin/session-cookies";
 
 
 let browser: Browser | null = null;
@@ -65,7 +65,7 @@ async function createContext(accountId: string): Promise<BrowserContext> {
     let storageState: object | undefined;
     if (account.cookies_json) {
       try {
-        storageState = JSON.parse(decryptSecret(account.cookies_json)!);
+        storageState = scopeSessionCookies(JSON.parse(decryptSecret(account.cookies_json)!));
       } catch {
         // Invalid storage state — will need re-auth
       }
@@ -304,7 +304,12 @@ async function classifyLoginState(page: Page): Promise<LoginResult> {
     console.log("[login] outcome=untrusted_page");
     return { status: "error", message: "Unexpected authentication page. Check your account directly with LinkedIn." };
   }
-  console.log("[login] outcome=observation_timeout");
+  // Fixed labels only: the address itself can carry account data.
+  const formOpen = await page.locator("input[type='password']:visible").count().catch(() => 0);
+  console.log(`[login] outcome=observation_timeout form=${formOpen > 0 ? "open" : "closed"}`);
+  if (formOpen > 0) {
+    return { status: "error", message: "LinkedIn kept its sign-in form open: the password was not accepted, or LinkedIn wants a check this flow cannot show. Use Existing session instead. No automatic retry was sent." };
+  }
   return { status: "error", message: "LinkedIn did not confirm authentication within the observation window. Check your account directly with LinkedIn. No automatic retry was sent." };
 }
 
