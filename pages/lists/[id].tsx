@@ -206,6 +206,7 @@ export default function ListDetailPage({
     linkiFetch(`/api/lists/${initialList.id}/import-status`)
       .then((r) => r.json())
       .then((job) => {
+        if (job.status === 'error') { setImportJob(job); return; } // keep the last failure visible
         if (job.status && job.status !== 'idle' && job.status !== 'done' && job.status !== 'canceled') {
           setImportJob(job);
           setImporting(true);
@@ -620,6 +621,20 @@ export default function ListDetailPage({
           </div>
         );
       })()}
+      {!importing && importJob?.status === 'error' && (
+        <div role="alert" className="mb-4 p-4 rounded-lg bg-error/10 border border-error/20 text-sm">
+          <p className="font-medium text-error">Import failed</p>
+          {/re-authentication/i.test(importJob.error ?? "") ? (
+            <p className="mt-1 text-base-content/70">
+              LinkedIn did not open Sales Navigator with the saved session.{" "}
+              <Link href="/settings?tab=linkedin" className="link link-primary">Connect the LinkedIn session</Link>, then start the import again.
+              Official sign-in does not create this session.
+            </p>
+          ) : (
+            <p className="mt-1 text-base-content/70">{importJob.error ?? "The import did not complete."}</p>
+          )}
+        </div>
+      )}
       {importing && !importJob && (
         <div className="mb-4 p-4 rounded-lg bg-primary/10 border border-primary/20 flex items-center gap-2">
           <span className="loading loading-spinner loading-xs text-primary" />

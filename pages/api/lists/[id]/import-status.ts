@@ -33,7 +33,7 @@ export default function handler(req: NextApiRequest, res: NextApiResponse) {
   const current =
     batches.find((b) => b.status === "running") ??
     batches.find((b) => b.status === "scheduled") ??
-    batches[batches.length - 1];
+    batches.reduce((a, b) => (b.started_at > a.started_at ? b : a));
 
   // The daily cap + split-across-days plan is a LinkedIn-only concept — Apollo imports
   // page through the API in one uncapped job, so never show the cap banner for them.

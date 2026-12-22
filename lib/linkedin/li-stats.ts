@@ -14,50 +14,36 @@ export function parseObservedStat(value: string | undefined, pattern: RegExp): n
   return number;
 }
 
+const CONNECTIONS = /^(\d[\d,]*) connections?$/i;
+// LinkedIn shows "People 8"; older layouts showed "People (8)".
+export const PENDING = /^People\s*\(?(\d[\d,]*)\)?$/i;
+const PROFILE_VIEWS = /^(\d[\d,]*)\s+Profile viewers\b/i;
+
+/** Open a page and read one counter, waiting for it to render instead of guessing a delay. */
+async function readStat(page: Page, name: string, url: string, selector: string, pattern: RegExp): Promise<number> {
+  await page.goto(url, { waitUntil: "domcontentloaded", timeout: 30000 });
+  const deadline = Date.now() + 20_000;
+  let text: string | undefined;
+  while (!text && Date.now() < deadline) {
+    await page.waitForTimeout(500);
+    // A redirect can replace the page while it is being read; the next round reads the new one.
+    text = await page.evaluate(({ selector, source }) => {
+      const wanted = new RegExp(source, "i");
+      return [...document.querySelectorAll(selector)]
+        .map(el => ((el as HTMLElement).innerText ?? "").trim())
+        .find(t => t.length < 100 && wanted.test(t));
+    }, { selector, source: pattern.source }).catch(() => undefined);
+  }
+  if (!text) {
+    const at = new URL(page.url());
+    console.error(`[stats] ${name} not observed at ${at.host}${at.pathname}`);
+  }
+  return parseObservedStat(text, pattern);
+}
+
 export async function scrapeLinkedInStats(page: Page): Promise<LinkedInStats> {
-  // ── Connections ───────────────────────────────────────────
-  await page.goto("https://www.linkedin.com/mynetwork/invite-connect/connections/", {
-    waitUntil: "domcontentloaded",
-    timeout: 30000,
-  });
-  await page.waitForTimeout(2500);
-
-  const connectionsTexts = await page.evaluate(() =>
-    [...document.querySelectorAll("h1,h2,h3,span,p")]
-      .map(el => ((el as HTMLElement).innerText ?? "").trim())
-      .filter(t => /\d.*connection/i.test(t))
-  );
-  const connections = parseObservedStat(connectionsTexts.find(t => /^(\d[\d,]*) connections?$/i.test(t)), /^(\d[\d,]*) connections?$/i);
-
-  // ── Pending sent ──────────────────────────────────────────
-  await page.goto("https://www.linkedin.com/mynetwork/invitation-manager/sent/", {
-    waitUntil: "domcontentloaded",
-    timeout: 30000,
-  });
-  await page.waitForTimeout(2500);
-
-  const pendingTexts = await page.evaluate(() =>
-    [...document.querySelectorAll("button,a,span,h1,h2,h3")]
-      .map(el => ((el as HTMLElement).innerText ?? "").trim())
-      .filter(t => /People\s*\(\d+\)/i.test(t))
-  );
-  const pending = parseObservedStat(pendingTexts.find(t => /^People\s*\(\d[\d,]*\)$/i.test(t)), /^People\s*\((\d[\d,]*)\)$/i);
-
-  // ── Profile views ─────────────────────────────────────────
-  await page.goto("https://www.linkedin.com/analytics/profile-views/", {
-    waitUntil: "domcontentloaded",
-    timeout: 30000,
-  });
-  await page.waitForTimeout(3000);
-
-  const profileViewsTexts = await page.evaluate(() =>
-    [...document.querySelectorAll("*")]
-      .map(el => ((el as HTMLElement).innerText ?? "").trim())
-      .filter(t => /Profile viewers/i.test(t) && t.length < 100)
-  );
-  // The block looks like "185\n\nProfile viewers\n\n30% previous week"
-  const pvBlock = profileViewsTexts.find(t => /^\d[\d,]*\s+Profile viewers\b/i.test(t));
-  const profile_views = parseObservedStat(pvBlock, /^(\d[\d,]*)\s+Profile viewers\b/i);
-
+  const connections = await readStat(page, "connections", "https://www.linkedin.com/mynetwork/invite-connect/connections/", "h1,h2,h3,span,p", CONNECTIONS);
+  const pending = await readStat(page, "pending", "https://www.linkedin.com/mynetwork/invitation-manager/sent/", "button,a,span,h1,h2,h3", PENDING);
+  const profile_views = await readStat(page, "profile views", "https://www.linkedin.com/analytics/profile-views/", "*", PROFILE_VIEWS);
   return { connections, pending, profile_views };
 }
