@@ -330,6 +330,14 @@
       ]
     },
     {
+      "file": "pages/api/lists/[id]/import-browser.ts",
+      "example": "/api/lists/00000000-0000-4000-8000-000000000001/import-browser",
+      "normal": "normal deployment with LinkedIn automation enabled; trusted operator session (or explicitly approved internal service); JSON POST of lead rows only, never LinkedIn credentials or session values",
+      "dataOnly": [
+        "deny all"
+      ]
+    },
+    {
       "file": "pages/api/lists/[id]/import-csv.ts",
       "example": "/api/lists/00000000-0000-4000-8000-000000000001/import-csv",
       "normal": "trusted operator session (or explicitly approved internal service)",

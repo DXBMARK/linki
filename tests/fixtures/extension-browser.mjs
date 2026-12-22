@@ -1,0 +1,86 @@
+// Opens Chromium with the Linki browser extension. A local server plays LinkedIn with invented
+// leads, and every host name resolves to it, so no real site is ever contacted.
+import { execFileSync } from "node:child_process";
+import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { request } from "node:http";
+import { createServer } from "node:https";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { fileURLToPath } from "node:url";
+import { chromium } from "playwright";
+
+const extension = fileURLToPath(new URL("../../extension", import.meta.url));
+const tls = mkdtempSync(join(tmpdir(), "linki-extension-tls-"));
+execFileSync("openssl", ["req", "-x509", "-newkey", "rsa:2048", "-nodes", "-keyout", join(tls, "key"), "-out", join(tls, "crt"), "-days", "1", "-subj", "/CN=fixture"], { stdio: "ignore" });
+const [key, cert] = [readFileSync(join(tls, "key")), readFileSync(join(tls, "crt"))];
+rmSync(tls, { recursive: true });
+export const ORIGIN = "https://openenrich-staging.dxbmark.com";
+const LINKI = "https://openenrich-staging.dxbmark.com/leadops/linki/lists/fixture";
+export const LIST = "https://www.linkedin.com/sales/lists/people/7000000000000000001";
+const html = body => `<!doctype html><meta charset="utf-8"><title>Fixture</title>${body}`;
+
+// Rows are drawn empty and filled in once scrolled to, as the live list does.
+const fillRows = `const io = new IntersectionObserver(seen => { for (const { isIntersecting, target: td } of seen) {
+  if (!isIntersecting) continue;
+  io.unobserve(td);
+  const n = td.dataset.n, [, company, place] = td.parentElement.cells;
+  td.querySelector("a").textContent = "Lead " + n;
+  td.insertAdjacentHTML("beforeend", "<div>2nd</div><div>Saved Badge</div><div>Director " + n + "</div>");
+  company.innerHTML = n % 2 ? "<div>Company " + n + "</div><div>Save</div>" : "Add Account";
+  place.textContent = "London, England";
+} });
+document.querySelectorAll("td[data-n]").forEach(td => io.observe(td));`;
+const listPage = (page, total) => {
+  const count = Math.max(0, Math.min(25, total - (page - 1) * 25));
+  const rows = Array.from({ length: count }, (_, i) => {
+    const n = (page - 1) * 25 + i + 1;
+    return `<tr style="height:200px"><td data-n="${n}"><a href="/sales/lead/ACwAAFIXTURE${n},NAME_SEARCH,tok${n}?_ntb=x"></a></td><td></td><td></td></tr>`;
+  });
+  return html(`<button><b>${total}</b><div>Total results</div></button><table>${rows.join("")}</table><script>${fillRows}</script>`);
+};
+const forward = (path, ms) => html(`<main>Fixture</main><script>setTimeout(() => location.replace("${path}"), ${ms})</script>`);
+
+/** appPort: a running Linki that answers for the Linki host instead of the empty fixture page. */
+export async function browserWith({ total, signIn = "ready", appPort }) {
+  let signedIn = signIn === "ready";
+  const answer = url => {
+    if (url.hostname === new URL(LINKI).hostname) return html("<h1>Linki fixture</h1>");
+    if (url.hostname !== "www.linkedin.com") return null;
+    if (url.pathname.startsWith("/sales/lists/people/")) {
+      return signedIn ? listPage(Number(url.searchParams.get("page") ?? 1), total) : forward("/sales/login", 0);
+    }
+    // Signing in lands on the feed, so the extension has to open the list again itself.
+    if (url.pathname === "/sales/login") { signedIn = true; return forward("/feed/", 3000); }
+    return url.pathname === "/feed/" ? html("<main>Feed</main>") : null;
+  };
+  const server = createServer({ key, cert }, (req, res) => {
+    if (appPort && req.headers.host === new URL(ORIGIN).host) {
+      const upstream = request({ host: "127.0.0.1", port: appPort, path: req.url, method: req.method, headers: req.headers }, from => { res.writeHead(from.statusCode, from.headers); from.pipe(res); });
+      upstream.on("error", () => res.destroy());
+      return void req.pipe(upstream);
+    }
+    const page = answer(new URL(req.url, `https://${req.headers.host}`));
+    res.writeHead(page ? 200 : 404, { "content-type": "text/html" }).end(page ?? "");
+  });
+  await new Promise(done => server.listen(0, "127.0.0.1", done));
+  const context = await chromium.launchPersistentContext("", {
+    headless: true, ignoreHTTPSErrors: true, viewport: { width: 1200, height: 800 },
+    ...(process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH ? { executablePath: process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH } : { channel: "chromium" }),
+    args: [`--disable-extensions-except=${extension}`, `--load-extension=${extension}`, "--ignore-certificate-errors", `--host-resolver-rules=MAP * 127.0.0.1:${server.address().port}`],
+  });
+  context.on("close", () => server.close());
+  if (!context.serviceWorkers().length) await context.waitForEvent("serviceworker");
+  const linki = await context.newPage();
+  if (!appPort) await linki.goto(LINKI);
+  const run = (url, limit = 1000) => linki.evaluate(({ url, limit }) => new Promise(resolve => {
+    const steps = [];
+    window.addEventListener("message", ({ data }) => {
+      if (data?.from !== "linki-extension") return;
+      if (data.type === "progress") steps.push(data.step);
+      if (data.type === "done") resolve({ ...data, steps: [...new Set(steps)] });
+    });
+    window.postMessage({ from: "linki-page", type: "import", url, limit }, location.origin);
+  }), { url, limit });
+  const linkedInTabs = () => context.pages().filter(page => page.url().includes("linkedin.com")).length;
+  return { context, linki, run, linkedInTabs };
+}

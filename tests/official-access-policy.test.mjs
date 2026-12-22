@@ -17,7 +17,7 @@ test("the switch opens every gated operation together", () => enabled(() => {
     assert.equal(blockedLinkedInOperation("POST",path),false,path);
 }));
 test("legacy operations fail closed; official sign-in and local data operations remain available", () => {
-  for (const path of ["/api/accounts/a/login","/api/accounts/a/authenticate","/api/accounts/a/li-stats","/api/accounts/a/sync-accepted","/api/lists/a/import","/api/lists/a/enrich","/api/lists/a/sync-status","/api/targets/a/profile-scrape","/api/runs","/api/runs/a/start","/api/runs/a/retry","/api/runs/a/enroll"]) {
+  for (const path of ["/api/accounts/a/login","/api/accounts/a/authenticate","/api/accounts/a/li-stats","/api/accounts/a/sync-accepted","/api/lists/a/import","/api/lists/a/import-browser","/api/lists/a/enrich","/api/lists/a/sync-status","/api/targets/a/profile-scrape","/api/runs","/api/runs/a/start","/api/runs/a/retry","/api/runs/a/enroll"]) {
     assert.equal(blockedLinkedInOperation("POST",path),true,path);
     assert.equal(blockedLinkedInOperation("POST",path+"/"),true,path);
   }
