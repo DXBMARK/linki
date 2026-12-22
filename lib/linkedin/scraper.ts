@@ -13,7 +13,7 @@
  * salesApiProfiles per batch of 25 after scraping, using flagshipProfileUrl.
  * See docs/linkedin-api-learnings.md for the full investigation.
  */
-import type { BrowserContext, Page } from "playwright";
+import type { BrowserContext, Page, Response } from "playwright";
 
 export interface ScrapedProfile {
   salesNavUrn: string;
@@ -233,6 +233,113 @@ async function enrichWithFlagshipUrls(
   return urlMap;
 }
 
+/** The saved session no longer signs in: only this error may flag the account for reconnection. */
+export const SESSION_ENDED = "LinkedIn session has ended — re-authentication needed";
+
+const TOTAL_WAIT_MS = 60_000;
+const SIGN_IN_GRACE_MS = 12_000;
+const CHOOSER_GRACE_MS = 10_000;
+const RELOAD_AFTER_MS = 15_000;
+
+type Place = "sign-in" | "chooser" | "failed" | "sales" | "other";
+
+export function salesNavPlace(input: string): Place {
+  try {
+    const url = new URL(input);
+    if (url.protocol === "chrome-error:") return "failed";
+    if (url.protocol !== "https:" || url.hostname !== "www.linkedin.com") return "other";
+    if (/^\/(login|uas\/login|checkpoint|authwall|sales\/login)(\/|$)/.test(url.pathname)) return "sign-in";
+    if (/^\/sales\/contract-chooser(\/|$)/.test(url.pathname)) return "chooser";
+    return /^\/sales(\/|$)/.test(url.pathname) ? "sales" : "other";
+  } catch { return "other"; }
+}
+
+/** Host and path only: query strings can carry account identifiers. */
+function publicPath(input: string): string {
+  try { const url = new URL(input); return url.host + url.pathname; } catch { return "unknown"; }
+}
+
+/**
+ * Open a Sales Navigator page and wait for the search response it loads itself.
+ *
+ * A fresh session is first sent through /sales/login and /sales/contract-chooser, which forward
+ * to the requested page on their own when the account has one contract. Those pages are steps on
+ * the way, not proof of a dead session, so wait for the page to settle before judging it.
+ */
+export async function openSalesNavSearch<T>(page: Page, url: string, api: string): Promise<T> {
+  const got: { data?: T } = {};
+  let contracts = 0;
+  let apiStatus = 0;
+  let navError = "";
+  const trail: string[] = [];
+  const onResponse = async (response: Response) => {
+    const request = response.request();
+    if (request.isNavigationRequest() && request.frame() === page.mainFrame()) {
+      trail.push(`${response.status()} ${publicPath(response.url())}`);
+    } else if (!got.data && response.url().includes(api)) {
+      apiStatus = response.status();
+      if (apiStatus === 200) {
+        try { got.data = await response.json() as T; } catch { /* page moved on before the body was read */ }
+      }
+    }
+  };
+  const open = async () => {
+    navError = "";
+    // A redirect made by the page itself interrupts goto; the loop below decides the outcome.
+    await page.goto(url, { waitUntil: "domcontentloaded", timeout: 30_000 }).catch((error: Error) => {
+      navError = /net::[A-Z_]+/.exec(error.message)?.[0] ?? "navigation timeout";
+      trail.push(navError);
+    });
+  };
+
+  page.on("response", onResponse);
+  try {
+    const deadline = Date.now() + TOTAL_WAIT_MS;
+    let place: Place = "other", since = Date.now(), reloaded = false, chosen = false;
+    await open();
+    since = Date.now();
+    while (!got.data && Date.now() < deadline) {
+      const now = salesNavPlace(page.url());
+      if (now !== place) { place = now; since = Date.now(); }
+      const settled = Date.now() - since;
+      if (place === "sign-in" && settled > SIGN_IN_GRACE_MS) break;
+      if (place === "chooser" && settled > CHOOSER_GRACE_MS && !chosen) {
+        chosen = true;
+        const options = page.locator("main button:visible, main a[href]:visible");
+        contracts = await options.count().catch(() => 0);
+        trail.push(`contract options=${contracts}`);
+        if (contracts === 1) await options.first().click({ timeout: 5_000 }).catch(() => {});
+      }
+      if (!reloaded && (place === "failed" || settled > RELOAD_AFTER_MS)) {
+        // One more visit: the session cookies set by the redirects are now in place.
+        reloaded = true;
+        await page.waitForTimeout(3_000);
+        if (got.data) break;
+        await open();
+        since = Date.now();
+        continue;
+      }
+      if (reloaded && apiStatus && apiStatus !== 200 && settled > 5_000) break;
+      if (reloaded && (place === "failed" || (place === "chooser" && settled > CHOOSER_GRACE_MS))) break;
+      await page.waitForTimeout(500);
+    }
+    if (got.data) return got.data;
+
+    if (place === "sign-in") throw new Error(SESSION_ENDED);
+    if (place === "failed") throw new Error(`LinkedIn page did not load (${navError || "network error"}). The saved session was kept.`);
+    if (place === "chooser") throw new Error(contracts > 1
+      ? `LinkedIn asks to choose between ${contracts} Sales Navigator contracts. The saved session was kept.`
+      : "LinkedIn did not open a Sales Navigator contract for this account. The saved session was kept.");
+    if (apiStatus && apiStatus !== 200) throw new Error(`Sales Navigator refused the list (HTTP ${apiStatus}). The saved session was kept.`);
+    throw new Error("Sales Navigator opened but did not return the list. The saved session was kept.");
+  } catch (error) {
+    console.error(`[scraper] ${api} not received. Path: ${trail.slice(-12).join(" > ")} > at ${publicPath(page.url())}`);
+    throw error;
+  } finally {
+    page.off("response", onResponse);
+  }
+}
+
 export interface ImportProgress {
   phase: 'scraping' | 'enriching' | 'visiting';
   page?: number;
@@ -284,30 +391,13 @@ export async function scrapeNavigatorList(
 
   const page = await ctx.newPage();
   let knownTotal = 0;
-  let intercepted: FlatResponse | null = null;
-
-  const waitForIntercept = async (url: string, waitMs: number): Promise<FlatResponse | null> => {
-    intercepted = null;
-    page.removeAllListeners("response");
-    page.on("response", async (response) => {
-      if (intercepted) return;
-      if (response.url().includes("salesApiPeopleSearch") && response.status() === 200) {
-        try { intercepted = await response.json() as FlatResponse; } catch { /* ignore */ }
-      }
-    });
-    await page.goto(url, { waitUntil: "domcontentloaded", timeout: 30000 });
-    await page.waitForTimeout(waitMs);
-    return intercepted;
-  };
+  const load = (n: number) => openSalesNavSearch<FlatResponse>(page, buildUrl(n), "salesApiPeopleSearch");
 
   // First page of the window
-  const firstData = await waitForIntercept(buildUrl(startPage), 15000);
-  if (!firstData) {
-    const finalUrl = page.url();
-    console.error(`[scraper] no intercept after 15s. Final URL: ${finalUrl}`);
-    await page.close();
-    throw new Error("No data intercepted from Sales Nav — session may need re-authentication");
-  }
+  const firstData = await load(startPage).catch(async (error: unknown) => {
+    await page.close().catch(() => {});
+    throw error;
+  });
 
   knownTotal = firstData.paging?.total ?? 0;
   const firstNew: SalesProfile[] = [];
@@ -332,10 +422,10 @@ export async function scrapeNavigatorList(
     await page.waitForTimeout(delayMs);
     if (isCanceled && (await isCanceled())) break;
 
-    let pageData = await waitForIntercept(buildUrl(pageNum), 15000);
+    let pageData = await load(pageNum).catch(() => null);
     if (!pageData || (pageData.elements?.length ?? 0) === 0) {
-      console.log(`[scraper] page ${pageNum} empty on first try — retrying with 15s wait`);
-      pageData = await waitForIntercept(buildUrl(pageNum), 15000);
+      console.log(`[scraper] page ${pageNum} empty on first try — retrying`);
+      pageData = await load(pageNum).catch(() => null);
     }
     const pageNew: SalesProfile[] = [];
     if (pageData) {
@@ -379,26 +469,13 @@ export async function scrapeSavedSearch(
   const page = await ctx.newPage();
   let knownTotal = 0;
 
-  const waitForIntercept = async (url: string, waitMs: number): Promise<FlatResponse | null> => {
-    let intercepted: FlatResponse | null = null;
-    page.removeAllListeners("response");
-    page.on("response", async (response) => {
-      if (intercepted) return;
-      if (response.url().includes("salesApiLeadSearch") && response.status() === 200) {
-        try { intercepted = await response.json() as FlatResponse; } catch { /* ignore */ }
-      }
-    });
-    await page.goto(url, { waitUntil: "domcontentloaded", timeout: 30000 });
-    await page.waitForTimeout(waitMs);
-    return intercepted;
-  };
+  const load = (n: number) => openSalesNavSearch<FlatResponse>(page, buildUrl(n), "salesApiLeadSearch");
 
   // First page of the window
-  const firstData = await waitForIntercept(buildUrl(startPage), 15000);
-  if (!firstData) {
-    await page.close();
-    throw new Error("No data intercepted from saved search — session may need re-authentication");
-  }
+  const firstData = await load(startPage).catch(async (error: unknown) => {
+    await page.close().catch(() => {});
+    throw error;
+  });
 
   knownTotal = firstData.paging?.total ?? 0;
   const firstNew: SalesProfile[] = [];
@@ -423,10 +500,10 @@ export async function scrapeSavedSearch(
     await page.waitForTimeout(delayMs);
     if (isCanceled && (await isCanceled())) break;
 
-    let pageData = await waitForIntercept(buildUrl(pageNum), 15000);
+    let pageData = await load(pageNum).catch(() => null);
     if (!pageData || (pageData.elements?.length ?? 0) === 0) {
-      console.log(`[scraper:saved-search] page ${pageNum} empty on first try — retrying with 15s wait`);
-      pageData = await waitForIntercept(buildUrl(pageNum), 15000);
+      console.log(`[scraper:saved-search] page ${pageNum} empty on first try — retrying`);
+      pageData = await load(pageNum).catch(() => null);
     }
     const pageNew: SalesProfile[] = [];
     if (pageData) {
