@@ -1,4 +1,6 @@
 import { linkiFetch, linkiPath, managementOnlyUi } from "@/lib/app-path";
+import { useLinkedInAutomation } from "@/lib/use-linkedin-automation";
+import { LinkedInSessionModal } from "@/components/settings/LinkedInSessionModal";
 import Head from "next/head";
 import { useState, useEffect, useSyncExternalStore, useRef } from "react";
 import { useRouter } from "next/router";
@@ -236,6 +238,8 @@ function LinkedInTab({ initialAccounts }: { initialAccounts: LiAccount[] }) {
   const [authModal, setAuthModal] = useState<string | null>(null);
   const [authLoading, setAuthLoading] = useState(false);
   const [authError, setAuthError] = useState("");
+  const [sessionAccount, setSessionAccount] = useState<LiAccount | null>(null);
+  const automation = useLinkedInAutomation();
   const [officialStatus, setOfficialStatus] = useState<{ configured: boolean; receipts: { account_id: string; verified_at: number }[] } | null>(null);
   const loginInFlight = useRef(false);
   const router = useRouter();
@@ -352,7 +356,7 @@ function LinkedInTab({ initialAccounts }: { initialAccounts: LiAccount[] }) {
       {router.query.linkedin === "denied" && <p role="alert" className="text-warning text-sm mb-3">LinkedIn sign-in was canceled or denied.</p>}
       {router.query.linkedin === "failed" && <p role="alert" className="text-error text-sm mb-3">LinkedIn sign-in could not be verified. No session was marked authenticated. {typeof router.query.reason === "string" && /^[a-z_]{1,40}$/.test(router.query.reason) && <span>Reason: {router.query.reason}</span>}</p>}
       <div className="flex items-center justify-between mb-4">
-        <p className="text-sm text-base-content/50">LinkedIn accounts · official sign-in does not grant Sales Navigator access</p>
+        <p className="text-sm text-base-content/50">LinkedIn accounts · connect a session for Sales Navigator, sync and campaigns</p>
         <button
           className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-sm font-medium bg-primary text-primary-content hover:bg-primary/90 transition-colors"
           onClick={openCreate}
@@ -386,9 +390,12 @@ function LinkedInTab({ initialAccounts }: { initialAccounts: LiAccount[] }) {
                   </span>
                 ) : null}
                 <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-xs font-medium bg-base-300 text-base-content/60">
-                  {a.is_authenticated ? "Legacy session (unverified)" : "No legacy session"}
+                  {a.is_authenticated ? "Session saved" : "No session"}
                 </span>
                 {officialStatus?.receipts.some(r => r.account_id === a.id) && <span className="text-xs text-success" title="Historical sign-in receipt; no active API access established">Official sign-in recorded</span>}
+                {automation && <button type="button" className="btn btn-primary btn-xs" data-linki-external="" onClick={() => setSessionAccount(a)}>
+                  {a.is_authenticated ? "Reconnect session" : "Connect session"}
+                </button>}
                 <button
                   className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-medium bg-primary/10 text-primary border border-primary/20 hover:bg-primary/20 transition-colors"
                   data-linki-external="" onClick={() => openAuthModal(a)}
@@ -510,6 +517,9 @@ function LinkedInTab({ initialAccounts }: { initialAccounts: LiAccount[] }) {
           <div className="modal-backdrop" onClick={() => setShowModal(false)} />
         </div>
       )}
+
+      {sessionAccount && <LinkedInSessionModal account={sessionAccount} onClose={() => setSessionAccount(null)}
+        onConnected={() => { setSessionAccount(null); void refresh().catch(() => toast.error("Could not refresh accounts")); }} />}
 
       {/* Auth modal */}
       {authModal && (

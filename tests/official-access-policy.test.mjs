@@ -2,12 +2,22 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { linkedinBrowserAutomationAvailable, requireLinkedInBrowserAutomation, blockedLinkedInOperation } from "../lib/linkedin/access-policy.ts";
-test("official sign-in cannot enable legacy browser automation", () => {
-  assert.equal(linkedinBrowserAutomationAvailable(), false);
-  assert.throws(requireLinkedInBrowserAutomation, /approved official API/);
+delete process.env.LINKI_LINKEDIN_AUTOMATION;
+const enabled = work => { process.env.LINKI_LINKEDIN_AUTOMATION = "enabled"; try { work(); } finally { delete process.env.LINKI_LINKEDIN_AUTOMATION; } };
+test("automation is off unless the server opts in with the exact value", () => {
+  for (const value of [undefined, "", "1", "true", "ENABLED", "enabled "]) {
+    if (value === undefined) delete process.env.LINKI_LINKEDIN_AUTOMATION; else process.env.LINKI_LINKEDIN_AUTOMATION = value;
+    assert.equal(linkedinBrowserAutomationAvailable(), false, String(value));
+    assert.throws(requireLinkedInBrowserAutomation, /turned off/);
+  }
+  enabled(() => { assert.equal(linkedinBrowserAutomationAvailable(), true); requireLinkedInBrowserAutomation(); });
 });
+test("the switch opens every gated operation together", () => enabled(() => {
+  for (const path of ["/api/accounts/a/login","/api/accounts/a/authenticate","/api/accounts/a/li-stats","/api/lists/a/import","/api/targets/a/profile-scrape","/api/runs","/api/runs/a/start"])
+    assert.equal(blockedLinkedInOperation("POST",path),false,path);
+}));
 test("legacy operations fail closed; official sign-in and local data operations remain available", () => {
-  for (const path of ["/api/accounts/a/li-stats","/api/accounts/a/sync-accepted","/api/lists/a/import","/api/lists/a/enrich","/api/lists/a/sync-status","/api/targets/a/profile-scrape","/api/runs","/api/runs/a/start","/api/runs/a/retry","/api/runs/a/enroll"]) {
+  for (const path of ["/api/accounts/a/login","/api/accounts/a/authenticate","/api/accounts/a/li-stats","/api/accounts/a/sync-accepted","/api/lists/a/import","/api/lists/a/enrich","/api/lists/a/sync-status","/api/targets/a/profile-scrape","/api/runs","/api/runs/a/start","/api/runs/a/retry","/api/runs/a/enroll"]) {
     assert.equal(blockedLinkedInOperation("POST",path),true,path);
     assert.equal(blockedLinkedInOperation("POST",path+"/"),true,path);
   }

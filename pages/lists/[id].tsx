@@ -1,5 +1,5 @@
 import { linkiFetch, linkiPath } from "@/lib/app-path";
-import { linkedinBrowserAutomationAvailable } from "@/lib/linkedin/access-policy";
+import { useLinkedInAutomation } from "@/lib/use-linkedin-automation";
 import Head from "next/head";
 import { useState, useEffect, useRef } from "react";
 import { GetServerSideProps } from "next";
@@ -162,6 +162,7 @@ export default function ListDetailPage({
   });
   const [importing, setImporting] = useState(false);
 
+  const automation = useLinkedInAutomation();
   const [apolloLists, setApolloLists] = useState<{ id: string; name: string; count: number }[]>([]);
   const [apolloListsLoading, setApolloListsLoading] = useState(false);
   const [apolloListId, setApolloListId] = useState("");
@@ -526,7 +527,7 @@ export default function ListDetailPage({
               : `${targets.length}`} leads
           </span>
           {initialList.sales_nav_url && (
-            <button className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-sm font-medium text-base-content/60 hover:text-base-content hover:bg-base-300/50 transition-colors" data-linki-external="" disabled={!linkedinBrowserAutomationAvailable()} title="Requires approved LinkedIn data API access" onClick={() => setShowSync(true)}>
+            <button className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-sm font-medium text-base-content/60 hover:text-base-content hover:bg-base-300/50 transition-colors" data-linki-external="" disabled={!automation} onClick={() => setShowSync(true)}>
               <RiRefreshLine size={15} /> Sync Status
             </button>
           )}
@@ -956,12 +957,12 @@ export default function ListDetailPage({
                   <button
                     type="button"
                     className="flex items-start gap-3 p-3 rounded-lg border border-base-300/60 hover:border-primary/50 hover:bg-base-300/30 transition-colors text-left"
-                    data-linki-external="" disabled={!linkedinBrowserAutomationAvailable()} onClick={() => setImportSource("sales_nav")}
+                    data-linki-external="" disabled={!automation} onClick={() => setImportSource("sales_nav")}
                   >
                     <RiSearchLine size={18} className="text-primary mt-0.5" />
                     <span>
                       <span className="block text-sm font-medium">Sales Navigator search</span>
-                      <span className="block text-xs text-base-content/50 mt-0.5">Unavailable: separately approved LinkedIn data API access is required.</span>
+                      <span className="block text-xs text-base-content/50 mt-0.5">{automation ? "Paste a lead list or saved search link." : "LinkedIn automation is off on this server."}</span>
                     </span>
                   </button>
                   <button

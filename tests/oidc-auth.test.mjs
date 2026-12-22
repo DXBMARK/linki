@@ -63,12 +63,17 @@ test('provider response binds verified email and userinfo subject; no token leak
   }
   await assert.rejects(exchangeLinkedInCode(config,'fixture-code',expected,async()=>new Response('bad gateway',{status:502}),now));
 });
-test('URL without provider evidence never proves legacy login; saved state cannot elevate auth',async()=>{
+test('a signed-in URL without a session cookie never saves a login; saved state cannot elevate auth',async()=>{
   const s=readFileSync(new URL('../lib/linkedin/session.ts',import.meta.url),'utf8');
-  const p=readFileSync(new URL('../lib/linkedin/login-policy.ts',import.meta.url),'utf8');
-  const trust=new Function(stripTypeScriptTypes(p.slice(p.indexOf('export function trustedLoginPage'),p.indexOf('const accountLoginAction')).replace('export function','function'))+';return trustedLoginPage;')();
-  const fn=new Function('trustedLoginPage','PIN_SELECTOR',stripTypeScriptTypes(s.slice(s.indexOf('async function classifyLoginState'),s.indexOf('export async function startHeadlessLogin')))+';return classifyLoginState;')(trust,'fixture');
-  assert.notEqual((await fn({url:()=> 'https://www.linkedin.com/feed/'})).status,'authenticated');
+  const {hasLinkedInSession}=await import('../lib/linkedin/session-cookies.ts');
+  let writes=0;
+  const persist=new Function('hasLinkedInSession','getDb','encryptSecret','closeSession',stripTypeScriptTypes(s.slice(s.indexOf('async function persistLogin'),s.indexOf('/**',s.indexOf('async function persistLogin'))))+';return persistLogin;')(
+    hasLinkedInSession,()=>({prepare:()=>({run:()=>{writes++;}})}),x=>x,async()=>{});
+  const ctx=cookies=>({storageState:async()=>({cookies})});
+  await assert.rejects(persist('a',ctx([{name:'bcookie',value:'v',domain:'.linkedin.com'}])),/did not issue a session/);
+  assert.equal(writes,0);
+  await persist('a',ctx([{name:'li_at',value:'v',domain:'.www.linkedin.com'}]));
+  assert.equal(writes,1);
   const save=s.slice(s.indexOf('export async function saveSessionState'),s.indexOf('export async function closeSession'));
   assert.doesNotMatch(save,/is_authenticated\s*=\s*1/);
 });

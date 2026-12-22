@@ -29,6 +29,8 @@ on:
       - 'tests/login-recovery.test.mjs'
       - 'tests/oidc-auth.test.mjs'
       - 'tests/official-access-policy.test.mjs'
+      - 'tests/linkedin-automation.test.mjs'
+      - 'tests/sales-nav-import-browser.mjs'
       - 'lib/linkedin/access-policy.ts'
       - 'lib/linkedin/oidc.ts'
       - 'lib/linkedin/li-stats.ts'
@@ -66,6 +68,8 @@ on:
       - 'tests/login-recovery.test.mjs'
       - 'tests/oidc-auth.test.mjs'
       - 'tests/official-access-policy.test.mjs'
+      - 'tests/linkedin-automation.test.mjs'
+      - 'tests/sales-nav-import-browser.mjs'
       - 'lib/linkedin/access-policy.ts'
       - 'lib/linkedin/oidc.ts'
       - 'lib/linkedin/li-stats.ts'
@@ -93,7 +97,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          node --test tests/browser-launch-policy.test.mjs tests/stats-sync.test.mjs tests/login-recovery.test.mjs tests/oidc-auth.test.mjs tests/official-access-policy.test.mjs tests/list-summaries.test.mjs integrations/staging-ingress/private-linki-proxy.test.cjs
+          node --test tests/browser-launch-policy.test.mjs tests/stats-sync.test.mjs tests/login-recovery.test.mjs tests/oidc-auth.test.mjs tests/official-access-policy.test.mjs tests/linkedin-automation.test.mjs tests/list-summaries.test.mjs integrations/staging-ingress/private-linki-proxy.test.cjs
           policy="$RUNNER_TEMP/playwright-seccomp.json"
           curl --fail --silent --show-error --location --retry 3 -o "$policy" https://raw.githubusercontent.com/microsoft/playwright/v1.66.0/utils/docker/seccomp_profile.json
           echo "cc3e61cabda6bbc1e53e54d27ba4d55a9d3be829b6dd1a596f4a7b31b1cc7849  $policy" | sha256sum -c -
@@ -155,6 +159,7 @@ jobs:
           docker run --rm "${flags[@]}" -e LINKI_TEST_BASE_PATH=/leadops/linki linki-debian:candidate node tests/data-only-app-smoke.mjs
           docker run --rm "${flags[@]}" linki-debian:candidate node tests/native-prefix-browser.mjs
           docker run --rm "${flags[@]}" linki-debian:candidate node tests/oidc-proxy-browser.mjs
+          docker run --rm "${flags[@]}" linki-debian:candidate node tests/sales-nav-import-browser.mjs
           runtime=$(docker run -d "${flags[@]}" --mount "type=volume,source=$state,target=/data" -e LINKI_BASE_PATH=/leadops/linki -e LINKI_DEPLOYMENT_PROFILE=normal -e LINKI_DB_PATH=/data/linki.db -e NEXTAUTH_URL=http://127.0.0.1:3000/leadops/linki/api/auth -e NEXTAUTH_SECRET="$(openssl rand -hex 32)" linki-debian:candidate node node_modules/next/dist/bin/next start --hostname 127.0.0.1)
           ready() {
             for i in $(seq 1 60); do

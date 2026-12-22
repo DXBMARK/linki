@@ -10,16 +10,17 @@ test("official sign-in checks gateway response before parsing and always resets 
   assert.match(handler,/target\.origin !== "https:\/\/www\.linkedin\.com"/);
   assert.doesNotMatch(handler,/loginForm|authForm|step: "start"|li_at/);
 });
-test("retired credential and cookie APIs refuse all submissions without parsing or browser work", async () => {
+test("credential and session routes pass the operator gate before reading the body", async () => {
   for (const path of ["login","authenticate"]) {
-    const {default:handler,config}=await import(`../pages/api/accounts/[id]/${path}.ts`);
-    assert.equal(config.api.bodyParser,false);
-    const req={method:"POST",get body(){throw Error("must not read credentials")}};
-    let status,body;
-    handler(req,{setHeader(){},status(n){status=n;return this},json(x){body=x}});
-    assert.equal(status,410);
-    assert.match(body.error,/official LinkedIn/);
+    const src=await readFile(new URL(`../pages/api/accounts/[id]/${path}.ts`,import.meta.url),"utf8");
+    const gate=src.indexOf("await accountOperatorRequest(req, res)");
+    assert.ok(gate>0 && gate<src.indexOf("req.body"),path);
+    assert.match(src,/if \(!operator\) return;/);
   }
+  const gate=await readFile(new URL("../lib/linkedin/operator-request.ts",import.meta.url),"utf8");
+  assert.match(gate,/linkedinBrowserAutomationAvailable\(\)/);
+  assert.match(gate,/req\.headers\.authorization\) return deny\(401/);
+  assert.match(gate,/SELECT id FROM users WHERE id = \?/);
 });
 test("restarted imports with a cancel request remain canceled",async()=>{
   const s=await readFile(new URL("../lib/import-jobs.ts",import.meta.url),"utf8");
@@ -170,13 +171,13 @@ test("an unidentified checkpoint never guesses app approval", async () => {
   assert.match(logs.join(" "), /outcome=unconfirmed_checkpoint/);
 });
 
-test("explicit challenge and untrusted outcomes remain fail closed", async () => {
+test("page outcomes are classified without exposing page data", async () => {
   for (const [state, options, expected] of [
     ["checkpoint", { pin: true }, "otp"],
     ["checkpoint", { captcha: true }, "captcha"],
     ["untrusted", { pin: true }, "error"],
     ["other", { wrong: true }, "error"],
-    ["authenticated", {}, "error"],
+    ["authenticated", {}, "authenticated"],
   ]) {
     const { result, logs } = await classifierFixture(state, options);
     assert.equal(result.kind || result.status, expected);
