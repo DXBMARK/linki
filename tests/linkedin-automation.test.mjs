@@ -3,8 +3,9 @@ import assert from "node:assert/strict";
 import { DatabaseSync } from "node:sqlite";
 import { sessionStateFromInput, hasLinkedInSession, scopeSessionCookies } from "../lib/linkedin/session-cookies.ts";
 import { pauseLeftoverWorkOnce } from "../lib/linkedin/activation.ts";
-import { insertProfiles, saveBrowserImport } from "../lib/linkedin/lead-store.ts";
+import { insertProfiles, saveBrowserImport, saveBrowserSync } from "../lib/linkedin/lead-store.ts";
 import { readBrowserImport } from "../lib/linkedin/browser-leads.ts";
+import { readBrowserStats, saveBrowserStats } from "../lib/linkedin/browser-stats.ts";
 import { salesNavPlace } from "../lib/linkedin/scraper.ts";
 
 const li_at = "A".repeat(60);
@@ -96,6 +97,37 @@ test("browser imports accept only plain lead rows from a lead list", () => {
     ...[{ url: "javascript:alert(1)" }, { url: "https://evil.example/sales/lead/ACw_1,NAME_SEARCH,x" }, { url: row.url + "?a=1" }, { name: " " }, { name: 1 }, { title: "x".repeat(501) }, { company: {} }, { degree: 4 }].map(bad => ({ leads: [{ ...row, ...bad }] }))])
     assert.equal(readBrowserImport({ ...body, ...change }), null, JSON.stringify(change).slice(0, 80));
   for (const input of [null, "x", {}, { ...body, leads: [null] }]) assert.equal(readBrowserImport(input), null);
+});
+test("a list sync updates only the leads of that list and dates new connections once", () => {
+  const db = new DatabaseSync(":memory:");
+  db.exec(`CREATE TABLE targets (id TEXT PRIMARY KEY, sales_nav_url TEXT, degree INTEGER, connected_at TEXT); CREATE TABLE list_targets (list_id TEXT, target_id TEXT);
+    INSERT INTO targets VALUES ('a','https://www.linkedin.com/sales/lead/ACw_1,NAME_SEARCH,old',2,NULL),('b','https://www.linkedin.com/sales/lead/ACw_2,NAME_SEARCH,old',1,'2026-01-01'),('c','https://www.linkedin.com/sales/lead/ACw_3,NAME_SEARCH,old',2,NULL);
+    INSERT INTO list_targets VALUES ('l','a'),('l','b'),('other','c');`);
+  db.transaction = work => () => work();
+  const leads = [1, 2, 3].map(n => ({ ...row, url: `https://www.linkedin.com/sales/lead/ACw_${n},NAME_SEARCH,new`, degree: 1 }));
+  const read = readBrowserImport({ url: LIST, page: 1, total: 3, leads });
+  assert.deepEqual(saveBrowserSync(db, "l", read), { updated: 2, accepted: 1, unknown: 1 });
+  assert.deepEqual(saveBrowserSync(db, "l", read), { updated: 2, accepted: 0, unknown: 1 });
+  const stored = db.prepare("SELECT degree d, connected_at c FROM targets ORDER BY id").all();
+  assert.equal(stored[0].d, 1); assert.ok(stored[0].c); assert.equal(stored[1].c, "2026-01-01"); assert.equal(stored[2].d, 2);
+  db.close();
+});
+test("account counters are stored only for the confirmed LinkedIn profile", () => {
+  const db = new DatabaseSync(":memory:");
+  db.exec(`CREATE TABLE accounts (id TEXT, li_profile TEXT, li_connections, li_pending, li_profile_views, li_stats_synced_at TEXT); INSERT INTO accounts (id) VALUES ('a'),('b');`);
+  db.transaction = work => () => work();
+  const body = { profile: "Meridian-Owner", connections: 1278, pending: 8, profile_views: 418 };
+  const save = (id, change = {}) => saveBrowserStats(db, id, readBrowserStats({ ...body, ...change }));
+  assert.equal(save("a"), "confirm");
+  assert.equal(db.prepare("SELECT count(li_connections) n FROM accounts").get().n, 0);
+  assert.equal(save("a", { confirmed: true }), "saved"); assert.equal(save("a", { pending: 0 }), "saved");
+  assert.equal(save("a", { profile: "someone-else", confirmed: true }), "other");
+  assert.equal(save("b", { confirmed: true }), "other", "one LinkedIn profile belongs to one account");
+  assert.equal(save("none", { confirmed: true }), "missing");
+  assert.deepEqual({ ...db.prepare("SELECT li_profile p, li_connections c, li_pending w, li_profile_views v FROM accounts WHERE id = 'a'").get() }, { p: "meridian-owner", c: 1278, w: 0, v: 418 });
+  for (const change of [{ profile: "a/b" }, { profile: "" }, { profile: 1 }, { connections: -1 }, { pending: "8" }, { profile_views: null }, { confirmed: "yes" }])
+    assert.equal(readBrowserStats({ ...body, ...change }), null, JSON.stringify(change));
+  db.close();
 });
 test("contract selection is not mistaken for a signed-out page", () => {
   for (const [url, place] of [["https://www.linkedin.com/sales/contract-chooser?accountId=1", "chooser"], ["https://www.linkedin.com/sales/login", "sign-in"],

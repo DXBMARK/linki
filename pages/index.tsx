@@ -1,6 +1,7 @@
 import { useLinkedInAutomation } from "@/lib/use-linkedin-automation";
 import { linkiFetch } from "@/lib/app-path";
 import { waitForStatsSync } from "@/lib/stats-sync-client";
+import { statsInBrowser, useLinkiExtension, type BrowserStatsResult } from "@/lib/use-browser-import";
 import Head from "next/head";
 import { useEffect, useState, useRef } from "react";
 import { FiUserPlus, FiMessageSquare, FiEye, FiRepeat, FiUsers, FiRefreshCw } from "react-icons/fi";
@@ -37,6 +38,7 @@ interface AgentStats {
 
 interface AccountRow {
   id: string;
+  name: string;
   is_authenticated: number;
   li_connections: number | null;
   li_pending: number | null;
@@ -291,9 +293,11 @@ function ActivityChart({
 interface LiStats { connections: number; pending: number; profile_views: number }
 
 function LinkedInCard({
-  accountId, cachedStats, cachedSyncedAt,
+  accountId, accountName, serverSession, cachedStats, cachedSyncedAt,
 }: {
   accountId?: string;
+  accountName?: string;
+  serverSession?: boolean;
   cachedStats?: LiStats | null;
   cachedSyncedAt?: string | null;
 }) {
@@ -301,12 +305,43 @@ function LinkedInCard({
   const [liStats, setLiStats] = useState<LiStats | null>(cachedStats ?? null);
   const [syncedAt, setSyncedAt] = useState<string | null>(cachedSyncedAt ?? null);
   const [syncError, setSyncError] = useState<string | null>(null);
+  // Counters read from a LinkedIn profile nobody has confirmed as this account's yet.
+  const [unconfirmed, setUnconfirmed] = useState<BrowserStatsResult | null>(null);
   const automation = useLinkedInAutomation();
+  const extension = useLinkiExtension(Boolean(accountId));
+
+  async function saveBrowserStats(read: BrowserStatsResult, confirmed: boolean) {
+    const { profile, connections, pending, profile_views } = read;
+    const res = await linkiFetch(`/api/accounts/${accountId}/browser-stats`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ profile, connections, pending, profile_views, confirmed }),
+    });
+    const saved = await res.json();
+    if (!res.ok) throw new Error(saved.error ?? "Sync failed");
+    if (saved.status === "confirm") return setUnconfirmed(read);
+    setUnconfirmed(null);
+    setLiStats({ connections, pending, profile_views });
+    setSyncedAt(new Date().toISOString());
+  }
+
+  async function confirmProfile() {
+    if (!unconfirmed) return;
+    setSyncError(null);
+    await saveBrowserStats(unconfirmed, true).catch(e => setSyncError(e instanceof Error ? e.message : "Sync failed"));
+  }
 
   async function handleSync() {
     if (!accountId || !automation) return;
-    setSyncing(true); setSyncError(null);
+    setSyncing(true); setSyncError(null); setUnconfirmed(null);
     try {
+      if (extension?.stats) {
+        const read = await statsInBrowser(({ step }) => setSyncError(step === "sign-in" ? "Sign in to LinkedIn in the tab that opened. The sync continues by itself." : null));
+        if (read.error) throw new Error(read.error);
+        return await saveBrowserStats(read, false);
+      }
+      if (extension) throw new Error("The Linki extension in this browser is an older version. Open chrome://extensions, press reload on Linki, then reload this page.");
+      if (!serverSession) throw new Error("Install the Linki extension in this browser to sync. The steps are under Import on any list.");
       const data = await waitForStatsSync(
         () => linkiFetch(`/api/accounts/${accountId}/li-stats`, { method: "POST", signal: AbortSignal.timeout(15000) }),
         id => linkiFetch(`/api/accounts/${accountId}/li-stats?job=${encodeURIComponent(id)}`, { cache: "no-store", signal: AbortSignal.timeout(15000) }),
@@ -365,8 +400,17 @@ function LinkedInCard({
       </div>
 
       {syncError && <p className="text-xs text-error mt-2">{syncError}</p>}
+      {unconfirmed && (
+        <div className="text-xs text-base-content/70 mt-3 space-y-2">
+          <p>This browser is signed in to LinkedIn as <span className="font-medium">linkedin.com/in/{unconfirmed.profile}</span>. Is that the LinkedIn account of {accountName}? Linki will remember it and refuse numbers from any other account.</p>
+          <div className="flex gap-2">
+            <button onClick={confirmProfile} className="px-2 py-1 rounded-md bg-primary text-primary-content">Yes, save</button>
+            <button onClick={() => setUnconfirmed(null)} className="px-2 py-1 rounded-md text-base-content/60 hover:bg-base-300/50">No</button>
+          </div>
+        </div>
+      )}
       {!accountId
-        ? <p className="text-xs text-base-content/50 mt-2">Connect a LinkedIn session in Settings to sync.</p>
+        ? <p className="text-xs text-base-content/50 mt-2">Add a LinkedIn account in Settings to sync.</p>
         : !automation && <p className="text-xs text-base-content/50 mt-2">Historical data only. LinkedIn automation is off on this server.</p>}
     </div>
   );
@@ -491,8 +535,9 @@ export default function Dashboard() {
     linkiFetch("/api/accounts")
       .then(r => r.json())
       .then((accounts: AccountRow[]) => {
-        const auth = accounts.find(a => a.is_authenticated === 1);
-        if (auth) setAccount(auth);
+        // The Linki extension can sync an account that has no session on the server.
+        const shown = accounts.find(a => a.is_authenticated === 1) ?? accounts[0];
+        if (shown) setAccount(shown);
       })
       .catch(() => {});
   }, []);
@@ -690,6 +735,8 @@ export default function Dashboard() {
           {/* LinkedIn account card */}
           <LinkedInCard
             accountId={account?.id}
+            accountName={account?.name}
+            serverSession={account?.is_authenticated === 1}
             cachedStats={account?.li_connections != null ? {
               connections: account.li_connections!,
               pending: account.li_pending!,

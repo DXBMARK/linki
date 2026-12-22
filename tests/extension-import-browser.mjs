@@ -1,7 +1,7 @@
 // The Linki browser extension on its own: what it reads from a lead list and how it stops.
 import assert from "node:assert/strict";
 import { readBrowserImport } from "../lib/linkedin/browser-leads.ts";
-import { LIST, browserWith } from "./fixtures/extension-browser.mjs";
+import { LIST, STATS, browserWith } from "./fixtures/extension-browser.mjs";
 
 async function importsList() {
   const list = await browserWith({ total: 27 });
@@ -31,6 +31,10 @@ async function importsList() {
     const closing = list.context.waitForEvent("page").then(async page => { await page.waitForLoadState(); await page.close(); });
     const closed = await list.run(LIST); await closing;
     assert.match(closed.error, /tab was closed/);
+
+    const stats = await list.ask({ type: "stats" });
+    assert.deepEqual(stats, { from: "linki-extension", type: "done", profile: "meridian-owner", ...STATS, steps: ["reading"] });
+    assert.equal(list.linkedInTabs(), 0, "the LinkedIn tab is closed after the sync");
   } finally { await list.context.close(); }
 }
 async function waitsForSignIn() {
@@ -41,6 +45,15 @@ async function waitsForSignIn() {
     assert.deepEqual(result.steps, ["sign-in", "reading"]);
   } finally { await signedOut.context.close(); }
 }
+async function statsWaitForSignIn() {
+  const signedOut = await browserWith({ total: 5, signIn: "needed" });
+  try {
+    const stats = await signedOut.ask({ type: "stats" });
+    assert.equal(stats.error, undefined); assert.equal(stats.profile, "meridian-owner");
+    assert.deepEqual(stats.steps, ["sign-in", "reading"]);
+  } finally { await signedOut.context.close(); }
+}
 await importsList();
 await waitsForSignIn();
-console.log("PASS extension import: two pages, limit, refused links, closed tab, sign-in wait");
+await statsWaitForSignIn();
+console.log("PASS extension: two pages, limit, refused links, closed tab, account counters, sign-in wait");

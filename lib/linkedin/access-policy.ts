@@ -11,7 +11,7 @@ export function requireLinkedInBrowserAutomation(): void {
 export function blockedLinkedInOperation(method: string, pathname: string): boolean {
   if (linkedinBrowserAutomationAvailable()) return false;
   const path = pathname.replace(/\/+$/, "");
-  if (/^\/api\/accounts\/[^/]+\/(login|authenticate)$/.test(path)) return true;
+  if (/^\/api\/accounts\/[^/]+\/(login|authenticate|browser-stats)$/.test(path)) return true;
   if (/^\/api\/accounts\/[^/]+\/(li-stats|sync-accepted)$/.test(path)) return method !== "GET" && method !== "HEAD";
   if (/^\/api\/lists\/[^/]+\/(import|import-browser|enrich|sync-status)$/.test(path)) return true;
   if (/^\/api\/targets\/[^/]+\/profile-scrape$/.test(path)) return true;

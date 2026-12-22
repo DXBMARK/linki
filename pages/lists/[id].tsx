@@ -1,6 +1,7 @@
 import { linkiFetch, linkiPath } from "@/lib/app-path";
 import { useLinkedInAutomation } from "@/lib/use-linkedin-automation";
 import { importInBrowser, useLinkiExtension } from "@/lib/use-browser-import";
+import { BROWSER_IMPORT_MAX } from "@/lib/linkedin/browser-leads";
 import Head from "next/head";
 import { useState, useEffect, useRef } from "react";
 import { GetServerSideProps } from "next";
@@ -163,8 +164,13 @@ export default function ListDetailPage({
   });
   const [importing, setImporting] = useState(false);
 
+  const [showSync, setShowSync] = useState(false);
+  const [syncChoice, setSyncChoice] = useState("");
+  const [syncing, setSyncing] = useState(false);
+
   const automation = useLinkedInAutomation();
-  const extension = useLinkiExtension(importSource === "sales_nav");
+  const extension = useLinkiExtension(importSource === "sales_nav" || showSync);
+  const syncAccountId = syncChoice || (extension ? "browser" : "");
   const importAccount = importForm.account_id || (extension ? "browser" : "");
   const [apolloLists, setApolloLists] = useState<{ id: string; name: string; count: number }[]>([]);
   const [apolloListsLoading, setApolloListsLoading] = useState(false);
@@ -184,10 +190,6 @@ export default function ListDetailPage({
     batches?: Array<{ status: string; scheduled_for: string | null; batch_index: number }>;
   } | null>(null);
   const importPollRef = useRef<ReturnType<typeof setInterval> | null>(null);
-
-  const [showSync, setShowSync] = useState(false);
-  const [syncAccountId, setSyncAccountId] = useState("");
-  const [syncing, setSyncing] = useState(false);
 
   const [apolloConfigured, setApolloConfigured] = useState(false);
   const [enriching, setEnriching] = useState(false);
@@ -512,6 +514,7 @@ export default function ListDetailPage({
 
   async function runSync(e: React.FormEvent) {
     e.preventDefault();
+    if (syncAccountId === "browser") return runBrowserSync();
     if (!syncAccountId) { toast.error("Select an account"); return; }
     setSyncing(true);
     const res = await linkiFetch(`/api/lists/${initialList.id}/sync-status`, {
@@ -527,6 +530,31 @@ export default function ListDetailPage({
     const listRes = await linkiFetch(`/api/lists/${initialList.id}`);
     const listData = await listRes.json();
     setTargets(listData.targets);
+  }
+
+  // Reads the saved list again in this browser's own LinkedIn tab and updates who is connected.
+  async function runBrowserSync() {
+    setSyncing(true);
+    try {
+      const url = initialList.sales_nav_url as string;
+      const { leads, total, page, error: stopped } = await importInBrowser(url, BROWSER_IMPORT_MAX, () => {});
+      if (leads.length === 0) throw new Error(stopped ?? "LinkedIn showed no leads in this list.");
+      const res = await linkiFetch(`/api/lists/${initialList.id}/sync-status`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ url, leads, total, page, error: stopped ?? null }),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error ?? "Sync failed");
+      setTargets((await linkiFetch(`/api/lists/${initialList.id}`).then((r) => r.json())).targets);
+      if (stopped) throw new Error(`${stopped} ${data.updated} leads were synced.`);
+      toast.success(`Synced ${data.updated} leads: ${data.accepted} newly connected${data.unknown ? `. ${data.unknown} leads on LinkedIn are not in this list yet; use Import to add them` : ""}`);
+      setShowSync(false);
+    } catch (failure) {
+      toast.error(failure instanceof Error ? failure.message : "Sync failed");
+    } finally {
+      setSyncing(false);
+    }
   }
 
   async function enrichWithApollo() {
@@ -1304,6 +1332,7 @@ export default function ListDetailPage({
             <h3 className="font-semibold text-base mb-1">Sync Connection Status</h3>
             <p className="text-base-content/50 text-xs mb-4">
               Re-fetches the Sales Navigator list to check who accepted your connection requests.
+              {!extension && " To use the LinkedIn tab of this browser, install the Linki extension; the steps are under Import."}
             </p>
             <form onSubmit={runSync} className="flex flex-col gap-3">
               <div>
@@ -1311,10 +1340,12 @@ export default function ListDetailPage({
                 <select
                   className="w-full px-3 py-1.5 rounded-lg text-sm bg-base-300 border border-base-300/80 text-base-content focus:outline-none focus:border-primary/50 cursor-pointer"
                   value={syncAccountId}
-                  onChange={(e) => setSyncAccountId(e.target.value)}
+                  onChange={(e) => setSyncChoice(e.target.value)}
                   required
                 >
-                  <option value="">Select account...</option>
+                  {extension
+                    ? <option value="browser">This browser (Linki extension)</option>
+                    : <option value="">Select account...</option>}
                   {accounts.map((a) => (
                     <option key={a.id} value={a.id} disabled={!a.is_authenticated}>
                       {a.name} {!a.is_authenticated ? "(not authenticated)" : ""}

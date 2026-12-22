@@ -25,30 +25,41 @@ const fillRows = `const io = new IntersectionObserver(seen => { for (const { isI
   io.unobserve(td);
   const n = td.dataset.n, [, company, place] = td.parentElement.cells;
   td.querySelector("a").textContent = "Lead " + n;
-  td.insertAdjacentHTML("beforeend", "<div>2nd</div><div>Saved Badge</div><div>Director " + n + "</div>");
+  td.insertAdjacentHTML("beforeend", "<div>" + degree + "</div><div>Saved Badge</div><div>Director " + n + "</div>");
   company.innerHTML = n % 2 ? "<div>Company " + n + "</div><div>Save</div>" : "Add Account";
   place.textContent = "London, England";
 } });
 document.querySelectorAll("td[data-n]").forEach(td => io.observe(td));`;
-const listPage = (page, total) => {
+const listPage = (page, total, degree) => {
   const count = Math.max(0, Math.min(25, total - (page - 1) * 25));
   const rows = Array.from({ length: count }, (_, i) => {
     const n = (page - 1) * 25 + i + 1;
     return `<tr style="height:200px"><td data-n="${n}"><a href="/sales/lead/ACwAAFIXTURE${n},NAME_SEARCH,tok${n}?_ntb=x"></a></td><td></td><td></td></tr>`;
   });
-  return html(`<button><b>${total}</b><div>Total results</div></button><table>${rows.join("")}</table><script>${fillRows}</script>`);
+  return html(`<button><b>${total}</b><div>Total results</div></button><table>${rows.join("")}</table><script>const degree = "${degree}"; ${fillRows}</script>`);
 };
 const forward = (path, ms) => html(`<main>Fixture</main><script>setTimeout(() => location.replace("${path}"), ${ms})</script>`);
 
+const counters = {
+  "/mynetwork/invite-connect/connections/": "<h1>1,278 connections</h1>",
+  "/mynetwork/invitation-manager/sent/": "<button>People 8</button>",
+  "/analytics/profile-views/": "<div><p>418</p><p>Profile viewers</p></div>",
+};
+export const STATS = { connections: 1278, pending: 8, profile_views: 418 };
+
 /** appPort: a running Linki that answers for the Linki host instead of the empty fixture page. */
-export async function browserWith({ total, signIn = "ready", appPort }) {
+export async function browserWith({ total, signIn = "ready", appPort, profile = "meridian-owner", degree = () => "2nd" }) {
   let signedIn = signIn === "ready";
   const answer = url => {
     if (url.hostname === new URL(LINKI).hostname) return html("<h1>Linki fixture</h1>");
     if (url.hostname !== "www.linkedin.com") return null;
     if (url.pathname.startsWith("/sales/lists/people/")) {
-      return signedIn ? listPage(Number(url.searchParams.get("page") ?? 1), total) : forward("/sales/login", 0);
+      return signedIn ? listPage(Number(url.searchParams.get("page") ?? 1), total, degree()) : forward("/sales/login", 0);
     }
+    if (url.pathname === "/in/me/") return signedIn ? forward(`/in/${profile}/`, 300) : forward("/login", 0);
+    if (url.pathname === "/login") { signedIn = true; return forward("/feed/", 3000); }
+    if (url.pathname.startsWith("/in/")) return html("<h1>Profile</h1>");
+    if (url.pathname in counters) return html(`<main></main><script>setTimeout(() => { document.querySelector("main").innerHTML = ${JSON.stringify(counters[url.pathname])}; }, 500)</script>`);
     // Signing in lands on the feed, so the extension has to open the list again itself.
     if (url.pathname === "/sales/login") { signedIn = true; return forward("/feed/", 3000); }
     return url.pathname === "/feed/" ? html("<main>Feed</main>") : null;
@@ -72,15 +83,16 @@ export async function browserWith({ total, signIn = "ready", appPort }) {
   if (!context.serviceWorkers().length) await context.waitForEvent("serviceworker");
   const linki = await context.newPage();
   if (!appPort) await linki.goto(LINKI);
-  const run = (url, limit = 1000) => linki.evaluate(({ url, limit }) => new Promise(resolve => {
+  const run = (url, limit = 1000) => ask({ type: "import", url, limit });
+  const ask = request => linki.evaluate(request => new Promise(resolve => {
     const steps = [];
     window.addEventListener("message", ({ data, origin }) => {
       if (origin !== location.origin || data?.from !== "linki-extension") return;
       if (data.type === "progress") steps.push(data.step);
       if (data.type === "done") resolve({ ...data, steps: [...new Set(steps)] });
     });
-    window.postMessage({ from: "linki-page", type: "import", url, limit }, location.origin);
-  }), { url, limit });
+    window.postMessage({ from: "linki-page", ...request }, location.origin);
+  }), request);
   const linkedInTabs = () => context.pages().filter(page => new URL(page.url()).hostname === "www.linkedin.com").length;
-  return { context, linki, run, linkedInTabs };
+  return { context, linki, run, ask, linkedInTabs };
 }
