@@ -41,5 +41,6 @@ async function waitsForSignIn() {
     assert.deepEqual(result.steps, ["sign-in", "reading"]);
   } finally { await signedOut.context.close(); }
 }
-await Promise.all([importsList(), waitsForSignIn()]);
+await importsList();
+await waitsForSignIn();
 console.log("PASS extension import: two pages, limit, refused links, closed tab, sign-in wait");
