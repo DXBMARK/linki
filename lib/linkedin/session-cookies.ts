@@ -14,7 +14,7 @@ const WWW = ".www.linkedin.com";
 /** Move session cookies saved by earlier versions to the domain LinkedIn uses. */
 export function scopeSessionCookies<T extends { cookies?: { name: string; domain: string }[] }>(state: T): T {
   if (!Array.isArray(state?.cookies)) return state;
-  const current = new Set(state.cookies.filter(c => c.domain.endsWith("www.linkedin.com")).map(c => c.name));
+  const current = new Set(state.cookies.filter(c => c.domain === WWW || c.domain === "www.linkedin.com").map(c => c.name));
   const cookies = state.cookies
     .filter(c => !(WWW_COOKIES.has(c.name) && c.domain === ".linkedin.com" && current.has(c.name)))
     .map(c => WWW_COOKIES.has(c.name) && c.domain === ".linkedin.com" ? { ...c, domain: WWW } : c);
