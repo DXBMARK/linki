@@ -9,7 +9,7 @@ import { join } from "node:path";
 import { setTimeout as wait } from "node:timers/promises";
 import Database from "better-sqlite3";
 import bcrypt from "bcryptjs";
-import { LIST, ORIGIN, browserWith } from "./fixtures/extension-browser.mjs";
+import { LIST, ORIGIN, STATS, browserWith } from "./fixtures/extension-browser.mjs";
 
 const tmp = await mkdtemp(join(tmpdir(), "linki-extension-app-")), dbPath = join(tmp, "app.db");
 const port = 3971, base = ORIGIN + "/leadops/linki", email = "operator@example.invalid";
@@ -33,7 +33,8 @@ try {
   }
   assert.ok(ready, "built app reached auth endpoint");
 
-  fixture = await browserWith({ total: 5, appPort: port });
+  let degree = "2nd";
+  fixture = await browserWith({ total: 5, appPort: port, degree: () => degree });
   const page = fixture.linki;
   await page.goto(base + "/login");
   await page.getByPlaceholder("you@example.com", { exact: true }).fill(email);
@@ -58,9 +59,37 @@ try {
     assert.deepEqual(db.prepare("SELECT full_name, title, degree, summary, linkedin_url FROM targets WHERE id = 'known'").get(),
       { full_name: "Lead 1", title: "Director 1", degree: 2, summary: "Kept", linkedin_url: "https://www.linkedin.com/in/ACwAAFIXTURE1" });
     assert.equal(db.prepare("SELECT count(*) n FROM list_targets WHERE list_id = ?").get(listId).n, 5);
+
+    // The leads accepted meanwhile; one is no longer in the Linki list.
+    degree = "1st";
+    db.prepare("DELETE FROM list_targets WHERE list_id = ? AND target_id = (SELECT id FROM targets WHERE full_name = 'Lead 5')").run(listId);
+    await page.reload();
+    await page.getByRole("button", { name: "Sync Status" }).click();
+    await page.getByRole("option", { name: "This browser (Linki extension)" }).waitFor({ state: "attached" });
+    await page.getByRole("button", { name: "Sync Now", exact: true }).click();
+    await page.getByText("Synced 4 leads: 4 newly connected. 1 leads on LinkedIn are not in this list yet").waitFor({ timeout: 30_000 });
+    assert.equal(db.prepare("SELECT count(*) n FROM targets WHERE degree = 1 AND connected_at IS NOT NULL").get().n, 4);
+    assert.equal(db.prepare("SELECT count(*) n FROM list_imports").get().n, 1, "a sync is not an import");
+
+    db.prepare("INSERT INTO accounts (id, name, email) VALUES ('owner', 'Fixture owner', 'owner@example.invalid')").run();
+    const stored = () => db.prepare("SELECT li_profile, li_connections connections, li_pending pending, li_profile_views profile_views FROM accounts WHERE id = 'owner'").get();
+    await page.goto(base + "/");
+    // A new operator is welcomed with a tour that covers the page.
+    await page.locator(".driver-popover").waitFor();
+    await page.keyboard.press("Escape");
+    await page.getByRole("button", { name: "Sync", exact: true }).click();
+    await page.getByRole("button", { name: "Yes, save" }).waitFor({ timeout: 40_000 });
+    assert.equal(stored().connections, null, "nothing is stored before the profile is confirmed");
+    await page.getByRole("button", { name: "Yes, save" }).click();
+    await page.getByText("1,278", { exact: true }).waitFor();
+    assert.deepEqual(stored(), { li_profile: "meridian-owner", ...STATS });
+    db.prepare("UPDATE accounts SET li_profile = 'someone-else', li_pending = 3").run();
+    await page.getByRole("button", { name: "Sync", exact: true }).click();
+    await page.getByText("which is not this account").waitFor({ timeout: 40_000 });
+    assert.equal(stored().pending, 3, "numbers of another LinkedIn account are refused");
   } finally { db.close(); }
   assert.equal((await fetch(`http://127.0.0.1:${port}/leadops/linki/api/lists/${listId}/import-browser`, { method: "POST" })).status, 401, "anonymous import is refused");
-  console.log("PASS extension import in the application: signed-in start, stored leads, known lead updated, anonymous refused");
+  console.log("PASS extension in the application: import, list sync, account counters, other account refused, anonymous refused");
 } catch (error) {
   console.error(log.replaceAll(password, "[redacted]").replaceAll(secret, "[redacted]"));
   throw error;

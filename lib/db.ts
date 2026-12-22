@@ -515,6 +515,8 @@ function runMigrations(db: Database.Database) {
     "CREATE INDEX IF NOT EXISTS idx_call_sessions_started ON call_sessions(started_at)",
     // Anrede (Herr / Frau / Herr Dr. …) — available as {{salutation}} in templates, AI writer and call scripts
     "ALTER TABLE targets ADD COLUMN salutation TEXT",
+    // The LinkedIn profile (/in/<name>) an account was confirmed to be, so browser syncs cannot mix up accounts
+    "ALTER TABLE accounts ADD COLUMN li_profile TEXT",
   ];
   for (const sql of migrations) {
     try { db.exec(sql); } catch { /* column already exists */ }

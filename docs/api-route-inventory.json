@@ -17,6 +17,14 @@
       ]
     },
     {
+      "file": "pages/api/accounts/[id]/browser-stats.ts",
+      "example": "/api/accounts/00000000-0000-4000-8000-000000000001/browser-stats",
+      "normal": "trusted operator session with LinkedIn automation enabled; stores counters only for the LinkedIn profile confirmed for this account",
+      "dataOnly": [
+        "deny all"
+      ]
+    },
+    {
       "file": "pages/api/accounts/[id]/li-stats.ts",
       "example": "/api/accounts/00000000-0000-4000-8000-000000000001/li-stats",
       "normal": "trusted operator session (or explicitly approved internal service)",

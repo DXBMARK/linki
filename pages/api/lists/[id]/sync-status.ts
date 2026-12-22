@@ -1,7 +1,9 @@
 import type { NextApiRequest, NextApiResponse } from "next";
 import { getDb } from "@/lib/db";
+import { readBrowserImport } from "@/lib/linkedin/browser-leads";
+import { saveBrowserSync } from "@/lib/linkedin/lead-store";
 
-// POST /api/lists/[id]/sync-status  body: { account_id: number }
+// POST /api/lists/[id]/sync-status  body: { account_id: number }, or the list as the Linki browser extension read it
 // Re-fetches the Sales Nav list and updates degree for non-connected targets.
 export default async function handler(req: NextApiRequest, res: NextApiResponse) {
   if (req.method !== "POST") {
@@ -17,6 +19,13 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     | undefined;
   if (!list) return res.status(404).json({ error: "List not found" });
   if (!list.sales_nav_url) return res.status(400).json({ error: "No Sales Navigator URL saved for this list — run an import first" });
+
+  if (req.body?.leads) {
+    const read = readBrowserImport(req.body);
+    if (!read) return res.status(400).json({ error: "The leads sent by the browser were not in the expected form. Nothing was changed." });
+    if (new URL(read.url).pathname !== new URL(list.sales_nav_url).pathname) return res.status(400).json({ error: "The browser read a different list. Nothing was changed." });
+    return res.json(saveBrowserSync(db, listId, read));
+  }
 
   const { account_id } = req.body as { account_id: string };
   if (!account_id) return res.status(400).json({ error: "account_id required" });
@@ -62,5 +71,5 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
 }
 
 export const config = {
-  api: { responseLimit: false },
+  api: { responseLimit: false, bodyParser: { sizeLimit: "2mb" } },
 };
