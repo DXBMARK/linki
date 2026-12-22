@@ -1,4 +1,5 @@
 import { linkedinBrowserAutomationAvailable } from "@/lib/linkedin/access-policy";
+import { pauseLeftoverWorkOnce } from "@/lib/linkedin/activation";
 import { renderTemplate } from "@/lib/template";
 import { deploymentProfile } from "@/lib/internal-eval-policy";
 import { getDb } from "@/lib/db";
@@ -934,6 +935,13 @@ export function ensureGlobalRunnerStarted(): void {
   // The shared runner can execute both LinkedIn and email tracks. Do not resume it unattended.
   if (!linkedinBrowserAutomationAvailable()) return;
   if (g.__linkiGlobalRunnerStarted) return;
+  try {
+    const left = pauseLeftoverWorkOnce(getDb());
+    if (left) console.log(`[runner] First enabled start: paused ${left.paused} campaign(s), canceled ${left.canceled} import(s)`);
+  } catch (err) {
+    console.error("[runner] Not started; leftover work could not be paused:", err instanceof Error ? err.message : err);
+    return;
+  }
   g.__linkiGlobalRunnerStarted = true;
   globalLoop().catch(err => console.error("[runner] Global loop crashed:", err));
 }

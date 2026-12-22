@@ -142,7 +142,7 @@ try {
   for (const route of [loginRoute, authRoute]) {
     for (const data of [{},{step:"invalid"},{step:"verify",code:[]},{step:"await",password:"fixture"},{step:"start",email:"other@example.invalid",password:"fixture"}]) {
       const response = await context.request.post(route,{data});
-      assert.equal(response.status(),410,"retired account login denied before external activity");
+      assert.equal(response.status(),403,"account login denied while automation is off");
     }
   }
   const status = await context.request.get(officialRoute);
@@ -152,12 +152,12 @@ try {
   for (const route of ["/api/accounts/secret-fixture/li-stats", "/api/accounts/secret-fixture/sync-accepted", "/api/lists/fixture/import", "/api/lists/fixture/enrich", "/api/lists/fixture/sync-status", "/api/targets/fixture/profile-scrape", "/api/runs", "/api/runs/fixture/start", "/api/runs/fixture/retry", "/api/runs/fixture/enroll"]) {
     const response = await context.request.post(base + route, {data:{}});
     assert.equal(response.status(), 403, route + " denied");
-    assert.match((await response.json()).error, /approved official API/);
+    assert.match((await response.json()).error, /turned off/);
   }
   assert.equal((await context.request.get(base + "/api/runs")).status(),200);
   assert.equal((await context.request.get(base + "/api/lists")).status(),200);
   console.log("PASS: legacy LinkedIn operations denied before job creation; local reads preserved");
-  console.log("PASS: account login routes retired; anonymous and unconfigured official sign-in denied; no external account contacted");
+  console.log("PASS: account login denied while automation is off; anonymous and unconfigured official sign-in denied; no external account contacted");
 
   await page.goto(base + "/contacts");
   await page.getByRole("heading", { name: "Contacts", exact: true }).waitFor();

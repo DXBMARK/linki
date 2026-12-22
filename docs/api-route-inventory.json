@@ -3,7 +3,7 @@
     {
       "file": "pages/api/accounts/[id]/authenticate.ts",
       "example": "/api/accounts/00000000-0000-4000-8000-000000000001/authenticate",
-      "normal": "retired endpoint; authenticated request receives 410; no credential or cookie processing",
+      "normal": "normal deployment with LinkedIn automation enabled; existing operator browser session only, no internal-service authorization; JSON POST; credentials and session values never returned or logged",
       "dataOnly": [
         "deny all"
       ]
@@ -27,7 +27,7 @@
     {
       "file": "pages/api/accounts/[id]/login.ts",
       "example": "/api/accounts/00000000-0000-4000-8000-000000000001/login",
-      "normal": "retired endpoint; authenticated request receives 410; no credential or cookie processing",
+      "normal": "normal deployment with LinkedIn automation enabled; existing operator browser session only, no internal-service authorization; JSON POST; credentials and session values never returned or logged",
       "dataOnly": [
         "deny all"
       ]
@@ -245,6 +245,14 @@
       "file": "pages/api/integrations/index.ts",
       "example": "/api/integrations",
       "normal": "trusted operator session (or explicitly approved internal service)",
+      "dataOnly": [
+        "deny all"
+      ]
+    },
+    {
+      "file": "pages/api/linkedin/automation.ts",
+      "example": "/api/linkedin/automation",
+      "normal": "trusted operator session (or explicitly approved internal service); reports the automation switch only",
       "dataOnly": [
         "deny all"
       ]

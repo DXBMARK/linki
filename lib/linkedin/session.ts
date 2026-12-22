@@ -4,6 +4,7 @@ import { launchLinkedinBrowser } from "@/lib/linkedin/browser-launch";
 import { getDb } from "@/lib/db";
 import { encryptSecret, decryptSecret } from "@/lib/crypto";
 import { trustedLoginPage } from "@/lib/linkedin/login-policy";
+import { hasLinkedInSession } from "@/lib/linkedin/session-cookies";
 
 
 let browser: Browser | null = null;
@@ -188,15 +189,6 @@ export async function markNeedsReauth(accountId: string): Promise<void> {
   console.warn(`[session] account ${accountId} flagged needs-reauth (session logged out)`);
 }
 
-/**
- * Opens a visible browser, navigates to LinkedIn login, and waits for the user
- * to complete login manually. Returns when the user reaches /feed.
- * Saves the full storage state to DB and marks account as authenticated.
- */
-export async function authenticateAccount(_accountId: string): Promise<void> {
-  throw new Error("Use official LinkedIn sign-in in Settings.");
-}
-
 // ─── Server-side headless login ───────────────────────────────────────────────
 // Server-side authentication may require a user-controlled verification step.
 // Stop if LinkedIn cannot complete that step.
@@ -235,8 +227,15 @@ function sweepPendingLogins(): void {
 setInterval(sweepPendingLogins, 30_000).unref();
 
 /** Persist the session after successful user authentication without additional navigation. */
-async function persistLogin(_accountId: string, _ctx: BrowserContext): Promise<void> {
-  throw new Error("Legacy browser login cannot establish provider authorization.");
+async function persistLogin(accountId: string, ctx: BrowserContext): Promise<void> {
+  const state = await ctx.storageState();
+  if (!hasLinkedInSession(state.cookies)) throw new Error("LinkedIn did not issue a session.");
+  getDb().prepare("UPDATE accounts SET cookies_json = ?, is_authenticated = 1 WHERE id = ?").run(
+    encryptSecret(JSON.stringify(state)),
+    accountId
+  );
+  // Drop any stale runtime context so the runner reloads the fresh session.
+  await closeSession(accountId);
 }
 
 /**
@@ -255,8 +254,8 @@ async function classifyLoginState(page: Page): Promise<LoginResult> {
       return { status: "error", message: "Unexpected authentication page. Check your account directly with LinkedIn." };
     }
     if (state === "authenticated") {
-      console.log("[login] outcome=unverified_page");
-      return { status: "error", message: "A page URL does not verify authentication. Use official LinkedIn sign-in." };
+      console.log("[login] outcome=authenticated_page_observed");
+      return { status: "authenticated" };
     }
 
     // Email/SMS PIN entry

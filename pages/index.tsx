@@ -1,4 +1,4 @@
-import { linkedinBrowserAutomationAvailable } from "@/lib/linkedin/access-policy";
+import { useLinkedInAutomation } from "@/lib/use-linkedin-automation";
 import { linkiFetch } from "@/lib/app-path";
 import { waitForStatsSync } from "@/lib/stats-sync-client";
 import Head from "next/head";
@@ -301,9 +301,10 @@ function LinkedInCard({
   const [liStats, setLiStats] = useState<LiStats | null>(cachedStats ?? null);
   const [syncedAt, setSyncedAt] = useState<string | null>(cachedSyncedAt ?? null);
   const [syncError, setSyncError] = useState<string | null>(null);
+  const automation = useLinkedInAutomation();
 
   async function handleSync() {
-    if (!accountId || !linkedinBrowserAutomationAvailable()) return;
+    if (!accountId || !automation) return;
     setSyncing(true); setSyncError(null);
     try {
       const data = await waitForStatsSync(
@@ -341,7 +342,7 @@ function LinkedInCard({
           {accountId && (
             <button
               onClick={handleSync}
-              disabled={syncing || !linkedinBrowserAutomationAvailable()}
+              disabled={syncing || !automation}
               className="inline-flex items-center gap-1 px-2 py-1 rounded-md text-xs text-base-content/40 hover:text-primary hover:bg-primary/10 transition-colors disabled:opacity-40"
             >
               <FiRefreshCw size={10} className={syncing ? "animate-spin" : ""} />
@@ -364,7 +365,9 @@ function LinkedInCard({
       </div>
 
       {syncError && <p className="text-xs text-error mt-2">{syncError}</p>}
-      <p className="text-xs text-base-content/50 mt-2">Historical data only. Live sync requires approved LinkedIn data API access; sign-in alone does not grant it.</p>
+      {!accountId
+        ? <p className="text-xs text-base-content/50 mt-2">Connect a LinkedIn session in Settings to sync.</p>
+        : !automation && <p className="text-xs text-base-content/50 mt-2">Historical data only. LinkedIn automation is off on this server.</p>}
     </div>
   );
 }

@@ -1,4 +1,12 @@
 # Official LinkedIn integration — release boundary
+
+> **NE-OPS-043, owner decision (2026-12-22):** browser automation is available again behind the
+> server switch `LINKI_LINKEDIN_AUTOMATION=enabled`. Where the notes below say automation is always
+> denied, they describe a server with the switch off, which is the default. LinkedIn's terms
+> prohibit automation and the account can be restricted or closed. The first enabled start pauses
+> campaigns and cancels LinkedIn imports left from before. CAPTCHA is never solved or bypassed.
+> To roll back, remove the variable and redeploy.
+
 - Register a LinkedIn developer application owned by the actual operator. Request **Sign In with LinkedIn using OpenID Connect**; the supported sign-in scopes are openid, profile and email.
 - Exact staging redirect URI: https://openenrich-staging.dxbmark.com/leadops/linki/api/linkedin/connect
 - Set LINKI_LINKEDIN_CLIENT_ID, LINKI_LINKEDIN_CLIENT_SECRET and LINKI_LINKEDIN_REDIRECT_URI as server-side configuration; never commit credentials. Keep the configured auth origin and existing base path.
