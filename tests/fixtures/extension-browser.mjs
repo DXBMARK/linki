@@ -48,8 +48,9 @@ const counters = {
 export const STATS = { connections: 1278, pending: 8, profile_views: 418 };
 
 /** appPort: a running Linki that answers for the Linki host instead of the empty fixture page. */
+/** agree: whether the person turns the extension on after it is installed. */
 /** profile: who is signed in, asked on every look. onList: called for each list page; "signed-out" ends the session there. */
-export async function browserWith({ total, signIn = "ready", appPort, profile = () => "meridian-owner", degree = () => "2nd", onList = () => {}, counter = path => counters[path] }) {
+export async function browserWith({ total, signIn = "ready", appPort, profile = () => "meridian-owner", degree = () => "2nd", onList = () => {}, counter = path => counters[path], agree = true }) {
   let signedIn = signIn === "ready";
   const answer = url => {
     if (url.hostname === new URL(LINKI).hostname) return html("<h1>Linki fixture</h1>");
@@ -83,6 +84,13 @@ export async function browserWith({ total, signIn = "ready", appPort, profile = 
   });
   context.on("close", () => server.close());
   if (!context.serviceWorkers().length) await context.waitForEvent("serviceworker");
+  const welcomeUrl = new URL("/welcome.html", context.serviceWorkers()[0].url()).href;
+  const welcomePages = () => context.pages().filter(page => page.url() === welcomeUrl);
+  if (agree) {
+    const welcome = await context.newPage(); await welcome.goto(welcomeUrl);
+    await welcome.getByRole("button", { name: "Agree and turn on" }).click(); await welcome.getByText("The extension is on.").waitFor();
+    for (const page of welcomePages()) await page.close();
+  }
   const linki = await context.newPage();
   if (!appPort) await linki.goto(LINKI);
   /** One request to the extension as the Linki page makes it. `answer` stands in for the Linki server. */
@@ -102,5 +110,5 @@ export async function browserWith({ total, signIn = "ready", appPort, profile = 
     tell({ type: "start", ...request });
   }), [request, answer]);
   const linkedInTabs = () => context.pages().filter(page => new URL(page.url()).hostname === "www.linkedin.com").length;
-  return { context, linki, ask, linkedInTabs };
+  return { context, linki, ask, linkedInTabs, welcomePages, welcomeUrl };
 }

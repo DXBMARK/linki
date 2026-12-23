@@ -19,6 +19,11 @@ const pause = ms => new Promise(resolve => setTimeout(resolve, ms));
 const WORK = { identify, list: readList, stats: readStats };
 let busy = false;
 
+// Nothing is read before the person has seen what is read and where it goes, and has agreed.
+const agreed = async () => (await chrome.storage.local.get("agreed")).agreed === true;
+const askToAgree = () => chrome.runtime.openOptionsPage().catch(() => {}); // without an open window the next request asks again
+chrome.runtime.onInstalled.addListener(async () => { if (!await agreed()) await askToAgree(); });
+
 chrome.runtime.onConnect.addListener(port => {
   const { id, tab, frameId, url } = port.sender ?? {};
   if (id !== chrome.runtime.id || !tab?.id || frameId !== 0 || !url || !isLinki(url)) return port.disconnect();
@@ -54,6 +59,10 @@ chrome.runtime.onConnect.addListener(port => {
     started = true;
     const work = Object.hasOwn(WORK, request.op) ? WORK[request.op] : null;
     if (!work || !ID.test(request.id)) return send({ type: "done", error: "This version of the Linki extension does not know this step." });
+    if (!await agreed()) {
+      await askToAgree();
+      return send({ type: "done", code: "consent", error: "The Linki extension is not turned on yet. Read its page in the new tab and choose Agree and turn on, then start again." });
+    }
     if (busy) return send({ type: "done", error: "Linki is already reading LinkedIn in this browser. Wait for it to finish." });
     busy = true;
     try {

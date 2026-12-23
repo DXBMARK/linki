@@ -50,6 +50,20 @@ await withBrowser({ total: 27 }, async ({ linki, ask, context, linkedInTabs }) =
 });
 console.log("ok reads, limits, refusals and account numbers");
 
+await withBrowser({ total: 5, agree: false }, async ({ ask, welcomePages, linkedInTabs }) => {
+  for (const request of [list(), { op: "identify" }, { op: "stats", profile: OWNER }]) {
+    const refused = await ask(request); assert.equal(refused.code, "consent"); assert.equal(refused.batches.length, 0);
+  }
+  for (let i = 0; i < 50 && !welcomePages().length; i++) await new Promise(done => setTimeout(done, 100));
+  assert.equal(welcomePages().length, 1, "its page opens, once"); const [welcome] = welcomePages();
+  assert.equal(linkedInTabs(), 0, "LinkedIn is not opened before the person agrees");
+  await welcome.getByRole("button", { name: "Agree and turn on" }).click(); await welcome.getByText("The extension is on.").waitFor();
+  assert.equal((await ask({ op: "identify" })).profile, OWNER);
+  await welcome.getByRole("button", { name: "Turn off" }).click(); await welcome.getByText("The extension is off.").waitFor();
+  assert.equal((await ask({ op: "identify" })).code, "consent", "turning it off stops it again");
+});
+console.log("ok nothing is read before the person agrees");
+
 let current = OWNER;
 await withBrowser({ total: 27, profile: () => current, onList: page => { if (page === 2) current = "someone-else"; } }, async ({ ask }) => {
   const switched = await ask(list());

@@ -38,6 +38,9 @@ try {
   let degree = "2nd", profile = "meridian-owner", total = 5, onPage = () => {};
   fixture = await browserWith({ total: () => total, appPort: port, degree: () => degree, profile: () => profile, onList: page => onPage(page) });
   const page = fixture.linki;
+  /** Store screenshots, only when asked for. */
+  const shot = async (name, tab = page) => { if (!process.env.SCREENSHOTS) return; await tab.setViewportSize({ width: 1280, height: 800 }); await tab.screenshot({ path: join(process.env.SCREENSHOTS, `store-${name}.png`) }); };
+  if (process.env.SCREENSHOTS) { const about = await fixture.context.newPage(); await about.goto(fixture.welcomeUrl); await shot("1-agreement", about); await about.close(); }
   const signIn = async user => {
     await page.goto(base + "/login");
     await page.getByPlaceholder("you@example.com", { exact: true }).fill(user);
@@ -77,7 +80,7 @@ try {
     assert.equal(db.prepare("SELECT li_profile p FROM accounts").get().p, null, "nothing is stored before the operator confirms");
     await page.getByRole("button", { name: "Yes, link this profile" }).click();
     await page.getByText("linkedin.com/in/meridian-owner").waitFor();
-    console.log("ok setup");
+    await shot("2-setup"); console.log("ok setup");
 
     await page.goto(`${base}/lists/${listId}`);
     assert.equal(await page.getByRole("button", { name: "Sync Status" }).count(), 0, "a list without a link has nothing to sync");
@@ -88,7 +91,7 @@ try {
     assert.deepEqual(db.prepare("SELECT kind, status, total, next_page, account_id, url FROM browser_jobs").all(), [{ kind: "import", status: "done", total: 5, next_page: 2, account_id: "owner", url: LIST }]);
     assert.deepEqual(db.prepare("SELECT full_name, title, degree, summary, linkedin_url FROM targets WHERE id = 'known'").get(),
       { full_name: "Lead 1", title: "Director 1", degree: 2, summary: "Kept", linkedin_url: "https://www.linkedin.com/in/ACwAAFIXTURE1" });
-    assert.equal(members(), 5);
+    assert.equal(members(), 5); await shot("3-import");
 
     // The first import is followed by a sync without reloading the page. Two leads had been invited; one left the list.
     degree = "1st";
@@ -129,6 +132,8 @@ try {
     await page.getByText("Profile views, past 90 days").waitFor();
     await page.getByText(/^Read .* from LinkedIn in the browser\.$/).waitFor();
     assert.deepEqual(stored(), { li_profile: "meridian-owner", ...STATS, period: "Past 90 days", source: "browser" });
+    if (process.env.SCREENSHOTS) { await page.setViewportSize({ width: 1280, height: 800 }); await page.getByText("Profile views, past 90 days").scrollIntoViewIfNeeded(); await page.mouse.wheel(0, 200); await page.waitForTimeout(300); }
+    await shot("4-numbers");
     profile = "someone-else";
     db.prepare("UPDATE accounts SET li_pending = 3").run();
     await page.getByRole("button", { name: "Sync", exact: true }).click();

@@ -1,0 +1,49 @@
+<!doctype html>
+<html lang="en-GB">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Linki for Sales Navigator</title>
+<style>
+  :root { color-scheme: light; }
+  body { margin: 0; background: #f8fafc; color: #172033; font: 16px/1.55 system-ui, sans-serif; }
+  main { max-width: 640px; margin: 0 auto; padding: 48px 20px; }
+  h1 { font-size: 28px; line-height: 1.25; margin: 16px 0 8px; }
+  h2 { font-size: 18px; margin: 28px 0 6px; }
+  ul { margin: 0; padding-left: 20px; } li { margin: 4px 0; }
+  .actions { margin-top: 32px; padding-top: 20px; border-top: 1px solid #cbd5e1; }
+  button { font: inherit; font-weight: 600; min-height: 44px; padding: 0 20px; border-radius: 8px; border: 1px solid #1d4ed8; background: #1d4ed8; color: #fff; cursor: pointer; }
+  button.quiet { background: #fff; color: #1d4ed8; }
+  button:focus-visible { outline: 3px solid #1d4ed8; outline-offset: 3px; }
+  [hidden] { display: none; }
+</style>
+</head>
+<body>
+<main>
+  <img src="icons/48.png" width="48" height="48" alt="">
+  <h1>Before the Linki extension reads anything</h1>
+  <p>When you ask for it in Linki, the extension opens LinkedIn in a new tab, reads what your own account shows there and hands it to Linki.</p>
+  <h2>What it reads</h2>
+  <ul>
+    <li>From a Sales Navigator lead list you choose: each person's name, job title, company, location, connection degree and profile link.</li>
+    <li>From your own account: your public profile name, and your number of connections, sent invitations and profile viewers.</li>
+  </ul>
+  <h2>Where it goes</h2>
+  <p>Only to your organisation's Linki at <strong id="address"></strong>. It stays there until someone deletes it in Linki. It is not sold, not used for advertising and not sent anywhere else by the extension.</p>
+  <h2>What it never does</h2>
+  <ul>
+    <li>It never reads your password, cookies or messages.</li>
+    <li>It never sends messages, invitations or anything else on LinkedIn.</li>
+    <li>It never starts by itself.</li>
+  </ul>
+  <h2>Your LinkedIn account</h2>
+  <p>LinkedIn's rules restrict tools that read its pages, and LinkedIn may limit an account that uses one. Use the extension only if your organisation has approved this.</p>
+  <div class="actions">
+    <p id="state" role="status"></p>
+    <button id="on" type="button">Agree and turn on</button>
+    <button id="off" type="button" class="quiet" hidden>Turn off</button>
+  </div>
+</main>
+<script src="welcome.js"></script>
+</body>
+</html>
