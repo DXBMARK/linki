@@ -1,6 +1,6 @@
 import { pilotMode } from "@/lib/pilot";
 import { linkedinBrowserAutomationAvailable } from "@/lib/linkedin/access-policy";
-import { pauseLeftoverWorkOnce } from "@/lib/linkedin/activation";
+import { pauseCampaigns, pauseLeftoverWorkOnce } from "@/lib/linkedin/activation";
 import { renderTemplate } from "@/lib/template";
 import { deploymentProfile } from "@/lib/internal-eval-policy";
 import { getDb } from "@/lib/db";
@@ -159,6 +159,7 @@ interface TrackRun {
   last_email_body: string | null;
   last_linkedin_message: string | null;
   pending_reply_context: string | null;
+  sending_step: number | null;
   // joined from run_profiles / runs
   run_id: string;
   target_id: string;
@@ -213,31 +214,36 @@ function trAdvance(db: ReturnType<typeof getDb>, tr: TrackRun, steps: WorkflowSt
   const nextIndex = tr.current_step + 1;
   if (nextIndex >= steps.length) {
     db.prepare(
-      "UPDATE run_profile_tracks SET state = 'completed', current_step = ?, last_step_at = datetime('now'), next_step_at = NULL WHERE id = ?"
+      "UPDATE run_profile_tracks SET state = 'completed', current_step = ?, last_step_at = datetime('now'), next_step_at = NULL, sending_step = NULL WHERE id = ?"
     ).run(nextIndex, tr.id);
   } else {
     const nextStep = steps[nextIndex];
     const nextAt = nextStep.delay_seconds > 0 ? new Date(Date.now() + nextStep.delay_seconds * 1000).toISOString() : null;
     db.prepare(
-      "UPDATE run_profile_tracks SET current_step = ?, last_step_at = datetime('now'), next_step_at = ? WHERE id = ?"
+      "UPDATE run_profile_tracks SET current_step = ?, last_step_at = datetime('now'), next_step_at = ?, sending_step = NULL WHERE id = ?"
     ).run(nextIndex, nextAt, tr.id);
   }
 }
 
+/** Recorded before anything leaves, so a restart in between never sends the same step twice. */
+function trSending(db: ReturnType<typeof getDb>, tr: TrackRun) {
+  db.prepare("UPDATE run_profile_tracks SET last_step_at = datetime('now'), sending_step = ? WHERE id = ?").run(tr.current_step, tr.id);
+}
+
 function trWait(db: ReturnType<typeof getDb>, tr: TrackRun, hours: number) {
-  db.prepare("UPDATE run_profile_tracks SET next_step_at = ? WHERE id = ?").run(addHours(hours), tr.id);
+  db.prepare("UPDATE run_profile_tracks SET next_step_at = ?, sending_step = NULL WHERE id = ?").run(addHours(hours), tr.id);
 }
 
 function trReschedule(db: ReturnType<typeof getDb>, tr: TrackRun, isoTimestamp: string) {
-  db.prepare("UPDATE run_profile_tracks SET next_step_at = ? WHERE id = ?").run(isoTimestamp, tr.id);
+  db.prepare("UPDATE run_profile_tracks SET next_step_at = ?, sending_step = NULL WHERE id = ?").run(isoTimestamp, tr.id);
 }
 
 function trSkip(db: ReturnType<typeof getDb>, tr: TrackRun, reason: string) {
-  db.prepare("UPDATE run_profile_tracks SET state = 'skipped', error_message = ? WHERE id = ?").run(reason, tr.id);
+  db.prepare("UPDATE run_profile_tracks SET state = 'skipped', error_message = ?, sending_step = NULL WHERE id = ?").run(reason, tr.id);
 }
 
 function trFail(db: ReturnType<typeof getDb>, tr: TrackRun, reason: string) {
-  db.prepare("UPDATE run_profile_tracks SET state = 'failed', error_message = ? WHERE id = ?").run(reason, tr.id);
+  db.prepare("UPDATE run_profile_tracks SET state = 'failed', error_message = ?, sending_step = NULL WHERE id = ?").run(reason, tr.id);
 }
 
 function trRecordContext(db: ReturnType<typeof getDb>, tr: TrackRun, ctx: { linkedinMessage?: string; emailSubject?: string; emailBody?: string }) {
@@ -471,6 +477,12 @@ async function executeStep(
     return;
   }
 
+  if (tr.sending_step === stepIndex) {
+    log(db, runId, target.id, "warn", `Linki stopped while sending to ${target.full_name ?? target.linkedin_url}. It may have arrived, so it was not sent again`);
+    trFail(db, tr, "Linki stopped while this was being sent. Check whether it arrived before you retry.");
+    return;
+  }
+
   // Auto-unenroll if lead has replied on either channel — mark ALL track-runs for this profile skipped
   const replyCheck = db.prepare("SELECT last_replied_at, email_replied_at FROM targets WHERE id = ?").get(target.id) as { last_replied_at: string | null; email_replied_at: string | null };
   if (replyCheck?.last_replied_at || replyCheck?.email_replied_at) {
@@ -624,7 +636,7 @@ async function executeStep(
         return;
       }
 
-      db.prepare("UPDATE run_profile_tracks SET last_step_at = datetime('now') WHERE id = ?").run(tr.id);
+      trSending(db, tr);
       log(db, runId, target.id, "info", `Sending message to ${name}`);
       const messageLinkedinUrl = await getLinkedinUrl(db, target, accountId);
       const page = await getSessionPage(accountId);
@@ -741,7 +753,7 @@ async function executeStep(
         return;
       }
 
-      db.prepare("UPDATE run_profile_tracks SET last_step_at = datetime('now') WHERE id = ?").run(tr.id);
+      trSending(db, tr);
       log(db, runId, target.id, "info", `Sending InMail to ${name}`);
       const page = await getSessionPage(accountId);
       try {
@@ -888,7 +900,7 @@ async function executeStep(
       // Step-level signature takes precedence; null means fall back to email account default
       const sig = (step.email_signature !== null ? step.email_signature : emailAccount.signature)?.trim();
       const finalEmailBody = sig ? `${emailBody}\n\n--\n${sig}` : emailBody;
-      db.prepare("UPDATE run_profile_tracks SET last_step_at = datetime('now') WHERE id = ?").run(tr.id);
+      trSending(db, tr);
       log(db, runId, target.id, "info", `Sending email to ${name} <${freshTarget.email}>`);
       await sendEmail({ ...emailAccount, password: decryptSecret(emailAccount.password)! }, freshTarget.email, emailSubject, finalEmailBody);
       trRecordContext(db, tr, { emailSubject, emailBody });
@@ -931,11 +943,17 @@ async function executeStep(
 
 const g = global as typeof global & { __linkiGlobalRunnerStarted?: boolean };
 
+/** Nothing is sent in the pilot, so no campaign may look as if it were running. */
+function pauseForPilot(): void {
+  try { pauseCampaigns(getDb(), "all", "Paused: campaigns are not available in this pilot. Nothing is sent."); }
+  catch (err) { console.error("[runner] Campaigns could not be paused:", err instanceof Error ? err.message : err); }
+}
+
 export function ensureGlobalRunnerStarted(): void {
   if (deploymentProfile(process.env.LINKI_DEPLOYMENT_PROFILE) !== "normal") return;
   // The shared runner can execute both LinkedIn and email tracks. Do not resume it unattended.
   if (!linkedinBrowserAutomationAvailable()) return;
-  if (pilotMode()) return;
+  if (pilotMode()) { pauseForPilot(); return; }
   if (g.__linkiGlobalRunnerStarted) return;
   try {
     const left = pauseLeftoverWorkOnce(getDb());
@@ -975,15 +993,24 @@ async function globalLoop(): Promise<void> {
   }
 }
 
-async function tick(db: ReturnType<typeof getDb>): Promise<void> {
-  const activeRuns = db.prepare(`
+type ActiveRun = { run_id: string; workflow_id: string; account_id: string; email_account_id: string | null } & AccountLimits;
+
+/** Campaigns that can work now. One whose account was signed out is paused and says so. */
+function activeRunsNow(db: ReturnType<typeof getDb>): ActiveRun[] {
+  pauseCampaigns(db, "signed_out", "Paused: this LinkedIn account is no longer signed in. Sign in under Settings, then resume.");
+  return db.prepare(`
     SELECT r.id as run_id, r.workflow_id, r.account_id, r.email_account_id,
            a.daily_connection_limit, a.daily_message_limit, a.daily_inmail_limit,
            a.active_hours_start, a.active_hours_end, a.timezone, a.working_days
     FROM runs r
     JOIN accounts a ON a.id = r.account_id
     WHERE r.status = 'running' AND a.is_authenticated = 1
-  `).all() as Array<{ run_id: string; workflow_id: string; account_id: string; email_account_id: string | null } & AccountLimits>;
+  `).all() as ActiveRun[];
+}
+
+/** One round of work. Exported for tests. */
+export async function tick(db: ReturnType<typeof getDb>): Promise<void> {
+  const activeRuns = activeRunsNow(db);
 
   if (activeRuns.length === 0) return;
 
@@ -1083,14 +1110,7 @@ async function tick(db: ReturnType<typeof getDb>): Promise<void> {
   }
 
   // Re-load active runs after potential completions
-  const stillActive = db.prepare(`
-    SELECT r.id as run_id, r.workflow_id, r.account_id, r.email_account_id,
-           a.daily_connection_limit, a.daily_message_limit, a.daily_inmail_limit,
-           a.active_hours_start, a.active_hours_end, a.timezone, a.working_days
-    FROM runs r
-    JOIN accounts a ON a.id = r.account_id
-    WHERE r.status = 'running'
-  `).all() as Array<{ run_id: string; workflow_id: string; account_id: string; email_account_id: string | null } & AccountLimits>;
+  const stillActive = activeRunsNow(db);
 
   if (stillActive.length === 0) return;
 
@@ -1190,7 +1210,7 @@ async function tick(db: ReturnType<typeof getDb>): Promise<void> {
   const dueTrackRuns = db.prepare(
     `SELECT rt.id, rt.run_profile_id, rt.track, rt.state, rt.current_step, rt.next_step_at,
             rt.error_message, rt.last_email_subject, rt.last_email_body, rt.last_linkedin_message,
-            rt.pending_reply_context,
+            rt.pending_reply_context, rt.sending_step,
             rp.run_id, rp.target_id, rp.email_account_id,
             r.account_id, r.workflow_id,
             t.connection_requested_at
@@ -1409,6 +1429,9 @@ async function tick(db: ReturnType<typeof getDb>): Promise<void> {
 
     const runStatus = db.prepare("SELECT status FROM runs WHERE id = ?").get(tr.run_id) as { status: string } | undefined;
     if (!runStatus || runStatus.status !== "running") continue;
+    // Earlier contacts in this round take a while. Someone may have been unenrolled in the meantime.
+    const now = db.prepare("SELECT state, current_step FROM run_profile_tracks WHERE id = ?").get(tr.id) as { state: string; current_step: number } | undefined;
+    if (now?.state !== "in_progress" || now.current_step !== tr.current_step) continue;
 
     const target = db.prepare("SELECT * FROM targets WHERE id = ?").get(tr.target_id) as Target;
     await executeStep(db, tr.run_id, tr, target, steps, tr.account_id, limits, emailAccountId, emailLimits, getWorkflowPrompt(tr.workflow_id));
@@ -1449,12 +1472,4 @@ function spreadEnrollBatch(
     const tgt = db.prepare("SELECT full_name, linkedin_url FROM targets WHERE id = (SELECT target_id FROM run_profiles WHERE id = ?)").get(row.run_profile_id) as { full_name: string | null; linkedin_url: string } | undefined;
     log(db, runId, null, "info", `[${track}] Scheduled ${tgt?.full_name ?? tgt?.linkedin_url ?? row.run_profile_id} within active window`);
   }
-}
-
-// ─── public API ──────────────────────────────────────────────────────────────
-
-export function startRun(runId: string): void {
-  const db = getDb();
-  db.prepare("UPDATE runs SET status = 'running', started_at = COALESCE(started_at, datetime('now')) WHERE id = ?").run(runId);
-  console.log(`[runner] Run ${runId} marked running — global loop will pick it up`);
 }

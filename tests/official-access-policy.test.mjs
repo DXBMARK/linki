@@ -34,6 +34,6 @@ test("guards precede browser reuse, work scheduling, and authenticated route dis
   assert.match(read("lib/import-jobs.ts"),/\{\s*requireLinkedInBrowserAutomation\(\);\s*cancelImportsForList/);
   assert.match(read("lib/import-jobs.ts"),/function processScheduledImports[^\n]*\{\s*if \(!linkedinBrowserAutomationAvailable\(\)\) return/);
   assert.match(read("lib/linkedin/runner.ts"),/if \(!linkedinBrowserAutomationAvailable\(\)\) return;[\s\S]*?globalLoop\(\)/);
-  assert.match(read("pages/api/runs/[id]/index.ts"),/!linkedinBrowserAutomationAvailable\(\) && !\["paused", "stopped", "canceled"\]\.includes\(status\)/);
+  assert.match(read("pages/api/runs/[id]/index.ts"),/if \(status !== "paused" && status !== "completed"\) return res\.status\(400\)/);
   assert.match(read("proxy.ts"),/if \(await isAuthenticated\(req\)\) \{\s*if \(blockedLinkedInOperation\(req.method, path\)\) return denied\(403/);
 });

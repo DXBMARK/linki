@@ -904,8 +904,9 @@ function Wizard({
       return;
     }
     const { id: runId } = await runRes.json();
-    await linkiFetch(`/api/runs/${runId}/start`, { method: "POST" });
+    const started = await linkiFetch(`/api/runs/${runId}/start`, { method: "POST" });
     setLaunching(false);
+    if (!started.ok) { const err = await started.json().catch(() => ({})); toast.error(err.message ?? err.error ?? "The campaign could not be started"); return; }
     toast.success("Campaign launched!");
     onLaunched();
   }
@@ -2818,29 +2819,32 @@ export default function WorkflowDetailPage({
 
   async function pauseRun() {
     if (!activeRun) return;
-    await linkiFetch(`/api/runs/${activeRun.id}`, {
+    const res = await linkiFetch(`/api/runs/${activeRun.id}`, {
       method: "PATCH",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ status: "paused" }),
-    });
+    }).catch(() => null);
+    if (!res?.ok) { toast.error("The campaign could not be paused. Try again."); return; }
     toast.success("Paused");
     refreshStats();
   }
 
   async function resumeRun() {
     if (!activeRun) return;
-    await linkiFetch(`/api/runs/${activeRun.id}/start`, { method: "POST" });
+    const res = await linkiFetch(`/api/runs/${activeRun.id}/start`, { method: "POST" }).catch(() => null);
+    if (!res?.ok) { const err = await res?.json().catch(() => null); toast.error(err?.message ?? err?.error ?? "The campaign could not be resumed. Try again."); return; }
     toast.success("Resumed");
     refreshStats();
   }
 
   async function stopRun() {
     if (!activeRun) return;
-    await linkiFetch(`/api/runs/${activeRun.id}`, {
+    const res = await linkiFetch(`/api/runs/${activeRun.id}`, {
       method: "PATCH",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ status: "completed" }),
-    });
+    }).catch(() => null);
+    if (!res?.ok) { toast.error("The campaign could not be stopped. Try again."); return; }
     toast.success("Campaign stopped");
     setShowStop(false);
     refreshStats();

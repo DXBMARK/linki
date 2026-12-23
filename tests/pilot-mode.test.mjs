@@ -23,6 +23,6 @@ test("reading, drafting, importing files and exporting stay available", () => pi
 }));
 test("the pilot guard covers requests, the campaign runner and queued imports", () => {
   assert.match(read("proxy.ts"), /if \(await isAuthenticated\(req\)\) \{[\s\S]{0,200}if \(blockedInPilot\(req\.method, path\)\) return denied\(403/);
-  assert.match(read("lib/linkedin/runner.ts"), /if \(pilotMode\(\)\) return;[\s\S]*?globalLoop\(\)/);
+  assert.match(read("lib/linkedin/runner.ts"), /if \(pilotMode\(\)\) \{ pauseForPilot\(\); return; \}[\s\S]*?globalLoop\(\)/);
   assert.match(read("lib/import-jobs.ts"), /function processScheduledImports[^\n]*\{[\s\S]{0,120}if \(pilotMode\(\)\) return;/);
 });

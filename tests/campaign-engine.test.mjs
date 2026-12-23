@@ -1,0 +1,181 @@
+// The campaign engine with stand-ins for LinkedIn and a private mail server on this machine. It covers drafting, scheduling,
+// stopping, retrying and never sending twice, and proves that nothing connects anywhere else. Every person is invented.
+import test, { after, before, beforeEach } from "node:test";
+import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
+import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { registerHooks } from "node:module";
+import net from "node:net";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import tls from "node:tls";
+
+const root = new URL("../", import.meta.url), tmp = mkdtempSync(join(tmpdir(), "linki-campaign-"));
+Object.assign(process.env, { LINKI_DB_PATH: join(tmp, "app.db"), NEXTAUTH_SECRET: "campaign-engine-test-secret-0123456789", LINKI_LINKEDIN_AUTOMATION: "enabled", LINKI_DEPLOYMENT_PROFILE: "normal" });
+delete process.env.LINKI_PILOT;
+
+// Everything that would open LinkedIn or a real inbox is replaced and only records what it was asked to do.
+const world = globalThis.campaignWorld = { linkedin: [], onLinkedin: null, outside: [] };
+const act = kind => `async (...a) => { globalThis.campaignWorld.linkedin.push(["${kind}", ...a.slice(1)]); await globalThis.campaignWorld.onLinkedin?.(); return { messagingUrn: null, isFirstDegree: false }; }`;
+const STAND_INS = {
+  "@/lib/linkedin/session": "const page = { close: async () => {} }; export const getSessionPage = async () => page, saveSessionState = async () => {}, getSessionContext = async () => ({}), markNeedsReauth = () => {};",
+  "@/lib/linkedin/visit": `export const visitProfile = ${act("visit")};`,
+  "@/lib/linkedin/connect": `export class WeeklyLimitError extends Error {} export class AlreadyConnectedError extends Error {} export class PendingInviteError extends Error {} export const sendConnectionRequest = ${act("connect")};`,
+  "@/lib/linkedin/message": `export class NotConnectedError extends Error {} export const sendMessage = ${act("message")};`,
+  "@/lib/linkedin/sync-accepted": "export const shouldSyncAccepted = () => false, syncAcceptedConnections = async () => 0;",
+  "@/lib/linkedin/enrich": "export const enrichProfile = async () => {};",
+  "@/lib/email/inbox": "export const shouldSyncEmailInbox = () => false, syncEmailInbox = async () => ({ replies: 0, bounces: 0 });",
+  "@/lib/apollo": "export const matchPerson = async () => null;",
+  "@/lib/update-check": "export const scheduleUpdateCheck = () => {};",
+  "@/lib/premium": "export const premium = null;",
+};
+registerHooks({
+  resolve(name, context, next) {
+    if (STAND_INS[name]) return { url: "data:text/javascript," + encodeURIComponent(STAND_INS[name]), shortCircuit: true };
+    if (name.startsWith("@/")) return next(new URL(name.slice(2) + (name.endsWith(".ts") ? "" : ".ts"), root).href, context);
+    return next(name, context);
+  },
+});
+const connect = net.Socket.prototype.connect;
+net.Socket.prototype.connect = function (...args) {
+  const target = Array.isArray(args[0]) ? args[0][0] : args[0], host = typeof target === "object" ? target.host ?? "localhost" : "localhost";
+  if (!["localhost", "127.0.0.1", "::1"].includes(host)) { world.outside.push(host); throw new Error("outside connection refused: " + host); }
+  return connect.apply(this, args);
+};
+// The engine waits 8 to 20 seconds between people, always a fraction. Only those waits are skipped here.
+const later = globalThis.setTimeout;
+globalThis.setTimeout = (work, ms, ...rest) => later(work, Number.isInteger(ms) || ms === undefined ? ms : 0, ...rest);
+
+/** A mail server that keeps what it receives. `refuse` answers the next recipient with a permanent error. */
+const sink = { mail: [], refuse: false, onMail: null };
+const smtp = socket => {
+  let buffer = "", data = null, to = "";
+  const say = line => socket.write(line + "\r\n");
+  socket.on("error", () => {}); say("220 sink"); socket.setEncoding("utf8");
+  socket.on("data", chunk => {
+    buffer += chunk;
+    for (let end; (end = buffer.indexOf("\r\n")) >= 0;) {
+      const line = buffer.slice(0, end); buffer = buffer.slice(end + 2);
+      if (data !== null) { if (line !== ".") { data += line + "\n"; continue; } sink.mail.push({ to, text: data }); data = null; sink.onMail?.(); say("250 kept"); continue; }
+      const word = line.slice(0, 4).toUpperCase();
+      if (word === "EHLO") { say("250-sink"); say("250 AUTH PLAIN"); }
+      else if (word === "AUTH") say("235 ok");
+      else if (word === "RCPT") { if (sink.refuse) { sink.refuse = false; say("550 no such mailbox"); } else { to = line.match(/<(.+)>/)[1]; say("250 ok"); } }
+      else if (word === "DATA") { data = ""; say("354 go"); }
+      else if (word === "QUIT") { say("221 bye"); socket.end(); }
+      else say("250 ok");
+    }
+  });
+};
+let db, tick, runner, server, routes;
+before(async () => {
+  execFileSync("openssl", ["req", "-x509", "-newkey", "rsa:2048", "-nodes", "-days", "2", "-subj", "/CN=localhost", "-addext", "subjectAltName=DNS:localhost", "-keyout", join(tmp, "key.pem"), "-out", join(tmp, "cert.pem")], { stdio: "ignore" });
+  const cert = readFileSync(join(tmp, "cert.pem"), "utf8");
+  tls.setDefaultCACertificates([cert]);
+  server = tls.createServer({ key: readFileSync(join(tmp, "key.pem")), cert }, smtp);
+  await new Promise(resolve => server.listen(0, "127.0.0.1", resolve));
+  const load = async path => { const m = await import(new URL(path, root)); return m.default?.default ?? m.default ?? m; };
+  db = (await import(new URL("lib/db.ts", root))).getDb();
+  runner = await import(new URL("lib/linkedin/runner.ts", root)); tick = () => runner.tick(db);
+  routes = { create: await load("pages/api/runs/index.ts"), run: await load("pages/api/runs/[id]/index.ts"), start: await load("pages/api/runs/[id]/start.ts"), retry: await load("pages/api/runs/[id]/retry.ts"), unenroll: await load("pages/api/runs/[id]/unenroll.ts") };
+});
+after(() => { server?.close(); db?.close(); rmSync(tmp, { recursive: true, force: true }); assert.deepEqual(world.outside, [], "nothing connected outside this machine"); });
+
+const call = (route, method, id, body) => { let status = 200, sent; const res = { status(s) { status = s; return res; }, json(b) { sent = b; return res; }, end() { return res; }, setHeader() {} }; routes[route]({ method, query: { id }, body }, res); return { status, body: sent }; };
+const people = ["ada", "ben", "cleo"];
+const steps = (workflow, list) => {
+  db.prepare("DELETE FROM workflow_steps WHERE workflow_id = ?").run(workflow);
+  list.forEach((s, i) => db.prepare("INSERT INTO workflow_steps (id, workflow_id, step_order, track, step_type, delay_seconds, email_subject, email_body, message_body) VALUES (?, ?, ?, ?, ?, 0, ?, ?, ?)")
+    .run(`${workflow}-${s}-${i}`, workflow, i + 1, s === "email" ? "email" : "linkedin", s, "Hello {{first_name}}", "Body " + (i + 1), "Hi {{first_name}}"));
+};
+beforeEach(() => {
+  // The database is this test's own, in a temporary folder.
+  for (const table of ["logs", "run_profile_tracks", "run_profiles", "runs", "workflow_steps", "workflows", "list_targets", "lists", "targets", "email_accounts", "accounts"]) db.prepare(`DELETE FROM ${table}`).run();
+  Object.assign(sink, { mail: [], refuse: false, onMail: null }); world.linkedin = []; world.onLinkedin = null;
+  for (const [id, signedIn] of [["li", 1], ["li-out", 0]]) db.prepare("INSERT INTO accounts (id, name, email, is_authenticated, active_hours_start, active_hours_end, working_days, timezone) VALUES (?, ?, ?, ?, 0, 24, '1,2,3,4,5,6,7', 'UTC')").run(id, id, id + "@example.invalid", signedIn);
+  db.prepare("INSERT INTO email_accounts (id, name, from_email, smtp_host, smtp_port, smtp_secure, imap_host, imap_port, username, password, daily_email_limit, active_hours_start, active_hours_end, working_days, timezone) VALUES ('mail', 'mail', 'demo@example.invalid', 'localhost', ?, 1, 'localhost', 1, 'demo', 'fixture', 50, 0, 24, '1,2,3,4,5,6,7', 'UTC')").run(server.address().port);
+  db.prepare("INSERT INTO lists (id, name) VALUES ('list', 'Demo')").run();
+  for (const name of people) {
+    db.prepare("INSERT INTO targets (id, linkedin_url, full_name, first_name, email, degree) VALUES (?, ?, ?, ?, ?, 1)").run(name, `https://www.linkedin.com/in/demo-${name}`, name + " Demo", name, `${name}@example.invalid`);
+    db.prepare("INSERT INTO list_targets (list_id, target_id) VALUES ('list', ?)").run(name);
+  }
+  for (const id of ["wf", "wf2"]) { db.prepare("INSERT INTO workflows (id, name) VALUES (?, ?)").run(id, id); steps(id, ["email"]); }
+});
+const create = (extra = {}) => call("create", "POST", undefined, { workflow_id: "wf", list_id: "list", account_id: "li", email_account_id: "mail", ...extra });
+const launch = extra => { const made = create(extra); assert.ok(made.status < 300, JSON.stringify(made.body)); db.prepare("UPDATE runs SET status = 'running' WHERE id = ?").run(made.body.id); return made.body.id; };
+const due = () => db.prepare("UPDATE run_profile_tracks SET state = 'in_progress', next_step_at = NULL WHERE state IN ('pending', 'in_progress')").run();
+const tracks = () => db.prepare("SELECT rp.target_id who, rt.state, rt.error_message error, rt.next_step_at next FROM run_profile_tracks rt JOIN run_profiles rp ON rp.id = rt.run_profile_id ORDER BY who").all();
+const received = () => sink.mail.map(m => m.to.split("@")[0]).sort();
+const status = id => db.prepare("SELECT status FROM runs WHERE id = ?").get(id).status;
+
+test("a draft and a campaign that was not started send nothing", async () => {
+  await tick(); create(); due(); await tick();
+  assert.deepEqual([sink.mail, world.linkedin], [[], []]);
+});
+test("starting schedules everyone first, and then each person gets one message", async () => {
+  launch(); await tick();
+  assert.deepEqual(tracks().map(t => [t.state, !!t.next]), people.map(() => ["in_progress", true])); assert.equal(sink.mail.length, 0, "the first round only plans");
+  due(); await tick(); assert.deepEqual(received(), people); assert.match(sink.mail[0].text, /Subject: Hello (ada|ben|cleo)/);
+  await tick(); await tick(); assert.equal(sink.mail.length, 3, "later rounds repeat nothing"); assert.ok(tracks().every(t => t.state === "completed"));
+});
+test("a finished campaign closes itself", async () => { const id = launch(); due(); await tick(); await tick(); assert.equal(status(id), "completed"); });
+test("people over the daily limit wait until tomorrow", async () => {
+  db.prepare("UPDATE email_accounts SET daily_email_limit = 2").run(); launch(); due(); await tick();
+  assert.equal(sink.mail.length, 2); const waiting = tracks().filter(t => t.state === "in_progress"); assert.equal(waiting.length, 1); assert.ok(new Date(waiting[0].next) > new Date());
+});
+for (const wanted of ["paused", "completed"]) test(`setting a campaign to ${wanted} during a round keeps the rest from being sent`, async () => {
+  const id = launch(); due();
+  sink.onMail = () => { sink.onMail = null; assert.equal(call("run", "PATCH", id, { status: wanted }).status, 200); };
+  await tick(); await tick(); assert.equal(sink.mail.length, 1); assert.equal(status(id), wanted);
+});
+test("someone unenrolled during a round is not contacted", async () => {
+  const id = launch(); due();
+  sink.onMail = () => { sink.onMail = null; for (const name of people) if (!received().includes(name)) call("unenroll", "POST", id, { target_id: name }); };
+  await tick(); assert.equal(sink.mail.length, 1);
+});
+test("a refused message is not repeated until the operator retries it", async () => {
+  const id = launch({ target_ids: ["ada"] }); due(); sink.refuse = true; await tick();
+  assert.equal(tracks()[0].state, "failed"); assert.match(tracks()[0].error, /550/); await tick(); assert.equal(sink.mail.length, 0);
+  db.prepare("UPDATE runs SET status = 'running' WHERE id = ?").run(id);
+  assert.deepEqual(call("retry", "POST", id, { target_ids: ["ada"] }).body, { ok: true, retried: 1 }); await tick(); await tick(); assert.deepEqual(received(), ["ada"]);
+});
+for (const [kind, name] of [["email", "an email"], ["message", "a LinkedIn message"]]) test(`a restart while ${name} is being sent never sends it twice`, async () => {
+  steps("wf", [kind]); const id = launch({ target_ids: ["ada"] }); due();
+  const sent = () => kind === "email" ? sink.mail.length : world.linkedin.filter(a => a[0] === "message").length;
+  // What the database holds at the moment the message leaves is what a restart would find.
+  let held; const look = () => { held = db.prepare("SELECT * FROM run_profile_tracks").get(); }; sink.onMail = look; world.onLinkedin = look;
+  await tick(); assert.equal(sent(), 1); assert.equal(held.state, "in_progress");
+  db.prepare("UPDATE run_profile_tracks SET state = ?, current_step = ?, next_step_at = NULL, sending_step = ? WHERE id = ?").run(held.state, held.current_step, held.sending_step, held.id); db.prepare("UPDATE runs SET status = 'running'").run();
+  await tick(); assert.equal(sent(), 1, "not sent again"); assert.equal(tracks()[0].state, "failed"); assert.match(tracks()[0].error, /Check whether it arrived/);
+  db.prepare("UPDATE runs SET status = 'running'").run(); call("retry", "POST", id, { target_ids: ["ada"] }); await tick(); assert.equal(sent(), 2, "the operator decided to send it again");
+});
+test("one person is never in two campaigns at once, or twice in the same one", async () => {
+  const id = launch({ target_ids: ["ada"] });
+  assert.equal(create().body.error, "workflow_already_active");
+  assert.equal(create({ workflow_id: "wf2", target_ids: ["ada"] }).body.error, "all_already_enrolled");
+  const other = launch({ workflow_id: "wf2" }); assert.deepEqual(db.prepare("SELECT target_id FROM run_profiles WHERE run_id = ? ORDER BY target_id").all(other).map(r => r.target_id), ["ben", "cleo"]);
+  due(); await tick(); assert.deepEqual(received(), people); call("run", "PATCH", id, { status: "completed" });
+  assert.equal(create({ target_ids: ["ada"] }).body.error, "all_already_enrolled");
+});
+test("an invitation is sent once and then only checked", async () => {
+  db.prepare("UPDATE targets SET degree = NULL").run(); steps("wf", ["connect", "message"]); launch({ target_ids: ["ada"] });
+  for (let i = 0; i < 3; i++) { due(); await tick(); }
+  assert.deepEqual(world.linkedin.map(a => a[0]), ["connect"]);
+});
+test("a campaign without a signed-in account is never shown as running", async () => {
+  const refused = create({ account_id: "li-out" }); assert.equal(refused.status, 409); assert.match(refused.body.message, /not signed in/);
+  assert.equal(db.prepare("SELECT count(*) n FROM run_profiles").get().n, 0, "nobody was enrolled, so everyone can still be enrolled later");
+  const stays = launch({ target_ids: ["ada"] }), loses = launch({ workflow_id: "wf2", target_ids: ["ben"] }); db.prepare("UPDATE runs SET account_id = 'li-out' WHERE id = ?").run(loses);
+  due(); await tick(); assert.deepEqual(received(), ["ada"], "only the signed-in account works"); assert.equal(status(loses), "paused"); assert.equal(status(stays), "running");
+  assert.match(db.prepare("SELECT message FROM logs WHERE run_id = ?").get(loses).message, /no longer signed in/);
+  assert.equal(call("start", "POST", loses).status, 409); assert.equal(status(loses), "paused");
+});
+test("a campaign can be paused or stopped but not started through its status", () => {
+  const id = launch(); for (const wanted of ["running", "canceled", "", undefined]) assert.equal(call("run", "PATCH", id, { status: wanted }).status, 400);
+  assert.equal(call("run", "PATCH", "missing", { status: "paused" }).status, 404); call("run", "PATCH", id, { status: "completed" }); call("run", "PATCH", id, { status: "paused" }); assert.equal(status(id), "completed");
+});
+test("in the pilot no campaign runs or looks as if it did", async () => {
+  const id = launch(); due(); process.env.LINKI_PILOT = "enabled";
+  try { runner.ensureGlobalRunnerStarted(); } finally { delete process.env.LINKI_PILOT; }
+  assert.equal(status(id), "paused"); await tick(); assert.deepEqual([sink.mail, world.linkedin], [[], []]);
+});

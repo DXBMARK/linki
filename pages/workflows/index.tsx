@@ -202,14 +202,16 @@ export default function WorkflowsPage({ initialWorkflows }: { initialWorkflows: 
 
   async function pauseRun(workflowId: string, runId: string) {
     if (managementOnlyUi()) { toast.info("Campaign execution is disabled."); return; }
-    await linkiFetch(`/api/runs/${runId}`, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ status: "paused" }) });
+    const res = await linkiFetch(`/api/runs/${runId}`, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ status: "paused" }) }).catch(() => null);
+    if (!res?.ok) { toast.error("The campaign could not be paused. Try again."); return; }
     toast.success("Paused");
     setWorkflows((prev) => prev.map((w) => w.id === workflowId ? { ...w, active_status: "paused" } : w));
   }
 
   async function resumeRun(workflowId: string, runId: string) {
     if (managementOnlyUi()) { toast.info("Campaign execution is disabled."); return; }
-    await linkiFetch(`/api/runs/${runId}/start`, { method: "POST" });
+    const res = await linkiFetch(`/api/runs/${runId}/start`, { method: "POST" }).catch(() => null);
+    if (!res?.ok) { const err = await res?.json().catch(() => null); toast.error(err?.message ?? err?.error ?? "The campaign could not be resumed. Try again."); return; }
     toast.success("Resumed");
     setWorkflows((prev) => prev.map((w) => w.id === workflowId ? { ...w, active_status: "running" } : w));
   }
