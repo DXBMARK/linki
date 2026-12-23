@@ -19,6 +19,7 @@ const tmp = await mkdtemp(join(tmpdir(), "linki-enrichment-")), dbPath = join(tm
 const port = 3974, pgPort = 3975, finderPort = 3976, root = process.env.LINKI_BASE_PATH ?? "/leadops/linki", base = `http://127.0.0.1:${port}${root}`; // the path the application was built for
 const email = "operator@example.invalid", secondEmail = "second@example.invalid", password = randomBytes(24).toString("hex"), secret = randomBytes(32).toString("hex"), token = randomBytes(32).toString("hex");
 const PROJECT = "00000000-0000-4000-8000-00000000000a", ids = [1, 2, 3, 4].map(n => `00000000-0000-4000-8000-00000000010${n}`);
+const slow = Number(process.env.SLOW_MS ?? 1_500), lookups = [];
 let app, browser, sockets, finder, log = "", asked = 0, down = true;
 const pg = new PGlite();
 try {
@@ -30,7 +31,8 @@ try {
     const data = JSON.parse(body);
     if (req.headers.authorization !== `Bearer ${token}`) return res.writeHead(401).end();
     if (req.url === "/api/company") return res.end(JSON.stringify({ domain: data.domain, title: "Acme Estates | London", mx: ["mx.acme"], hasWebsite: true }));
-    asked++;
+    asked++; lookups.push(data.csv);
+    if (asked === 1) await wait(slow); // longer than any request may take on the way to the browser, when SLOW_MS says so
     const [first, last, domain] = data.csv.split("\n")[1].split(",").map(v => v.slice(1, -1));
     const row = { name: `${first} ${last}`, domain, email: first === "Ada" ? "ada.byrne@acme.co.uk" : "zoneil@acme.co.uk", verified: true, source: "scrape", method: "scrape", cost: 0 };
     res.end(`data: ${JSON.stringify({ type: "progress", row })}\n\ndata: ${JSON.stringify({ type: "done" })}\n\n`);
@@ -89,8 +91,13 @@ try {
   assert.equal(db.prepare("SELECT count(*) n FROM enrichment_jobs").get().n, 0, "the preview stores nothing"); assert.equal(asked, 0);
   const began = performance.now(); const [answer] = await Promise.all([page.waitForResponse(r => r.request().method() === "POST" && r.url().endsWith("/enrichment") && r.status() === 202), page.getByRole("button", { name: "Find 3 addresses" }).click()]);
   assert.ok(answer.ok()); console.log("ok start acknowledged in", Math.round(performance.now() - began), "ms");
+  // The answer to the start got lost, so the browser sends it again while the first lookup is still under way.
+  const start = answer.request().postDataJSON(), { job: { id: first } } = await answer.json();
+  for (let i = 0; i < 2; i++) { const again = await call(page, "/lists/uk/enrichment", start); assert.ok(again.status < 300); assert.equal(again.body.job.id, first, "the same job, not a second one"); }
+  const asking = performance.now(), during = await call(page, `/enrichment/${first}`); assert.equal(during.status, 200); assert.notEqual(during.body.job.status, "done", "still working"); assert.ok(performance.now() - asking < 2_000, "the status answers at once meanwhile");
+  assert.equal(db.prepare("SELECT count(*) n FROM enrichment_jobs").get().n, 1); console.log(`ok a repeated start and a status request during a lookup of ${slow / 1000} s`);
   const card = page.getByRole("region", { name: "Email finder" });
-  await card.getByText("3 of 3 processed · 1 of 3 verified").waitFor({ timeout: 30_000 });
+  await card.getByText("3 of 3 processed · 1 of 3 verified").waitFor({ timeout: 30_000 + slow });
   const seen = async () => { await card.getByRole("listitem").nth(2).waitFor(); return (await card.getByRole("listitem").allInnerTexts()).map(t => t.replace(/\s+/g, " ")); };
   const shown = await seen();
   assert.match(shown[0], /Ada Byrne.*Verified ada\.byrne@acme\.co\.uk/); assert.match(shown[1], /Zoë O'Neil.*Candidate, not verified zoneil@acme\.co\.uk/); assert.match(shown[2], /Omar Haddad.*Needs review The website acme\.co\.uk does not name Northwind Capital/);
@@ -107,6 +114,7 @@ try {
   const stored = (await pg.query("SELECT r.email, r.evidence->>'outcome' outcome FROM ne.enrichment_results r JOIN ne.job_items i ON i.id = r.item_id ORDER BY i.source_row")).rows;
   assert.deepEqual(stored, [{ email: "ada.byrne@acme.co.uk", outcome: "verified" }, { email: null, outcome: "candidate" }, { email: null, outcome: "needs_review" }]);
   assert.deepEqual(db.prepare("SELECT email, email_status FROM targets ORDER BY id").all().map(r => r.email), ["ada.byrne@acme.co.uk", null, null, null]);
+  assert.equal(new Set(lookups).size, lookups.length, "nobody was looked up twice"); assert.equal((await pg.query("SELECT count(*)::int n FROM ne.enrichment_results")).rows[0].n, 3);
   console.log("ok page, PostgreSQL, Linki, CSV and XLSX agree");
 
   const calls = asked, contacts = ids.slice(0, 3).map(target => ({ id: target, domain: "acme.co.uk" }));
