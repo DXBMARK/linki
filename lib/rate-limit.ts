@@ -32,6 +32,11 @@ export function isRateLimited(req: IpSource, key: string, limit: number, windowM
   return false;
 }
 
+/** Forgets the attempts of a key, once one of them turned out to be right. */
+export function clearAttempts(req: IpSource, key: string): void {
+  hits.delete(`${key}:${clientIp(req)}`);
+}
+
 function sweepIfDue(now: number, windowMs: number) {
   if (now - lastSweep < SWEEP_INTERVAL_MS) return;
   lastSweep = now;

@@ -16,7 +16,7 @@ export default function handler(req: NextApiRequest, res: NextApiResponse) {
   }
 
   if (req.method === "PUT") {
-    const existing = db.prepare("SELECT parent_account_id FROM email_accounts WHERE id = ?").get(id) as { parent_account_id: string | null } | undefined;
+    const existing = db.prepare("SELECT parent_account_id, smtp_host, imap_host, imap_password FROM email_accounts WHERE id = ?").get(id) as { parent_account_id: string | null; smtp_host: string; imap_host: string | null; imap_password: string | null } | undefined;
     if (!existing) return res.status(404).json({ error: "not found" });
     const isSubAccount = !!existing.parent_account_id;
 
@@ -33,6 +33,11 @@ export default function handler(req: NextApiRequest, res: NextApiResponse) {
       ramp_up_enabled,
       ramp_start_date,
     } = req.body;
+
+    // The saved password belongs to the saved server. A new server gets it only from someone who knows it.
+    const moved = (next: unknown, now: string | null) => !!next && next !== now;
+    if (!isSubAccount && (moved(smtp_host, existing.smtp_host) || moved(imap_host, existing.imap_host)) && (!password || (existing.imap_password && !imap_password)))
+      return res.status(400).json({ error: "The mail server has changed. Enter the password again to save it." });
 
     const rampEnabled = ramp_up_enabled != null ? (ramp_up_enabled ? 1 : 0) : null;
 

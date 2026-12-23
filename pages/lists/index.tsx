@@ -56,6 +56,8 @@ export default function ListsPage({ initialLists }: { initialLists: List[] }) {
   const [dailyCap, setDailyCap] = useState(1500);
   const [importedToday, setImportedToday] = useState(0);
   const prevRunningRef = useRef(0);
+  // /lists?do=new opens the form once. The address is tidied, so going back or reloading does not open it again.
+  useEffect(() => { if (router.query.do) void router.replace("/lists", undefined, { shallow: true, scroll: false }); }, [router]);
 
   useEffect(() => {
     let alive = true;
