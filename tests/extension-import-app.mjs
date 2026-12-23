@@ -1,5 +1,6 @@
 // The built Linki application, its database and the Linki browser extension together:
-// sign in, open a list, press Start Import, and check what was stored. LinkedIn is a local fixture.
+// confirm the LinkedIn profile in Setup, import, sync, continue an interrupted read, and check what was stored.
+// The server runs as the client pilot. LinkedIn is a local fixture.
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { randomBytes, randomUUID } from "node:crypto";
@@ -12,85 +13,153 @@ import bcrypt from "bcryptjs";
 import { LIST, ORIGIN, STATS, browserWith } from "./fixtures/extension-browser.mjs";
 
 const tmp = await mkdtemp(join(tmpdir(), "linki-extension-app-")), dbPath = join(tmp, "app.db");
-const port = 3971, base = ORIGIN + "/leadops/linki", email = "operator@example.invalid";
+const port = 3971, base = ORIGIN + "/leadops/linki", api = `http://127.0.0.1:${port}/leadops/linki/api`;
+const email = "operator@example.invalid", secondEmail = "second@example.invalid";
 const password = randomBytes(24).toString("hex"), secret = randomBytes(32).toString("hex");
 let app, fixture, log = "";
 try {
   const seed = new Database(dbPath);
   seed.exec("CREATE TABLE users (id TEXT PRIMARY KEY, email TEXT NOT NULL UNIQUE, password_hash TEXT NOT NULL, created_at TEXT DEFAULT (datetime('now')))");
-  seed.prepare("INSERT INTO users(id,email,password_hash) VALUES(?,?,?)").run(randomUUID(), email, bcrypt.hashSync(password, 10));
+  for (const user of [email, secondEmail]) seed.prepare("INSERT INTO users(id,email,password_hash) VALUES(?,?,?)").run(randomUUID(), user, bcrypt.hashSync(password, 10));
   seed.close();
   app = spawn(process.execPath, ["node_modules/next/dist/bin/next", "start", "--hostname", "127.0.0.1", "--port", String(port)], {
     env: { PATH: process.env.PATH, HOME: process.env.HOME, NODE_ENV: "production", LINKI_BASE_PATH: "/leadops/linki", LINKI_DEPLOYMENT_PROFILE: "normal",
-      LINKI_LINKEDIN_AUTOMATION: "enabled", LINKI_DB_PATH: dbPath, NEXTAUTH_URL: base + "/api/auth", NEXTAUTH_SECRET: secret, NEXT_TELEMETRY_DISABLED: "1", APP_VERSION: "dev" },
+      LINKI_LINKEDIN_AUTOMATION: "enabled", LINKI_PILOT: "enabled", LINKI_DB_PATH: dbPath, NEXTAUTH_URL: base + "/api/auth", NEXTAUTH_SECRET: secret, NEXT_TELEMETRY_DISABLED: "1", APP_VERSION: "dev" },
     stdio: ["ignore", "pipe", "pipe"],
   });
   for (const stream of [app.stdout, app.stderr]) stream.on("data", data => { log = (log + data).slice(-3500); });
   let ready = false;
   for (let i = 0; i < 60 && !ready && app.exitCode === null; i++) {
-    ready = await fetch(`http://127.0.0.1:${port}/leadops/linki/api/auth/csrf`, { signal: AbortSignal.timeout(800) }).then(r => r.ok, () => false);
+    ready = await fetch(`${api}/auth/csrf`, { signal: AbortSignal.timeout(800) }).then(r => r.ok, () => false);
     if (!ready) await wait(300);
   }
   assert.ok(ready, "built app reached auth endpoint");
 
-  let degree = "2nd";
-  fixture = await browserWith({ total: 5, appPort: port, degree: () => degree });
+  let degree = "2nd", profile = "meridian-owner", total = 5, onPage = () => {};
+  fixture = await browserWith({ total: () => total, appPort: port, degree: () => degree, profile: () => profile, onList: page => onPage(page) });
   const page = fixture.linki;
-  await page.goto(base + "/login");
-  await page.getByPlaceholder("you@example.com", { exact: true }).fill(email);
-  await page.getByPlaceholder("Your password", { exact: true }).fill(password);
-  await Promise.all([page.waitForURL(url => !url.pathname.endsWith("/login")), page.locator("button[type=submit]").click()]);
+  const signIn = async user => {
+    await page.goto(base + "/login");
+    await page.getByPlaceholder("you@example.com", { exact: true }).fill(user);
+    await page.getByPlaceholder("Your password", { exact: true }).fill(password);
+    await Promise.all([page.waitForURL(url => !url.pathname.endsWith("/login")), page.locator("button[type=submit]").click()]);
+  };
+  const call = (path, body) => page.evaluate(async ([url, body]) => {
+    const res = await fetch(url, body ? { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) } : undefined);
+    return { status: res.status, body: await res.json().catch(() => null) };
+  }, [`${base}/api${path}`, body]);
+  const importList = async url => {
+    await page.getByRole("button", { name: "Import", exact: true }).click();
+    await page.getByRole("button", { name: /Sales Navigator/ }).click();
+    if (url) await page.getByPlaceholder("https://www.linkedin.com/sales/lists/people/...").fill(url);
+    await page.getByRole("button", { name: "Start Import", exact: true }).click();
+  };
+  const syncList = async () => {
+    await page.getByRole("button", { name: "Sync Status" }).click();
+    await page.getByRole("button", { name: "Sync Now", exact: true }).click();
+  };
+  await signIn(email);
   const db = new Database(dbPath), listId = randomUUID();
+  const members = () => db.prepare("SELECT count(*) n FROM list_targets WHERE list_id = ?").get(listId).n;
   try {
-    db.prepare("INSERT INTO lists (id, name) VALUES (?, 'Fixture list')").run(listId);
+    db.prepare("INSERT INTO accounts (id, name, email) VALUES ('owner', 'Fixture owner', 'owner@example.invalid')").run();
+    db.prepare("INSERT INTO lists (id, name) VALUES (?, 'Fixture list'), ('elsewhere', 'Another list')").run(listId);
     // One lead is already known, as after a CSV import: it must be updated, not duplicated.
     db.prepare("INSERT INTO targets (id, linkedin_url, sales_nav_url, full_name, summary) VALUES ('known', 'https://www.linkedin.com/in/ACwAAFIXTURE1', 'https://www.linkedin.com/sales/lead/ACwAAFIXTURE1,NAME_SEARCH,old', 'Old name', 'Kept')").run();
     db.prepare("INSERT INTO list_targets (list_id, target_id) VALUES (?, 'known')").run(listId);
+
+    // Nothing is read for an account whose profile nobody confirmed.
+    assert.equal((await call(`/lists/${listId}/browser-jobs`, { kind: "import", url: LIST, account_id: "owner" })).status, 409);
+    await page.goto(`${base}/setup`);
+    await page.getByText(/Version \d+\.\d+\.\d+ is running/).waitFor();
+    await page.getByRole("button", { name: "See who is signed in" }).click();
+    await page.getByRole("button", { name: "Yes, link this profile" }).waitFor({ timeout: 40_000 });
+    assert.equal(db.prepare("SELECT li_profile p FROM accounts").get().p, null, "nothing is stored before the operator confirms");
+    await page.getByRole("button", { name: "Yes, link this profile" }).click();
+    await page.getByText("linkedin.com/in/meridian-owner").waitFor();
+    console.log("ok setup");
+
     await page.goto(`${base}/lists/${listId}`);
-    await page.getByRole("button", { name: /import/i }).first().click();
-    await page.getByRole("button", { name: /Sales Navigator/ }).click();
-    await page.getByRole("option", { name: "This browser (Linki extension)" }).waitFor({ state: "attached" });
-    await page.getByPlaceholder("https://www.linkedin.com/sales/lists/people/...").fill(LIST);
-    await page.getByRole("button", { name: "Start Import", exact: true }).click();
-    await page.getByText("Read 5 leads: 4 added, 1 already in this list and updated").waitFor({ timeout: 30_000 });
+    assert.equal(await page.getByRole("button", { name: "Sync Status" }).count(), 0, "a list without a link has nothing to sync");
+    await importList(LIST + "?page=2&sortCriteria=X");
+    await page.getByText("Import complete", { exact: true }).waitFor({ timeout: 60_000 });
+    await page.getByText("4 added · 1 already in this list").first().waitFor();
     await page.getByText("Lead 5", { exact: true }).waitFor();
-    assert.deepEqual(db.prepare("SELECT status, count, total, imported, skipped, error, source FROM list_imports").all(),
-      [{ status: "done", count: 5, total: 5, imported: 4, skipped: 1, error: null, source: "browser" }]);
+    assert.deepEqual(db.prepare("SELECT kind, status, total, next_page, account_id, url FROM browser_jobs").all(), [{ kind: "import", status: "done", total: 5, next_page: 2, account_id: "owner", url: LIST }]);
     assert.deepEqual(db.prepare("SELECT full_name, title, degree, summary, linkedin_url FROM targets WHERE id = 'known'").get(),
       { full_name: "Lead 1", title: "Director 1", degree: 2, summary: "Kept", linkedin_url: "https://www.linkedin.com/in/ACwAAFIXTURE1" });
-    assert.equal(db.prepare("SELECT count(*) n FROM list_targets WHERE list_id = ?").get(listId).n, 5);
+    assert.equal(members(), 5);
 
-    // The leads accepted meanwhile; one is no longer in the Linki list.
+    // The first import is followed by a sync without reloading the page. Two leads had been invited; one left the list.
     degree = "1st";
-    db.prepare("DELETE FROM list_targets WHERE list_id = ? AND target_id = (SELECT id FROM targets WHERE full_name = 'Lead 5')").run(listId);
-    await page.reload();
-    await page.getByRole("button", { name: "Sync Status" }).click();
-    await page.getByRole("option", { name: "This browser (Linki extension)" }).waitFor({ state: "attached" });
-    await page.getByRole("button", { name: "Sync Now", exact: true }).click();
-    await page.getByText("Synced 4 leads: 4 newly connected. 1 leads on LinkedIn are not in this list yet").waitFor({ timeout: 30_000 });
-    assert.equal(db.prepare("SELECT count(*) n FROM targets WHERE degree = 1 AND connected_at IS NOT NULL").get().n, 4);
-    assert.equal(db.prepare("SELECT count(*) n FROM list_imports").get().n, 1, "a sync is not an import");
+    db.prepare("UPDATE targets SET connection_requested_at = '2026-01-01' WHERE full_name IN ('Lead 1', 'Lead 2')").run();
+    db.prepare("UPDATE list_targets SET list_id = 'elsewhere' WHERE target_id = (SELECT id FROM targets WHERE full_name = 'Lead 5')").run();
+    await syncList();
+    await page.getByText("Sync complete", { exact: true }).waitFor({ timeout: 60_000 });
+    await page.getByText("4 matched · 1 not in this list · 4 connection status changed · 0 unchanged · 2 accepted your invitation").first().waitFor();
+    assert.deepEqual(db.prepare("SELECT count(*) n, count(connected_at) c FROM targets WHERE degree = 1").get(), { n: 4, c: 2 });
+    console.log("ok import, then sync without a reload");
 
-    db.prepare("INSERT INTO accounts (id, name, email) VALUES ('owner', 'Fixture owner', 'owner@example.invalid')").run();
-    const stored = () => db.prepare("SELECT li_profile, li_connections connections, li_pending pending, li_profile_views profile_views FROM accounts WHERE id = 'owner'").get();
+    // LinkedIn is signed in as someone else: refused before the list is opened, and the page says so.
+    profile = "someone-else";
+    await syncList();
+    await page.getByText("Sync paused", { exact: true }).waitFor({ timeout: 40_000 });
+    await page.getByText("signed in to LinkedIn as linkedin.com/in/someone-else").first().waitFor();
+    profile = "meridian-owner";
+
+    // The tab is closed on page 2 of a longer list. After a reload the read continues and completes.
+    total = 60;
+    onPage = n => { if (n === 2) { onPage = () => {}; setTimeout(() => void fixture.context.pages().find(tab => tab.url().includes("/sales/lists/"))?.close(), 200); } };
+    await importList();
+    await page.getByText("Import paused", { exact: true }).waitFor({ timeout: 60_000 });
+    await page.reload();
+    await page.locator("section", { hasText: "Import paused" }).getByRole("button", { name: "Continue" }).click();
+    await page.getByText("Import complete", { exact: true }).waitFor({ timeout: 90_000 });
+    assert.equal(members(), 60); assert.equal(db.prepare("SELECT count(*) n FROM targets").get().n, 60, "nobody is stored twice");
+    console.log("ok other account refused, interrupted import continued");
+
+    const stored = () => db.prepare("SELECT li_profile, li_connections connections, li_pending pending, li_profile_views profile_views, li_views_period period, li_stats_source source FROM accounts WHERE id = 'owner'").get();
     await page.goto(base + "/");
     // A new operator is welcomed with a tour that covers the page.
     await page.locator(".driver-popover").waitFor();
     await page.keyboard.press("Escape");
+    assert.equal(await page.getByText("Unknown", { exact: true }).count(), 3, "numbers nobody read are unknown, not zero");
     await page.getByRole("button", { name: "Sync", exact: true }).click();
-    await page.getByRole("button", { name: "Yes, save" }).waitFor({ timeout: 40_000 });
-    assert.equal(stored().connections, null, "nothing is stored before the profile is confirmed");
-    await page.getByRole("button", { name: "Yes, save" }).click();
-    await page.getByText("1,278", { exact: true }).waitFor();
-    assert.deepEqual(stored(), { li_profile: "meridian-owner", ...STATS });
-    db.prepare("UPDATE accounts SET li_profile = 'someone-else', li_pending = 3").run();
+    await page.getByText("1,278", { exact: true }).waitFor({ timeout: 60_000 });
+    await page.getByText("Profile views, past 90 days").waitFor();
+    await page.getByText(/^Read .* from LinkedIn in the browser\.$/).waitFor();
+    assert.deepEqual(stored(), { li_profile: "meridian-owner", ...STATS, period: "Past 90 days", source: "browser" });
+    profile = "someone-else";
+    db.prepare("UPDATE accounts SET li_pending = 3").run();
     await page.getByRole("button", { name: "Sync", exact: true }).click();
-    await page.getByText("which is not this account").waitFor({ timeout: 40_000 });
+    await page.getByText("Nothing was changed.").waitFor({ timeout: 40_000 });
     assert.equal(stored().pending, 3, "numbers of another LinkedIn account are refused");
+    console.log("ok account numbers");
+
+    // An old canceled attempt does not count into the current one.
+    const queued = randomUUID();
+    db.prepare("INSERT INTO lists (id, name) VALUES (?, 'Queued list')").run(queued);
+    const attempt = (id, status, batch, imported, error = null) => db.prepare("INSERT INTO list_imports (id, list_id, status, batch_index, total, imported, error, source, started_at) VALUES (?, ?, ?, ?, 100, ?, ?, 'linkedin', datetime('now'))").run(id, queued, status, batch, imported, error);
+    const seen = async () => { const { body } = await call(`/lists/${queued}/import-status`); return [body.status, body.plan.importedSoFar, body.plan.remaining]; };
+    attempt("old", "canceled", 1, 75);
+    attempt("now", "error", 1, 25, "Stopped"); assert.deepEqual(await seen(), ["error", 25, 75]);
+    attempt("next", "done", 1, 50); attempt("rest", "done", 2, 50);
+    assert.deepEqual(await seen(), ["done", 100, 0]); assert.deepEqual(await seen(), ["done", 100, 0]);
+
+    // The pilot: nothing leaves Linki, and a read belongs to the operator who started it.
+    for (const [path, body] of [["/runs", { workflow_id: "x", list_id: listId, account_id: "owner" }], ["/targets/known/emails", { subject: "x", body: "x" }], ["/inbox/reply", {}], ["/accounts/owner/authenticate", {}], [`/lists/${listId}/apollo-enrich`, {}]])
+      assert.equal((await call(path, body)).status, 403, path);
+    const job = db.prepare("SELECT id FROM browser_jobs ORDER BY rowid DESC LIMIT 1").get().id;
+    assert.equal((await call(`/browser-jobs/${job}`, { action: "batch", page: 1, total: 1, leads: [{ url: "javascript:alert(1)" }] })).status, 400);
+    await page.context().clearCookies();
+    await signIn(secondEmail);
+    assert.equal((await call(`/browser-jobs/${job}`, { action: "confirm", profile: "meridian-owner", last: true })).status, 404, "another operator cannot touch this read");
+    for (const path of [`/lists/${listId}/browser-jobs`, `/browser-jobs/${job}`, "/accounts/owner/browser-profile", "/accounts/owner/browser-stats"]) assert.equal((await fetch(api + path, { method: "POST" })).status, 401, path);
+    assert.equal((await fetch(api + "/setup")).status, 401);
   } finally { db.close(); }
-  assert.equal((await fetch(`http://127.0.0.1:${port}/leadops/linki/api/lists/${listId}/import-browser`, { method: "POST" })).status, 401, "anonymous import is refused");
-  console.log("PASS extension in the application: import, list sync, account counters, other account refused, anonymous refused");
+  console.log("PASS extension in the application: setup, import, sync, other account, continue, numbers, import status, pilot, second operator, anonymous");
 } catch (error) {
+  console.error((await fixture?.linki.innerText("body").catch(() => ""))?.slice(0, 2500));
   console.error(log.replaceAll(password, "[redacted]").replaceAll(secret, "[redacted]"));
   throw error;
 } finally {

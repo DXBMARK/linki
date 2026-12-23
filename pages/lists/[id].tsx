@@ -1,9 +1,11 @@
 import { linkiFetch, linkiPath } from "@/lib/app-path";
 import { useLinkedInAutomation } from "@/lib/use-linkedin-automation";
-import { importInBrowser, useLinkiExtension } from "@/lib/use-browser-import";
-import { BROWSER_IMPORT_MAX } from "@/lib/linkedin/browser-leads";
+import { useLinkiExtension } from "@/lib/use-browser-import";
+import { leadListUrl } from "@/lib/linkedin/browser-leads";
+import { BrowserJobCards, describeJob, useListReads } from "@/components/lists/BrowserJob";
+import { pilotMode } from "@/lib/pilot";
 import Head from "next/head";
-import { useState, useEffect, useRef } from "react";
+import { useState, useEffect, useRef, useCallback } from "react";
 import { GetServerSideProps } from "next";
 import Link from "next/link";
 import { useRouter } from "next/router";
@@ -43,6 +45,7 @@ interface ListDetail {
   name: string;
   description: string | null;
   sales_nav_url: string | null;
+  account_id: string | null;
   targets: Target[];
 }
 
@@ -62,6 +65,7 @@ interface Account {
   id: string;
   name: string;
   is_authenticated: number;
+  li_profile: string | null;
 }
 
 export const getServerSideProps: GetServerSideProps = async ({ params }) => {
@@ -76,7 +80,7 @@ export const getServerSideProps: GetServerSideProps = async ({ params }) => {
        WHERE lt.list_id = ? ORDER BY t.created_at DESC`
     )
     .all(id);
-  const accounts = db.prepare("SELECT id, name, is_authenticated FROM accounts ORDER BY name").all();
+  const accounts = db.prepare("SELECT id, name, is_authenticated, li_profile FROM accounts ORDER BY name").all();
   const allLists = db.prepare("SELECT id, name FROM lists WHERE id != ? ORDER BY name").all(id);
   const runHistory = db
     .prepare(
@@ -100,7 +104,7 @@ export const getServerSideProps: GetServerSideProps = async ({ params }) => {
        ORDER BY r.created_at DESC`
     )
     .all(id) as RunHistoryItem[];
-  return { props: { list: { ...list, targets }, accounts, allLists, runHistory } };
+  return { props: { list: { ...list, targets }, accounts, allLists, runHistory, pilot: pilotMode() } };
 };
 
 function ConnectionIcon({ t }: { t: Target }) {
@@ -125,19 +129,57 @@ function ConnectionIcon({ t }: { t: Target }) {
   );
 }
 
+/** Says what is missing before a list can be read in this browser. */
+function ReadinessNote({ extension, onAsk, linked }: { extension: ReturnType<typeof useLinkiExtension>["extension"]; onAsk: () => void; linked: boolean }) {
+  if (extension === undefined || (extension?.current && linked)) return null;
+  return (
+    <div role="status" className="bg-warning/10 border border-warning/40 rounded-lg p-3 mb-4 text-xs space-y-1.5">
+      <p>{extension === null ? "The Linki extension is not running in this browser."
+        : !extension.current ? "The Linki extension in this browser is too old."
+          : "No LinkedIn profile has been confirmed for this account yet."}</p>
+      <p><Link href="/setup" className="link link-primary">Open Setup</Link> to fix this{extension === null && <>, or <button type="button" className="link" onClick={onAsk}>check again</button></>}.</p>
+    </div>
+  );
+}
+
+function AccountOptions({ accounts, canRead, listAccountId, server }: { accounts: Account[]; canRead: boolean; listAccountId: string | null; server: boolean }) {
+  return (
+    <>
+      <option value="">Select account…</option>
+      {accounts.map((a) => {
+        const other = listAccountId !== null && a.id !== listAccountId;
+        return <option key={a.id} value={`browser:${a.id}`} disabled={!canRead || !a.li_profile || other}>{a.name} — this browser{!a.li_profile ? " (confirm the profile in Setup)" : other ? " (list belongs to another account)" : ""}</option>;
+      })}
+      {server && accounts.map((a) => <option key={a.id} value={a.id} disabled={!a.is_authenticated}>{a.name} — server session{!a.is_authenticated ? " (not connected)" : ""}</option>)}
+    </>
+  );
+}
+
 export default function ListDetailPage({
   list: initialList,
   accounts,
   allLists,
   runHistory,
+  pilot,
 }: {
   list: ListDetail;
   accounts: Account[];
   allLists: { id: string; name: string }[];
   runHistory: RunHistoryItem[];
+  pilot: boolean;
 }) {
   const router = useRouter();
   const [targets, setTargets] = useState<Target[]>(initialList.targets);
+  // The list's saved link and account. An import can set them, so they are read again with the leads.
+  const [source, setSource] = useState({ url: initialList.sales_nav_url, accountId: initialList.account_id });
+  const refreshList = useCallback(async () => {
+    const res = await linkiFetch(`/api/lists/${initialList.id}`, { cache: "no-store" });
+    if (!res.ok) return;
+    const list = await res.json() as ListDetail;
+    setTargets(list.targets);
+    setSource({ url: list.sales_nav_url, accountId: list.account_id });
+  }, [initialList.id]);
+  const reads = useListReads(initialList.id, refreshList);
   const [search, setSearch] = useState("");
   const [filters, setFilters] = useState<ActiveFilter[]>([]);
   const [page, setPageState] = useState(() => Math.max(0, (parseInt(String(router.query.page ?? "1"), 10) || 1) - 1));
@@ -169,9 +211,13 @@ export default function ListDetailPage({
   const [syncing, setSyncing] = useState(false);
 
   const automation = useLinkedInAutomation();
-  const extension = useLinkiExtension(importSource === "sales_nav" || showSync);
-  const syncAccountId = syncChoice || (extension ? "browser" : "");
-  const importAccount = importForm.account_id || (extension ? "browser" : "");
+  const { extension, ask: askExtension } = useLinkiExtension();
+  const canRead = automation && extension?.current === true;
+  // "browser:<id>" reads in this browser as that account; a plain ID uses the session stored on the server.
+  const readable = accounts.filter((a) => a.li_profile && (!source.accountId || a.id === source.accountId));
+  const usual = canRead && readable[0] ? `browser:${readable[0].id}` : "";
+  const syncAccountId = syncChoice || usual;
+  const importAccount = importForm.account_id || usual;
   const [apolloLists, setApolloLists] = useState<{ id: string; name: string; count: number }[]>([]);
   const [apolloListsLoading, setApolloListsLoading] = useState(false);
   const [apolloListId, setApolloListId] = useState("");
@@ -211,6 +257,7 @@ export default function ListDetailPage({
     linkiFetch(`/api/lists/${initialList.id}/import-status`)
       .then((r) => r.json())
       .then((job) => {
+        if (job.source === 'browser') return; // shown by BrowserJobCards
         if (job.status === 'error') { setImportJob(job); return; } // keep the last failure visible
         if (job.status && job.status !== 'idle' && job.status !== 'done' && job.status !== 'canceled') {
           setImportJob(job);
@@ -352,8 +399,7 @@ export default function ListDetailPage({
         const importedSoFar = job.plan?.importedSoFar ?? job.imported ?? 0;
         if (importedSoFar !== lastImported) {
           lastImported = importedSoFar;
-          const listData = await linkiFetch(`/api/lists/${initialList.id}`).then((x) => x.json());
-          setTargets(listData.targets);
+          await refreshList();
         }
 
         if (job.status === 'error') {
@@ -375,7 +421,13 @@ export default function ListDetailPage({
   async function runImport(e: React.FormEvent) {
     e.preventDefault();
     if (!importAccount) { toast.error("Select an account"); return; }
-    if (importAccount === "browser") return runBrowserImport();
+    if (importAccount.startsWith("browser:")) {
+      const url = leadListUrl(importForm.sales_nav_url);
+      if (!url) { toast.error("Paste the link of a Sales Navigator lead list: https://www.linkedin.com/sales/lists/people/..."); return; }
+      setShowImport(false);
+      setImportSource("pick");
+      return runRead("import", url, importAccount.slice("browser:".length));
+    }
     setImporting(true);
     setImportJob(null);
     const res = await linkiFetch(`/api/lists/${initialList.id}/import`, {
@@ -399,44 +451,14 @@ export default function ListDetailPage({
     startImportPoll();
   }
 
-  // Reads the list in this browser's own LinkedIn tab, then stores the leads through Linki.
-  async function runBrowserImport() {
-    const url = importForm.sales_nav_url.trim();
-    const show = (change: { phase?: string; count?: number; total?: number; status?: string; error?: string | null }) =>
-      setImportJob((job) => ({
-        id: "browser", page: 0, total_pages: 0, imported: 0, skipped: 0, count: 0, total: 0, error: null, phase: "browser",
-        ...(job?.id === "browser" ? job : {}), status: "running", ...change,
-      }));
-    setImporting(true);
-    setImportJob(null);
+  // Reads the list in this browser's own LinkedIn tab. Its cards show what happened, also after a reload.
+  async function runRead(kind: "import" | "sync", url: string, accountId: string) {
     try {
-      const allowed = await linkiFetch(`/api/lists/${initialList.id}/import-browser`);
-      const { limit, error } = await allowed.json();
-      if (!allowed.ok) throw new Error(error ?? "Import failed");
-      if (limit < 1) throw new Error("Today's import limit is used up. Try again tomorrow.");
-      setShowImport(false);
-      setImportSource("pick");
-      show({ count: 0, total: 0, error: null });
-      const { leads, total, page, error: stopped } = await importInBrowser(url, limit, ({ step, count, total }) =>
-        show({ phase: step === "reading" ? "browser" : step, ...(step === "reading" ? { count, total } : {}) }));
-      const res = await linkiFetch(`/api/lists/${initialList.id}/import-browser`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ url, leads, total, page, error: stopped ?? null }),
-      });
-      const saved = await res.json();
-      if (!res.ok) throw new Error(saved.error ?? "Import failed");
-      const listData = await linkiFetch(`/api/lists/${initialList.id}`).then((r) => r.json());
-      setTargets(listData.targets);
-      if (stopped) throw new Error(leads.length > 0 ? `${stopped} ${leads.length} leads were saved.` : stopped);
-      show({ status: "done", count: leads.length, total });
-      toast.success(`Read ${leads.length} leads: ${saved.imported} added, ${saved.skipped} already in this list and updated`);
+      const job = await reads.start(kind, url, accountId);
+      if (job.status === "done") toast.success(`${kind === "import" ? "Import" : "Sync"} complete: ${describeJob(job)}`);
+      else toast.warning(job.error ?? "Linki stopped before the list was finished.");
     } catch (failure) {
-      const error = failure instanceof Error ? failure.message : "Import failed";
-      show({ status: "error", error });
-      toast.error(error);
-    } finally {
-      setImporting(false);
+      toast.error(failure instanceof Error ? failure.message : "LinkedIn could not be read.");
     }
   }
 
@@ -504,9 +526,7 @@ export default function ListDetailPage({
       } else if (data.errors.length === 0) {
         toast.message("No new contacts — all rows were already in this list");
       }
-      const listRes = await linkiFetch(`/api/lists/${initialList.id}`);
-      const listData = await listRes.json();
-      setTargets(listData.targets);
+      await refreshList();
     } finally {
       setCsvImporting(false);
     }
@@ -514,7 +534,11 @@ export default function ListDetailPage({
 
   async function runSync(e: React.FormEvent) {
     e.preventDefault();
-    if (syncAccountId === "browser") return runBrowserSync();
+    if (syncAccountId.startsWith("browser:")) {
+      if (!source.url) return;
+      setShowSync(false);
+      return runRead("sync", source.url, syncAccountId.slice("browser:".length));
+    }
     if (!syncAccountId) { toast.error("Select an account"); return; }
     setSyncing(true);
     const res = await linkiFetch(`/api/lists/${initialList.id}/sync-status`, {
@@ -527,34 +551,7 @@ export default function ListDetailPage({
     if (!res.ok) { toast.error(data.error ?? "Sync failed"); return; }
     toast.success(`Synced ${data.updated} leads`);
     setShowSync(false);
-    const listRes = await linkiFetch(`/api/lists/${initialList.id}`);
-    const listData = await listRes.json();
-    setTargets(listData.targets);
-  }
-
-  // Reads the saved list again in this browser's own LinkedIn tab and updates who is connected.
-  async function runBrowserSync() {
-    setSyncing(true);
-    try {
-      const url = initialList.sales_nav_url as string;
-      const { leads, total, page, error: stopped } = await importInBrowser(url, BROWSER_IMPORT_MAX, () => {});
-      if (leads.length === 0) throw new Error(stopped ?? "LinkedIn showed no leads in this list.");
-      const res = await linkiFetch(`/api/lists/${initialList.id}/sync-status`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ url, leads, total, page, error: stopped ?? null }),
-      });
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.error ?? "Sync failed");
-      setTargets((await linkiFetch(`/api/lists/${initialList.id}`).then((r) => r.json())).targets);
-      if (stopped) throw new Error(`${stopped} ${data.updated} leads were synced.`);
-      toast.success(`Synced ${data.updated} leads: ${data.accepted} newly connected${data.unknown ? `. ${data.unknown} leads on LinkedIn are not in this list yet; use Import to add them` : ""}`);
-      setShowSync(false);
-    } catch (failure) {
-      toast.error(failure instanceof Error ? failure.message : "Sync failed");
-    } finally {
-      setSyncing(false);
-    }
+    await refreshList();
   }
 
   async function enrichWithApollo() {
@@ -571,9 +568,7 @@ export default function ListDetailPage({
     if (!res.ok) { toast.error(data.error ?? "Enrichment failed"); return; }
     toast.success(`Enriched ${data.enriched} leads${data.notFound > 0 ? `, ${data.notFound} not found` : ""}${data.skipped > 0 ? `, ${data.skipped} skipped` : ""}`);
     // Refresh targets
-    const listRes = await linkiFetch(`/api/lists/${initialList.id}`);
-    const listData = await listRes.json();
-    setTargets(listData.targets);
+    await refreshList();
     setSelected(new Set());
   }
 
@@ -600,12 +595,12 @@ export default function ListDetailPage({
               ? `${filteredTargets.length} / ${targets.length}`
               : `${targets.length}`} leads
           </span>
-          {initialList.sales_nav_url && (
-            <button className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-sm font-medium text-base-content/60 hover:text-base-content hover:bg-base-300/50 transition-colors" data-linki-external="" disabled={!automation} onClick={() => setShowSync(true)}>
+          {source.url && (
+            <button className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-sm font-medium text-base-content/60 hover:text-base-content hover:bg-base-300/50 transition-colors" data-linki-external="" disabled={!automation || reads.active !== null} onClick={() => setShowSync(true)}>
               <RiRefreshLine size={15} /> Sync Status
             </button>
           )}
-          {apolloConfigured && (
+          {apolloConfigured && !pilot && (
             <button
               className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-sm font-medium text-base-content/60 hover:text-base-content hover:bg-base-300/50 transition-colors disabled:opacity-40"
               onClick={() => setShowApolloConfirm(true)}
@@ -624,10 +619,10 @@ export default function ListDetailPage({
           </button>
           <button
             className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-sm font-medium bg-primary text-primary-content hover:bg-primary/90 transition-colors disabled:opacity-50"
-            onClick={() => { setImportSource("pick"); setShowImport(true); }}
-            disabled={importing}
+            onClick={() => { setImportSource("pick"); setImportForm((f) => ({ ...f, sales_nav_url: f.sales_nav_url || (source.url ?? "") })); setShowImport(true); }}
+            disabled={importing || reads.active !== null}
           >
-            <RiDownloadLine size={15} /> {importing ? "Importing…" : "Import"}
+            <RiDownloadLine size={15} /> {importing || reads.active?.kind === "import" ? "Importing…" : "Import"}
           </button>
         </div>
       </div>
@@ -655,6 +650,8 @@ export default function ListDetailPage({
         </div>
       )}
 
+      <BrowserJobCards reads={reads} canStart={canRead} onContinue={(job) => runRead(job.kind, job.url, job.account_id)} />
+
       {/* Import progress banner */}
       {/* Plan banner — shown whenever a list is being imported in batches over days */}
       {importJob?.plan?.exceedsCap && (importing || (importJob.plan.remaining > 0)) && (
@@ -668,8 +665,6 @@ export default function ListDetailPage({
         const scheduled = importJob.status === 'scheduled';
         const pct = importJob.total > 0 ? Math.round((importJob.count / importJob.total) * 100) : 0;
         const label = scheduled ? 'Queued — starting shortly…' :
-          importJob.phase === 'sign-in' ? 'Waiting for you to sign in on the LinkedIn tab…' :
-          importJob.phase === 'contract' ? 'Waiting for you to choose the Sales Navigator contract on the LinkedIn tab…' :
           importJob.phase === 'visiting' ? 'Visiting profiles…' :
           importJob.phase === 'enriching' ? 'Resolving profile URLs…' :
           'Scraping leads…';
@@ -691,9 +686,7 @@ export default function ListDetailPage({
               </div>
             )}
             <p className="text-xs text-base-content/40 mt-2">
-              {importJob.id === "browser"
-                ? "Linki is reading the list in a LinkedIn tab of this browser. Keep both tabs open."
-                : "This runs in the background — you can leave this page and come back."}
+              This runs in the background — you can leave this page and come back.
             </p>
           </div>
         );
@@ -719,7 +712,7 @@ export default function ListDetailPage({
         </div>
       )}
 
-      {targets.length === 0 && !importing ? (
+      {targets.length === 0 && !importing && !reads.active ? (
         <div className="text-center py-16 text-base-content/40 text-sm">
           No local leads yet. Add authorized contacts or import an authorized CSV.
         </div>
@@ -727,7 +720,7 @@ export default function ListDetailPage({
         <div className="text-center py-16 text-base-content/40 text-sm">
           No leads match the current filters.
         </div>
-      ) : targets.length === 0 && importing ? null : (
+      ) : targets.length === 0 ? null : (
         <>
           {/* Bulk action bar — fixed height so table never shifts */}
           <div className="relative mb-2" style={{ minHeight: "2.25rem" }}>
@@ -1068,7 +1061,7 @@ export default function ListDetailPage({
                       <span className="block text-xs text-base-content/50 mt-0.5">Upload contacts you are authorized to import. This does not sync LinkedIn.</span>
                     </span>
                   </button>
-                  {apolloConfigured && (
+                  {apolloConfigured && !pilot && (
                     <button
                       type="button"
                       className="flex items-start gap-3 p-3 rounded-lg border border-base-300/60 hover:border-primary/50 hover:bg-base-300/30 transition-colors text-left"
@@ -1092,25 +1085,10 @@ export default function ListDetailPage({
             {importSource === "sales_nav" && (
               <>
                 <h3 className="font-semibold text-base mb-1">Import from Sales Navigator</h3>
-                <p className="text-base-content/50 text-xs mb-3">
-                  {extension
-                    ? "Paste a Sales Navigator people list URL. Linki reads it in a LinkedIn tab of this browser, with the account you are signed in to."
-                    : "Paste a Sales Navigator people list URL. The selected account must be authenticated."}
+                <p className="text-base-content/70 text-xs mb-3">
+                  Paste the link of a Sales Navigator lead list. Linki reads the name, title, company, location and connection status shown on the list, 25 leads a page with a short wait between pages. It does not open profiles or contact anyone.
                 </p>
-                {!extension && (
-                  <div className="bg-warning/10 border border-warning/20 rounded-lg p-3 mb-4 space-y-1 text-xs text-base-content/70">
-                    <p className="font-medium">Recommended: import through this browser</p>
-                    <p>LinkedIn may end a session used from the server. With the Linki extension the list is read in your own LinkedIn tab.</p>
-                    <p>Open chrome://extensions, turn on Developer mode, choose Load unpacked and select the <code>extension</code> folder of Linki. Then reload this page.</p>
-                  </div>
-                )}
-                <div className="bg-base-300/40 border border-base-300/60 rounded-lg p-3 mb-4 space-y-1.5 text-xs text-base-content/50">
-                  <p className="font-medium text-base-content/70">What gets fetched and when</p>
-                  <p><span className="text-base-content/60">Now —</span> Basic profile data only (name, title, company, location). One page load per 25 contacts with {importAccount === "browser" ? "5s" : "~90s"} gaps.</p>
-                  <p><span className="text-base-content/60">When a run starts —</span> LinkedIn URL resolved per contact right before first action.</p>
-                  <p><span className="text-base-content/60">Before message —</span> Full Sales Nav profile (headline, positions) fetched for AI context.</p>
-                  <p><span className="text-base-content/60">Before email —</span> Apollo enrichment runs to get email address + company data.</p>
-                </div>
+                <ReadinessNote extension={extension} onAsk={askExtension} linked={readable.length > 0} />
                 <form onSubmit={runImport} className="flex flex-col gap-3">
                   <div>
                     <label className="label text-xs text-base-content/50 pb-1">Sales Navigator URL</label>
@@ -1130,14 +1108,7 @@ export default function ListDetailPage({
                       onChange={(e) => setImportForm({ ...importForm, account_id: e.target.value })}
                       required
                     >
-                      {extension
-                        ? <option value="browser">This browser (Linki extension)</option>
-                        : <option value="">Select account...</option>}
-                      {accounts.map((a) => (
-                        <option key={a.id} value={a.id} disabled={!a.is_authenticated}>
-                          {a.name} {!a.is_authenticated ? "(not authenticated)" : ""}
-                        </option>
-                      ))}
+                      <AccountOptions accounts={accounts} canRead={canRead} listAccountId={source.accountId} server={!pilot} />
                     </select>
                   </div>
                   <div className="modal-action mt-1">
@@ -1331,9 +1302,9 @@ export default function ListDetailPage({
           <div className="modal-box bg-base-200 border border-base-300/50 max-w-sm">
             <h3 className="font-semibold text-base mb-1">Sync Connection Status</h3>
             <p className="text-base-content/50 text-xs mb-4">
-              Re-fetches the Sales Navigator list to check who accepted your connection requests.
-              {!extension && " To use the LinkedIn tab of this browser, install the Linki extension; the steps are under Import."}
+              Reads the saved Sales Navigator list again and updates the connection status of leads already in this list. It adds and removes nobody.
             </p>
+            <ReadinessNote extension={extension} onAsk={askExtension} linked={readable.length > 0} />
             <form onSubmit={runSync} className="flex flex-col gap-3">
               <div>
                 <label className="label text-xs text-base-content/50 pb-1">Account to use</label>
@@ -1343,14 +1314,7 @@ export default function ListDetailPage({
                   onChange={(e) => setSyncChoice(e.target.value)}
                   required
                 >
-                  {extension
-                    ? <option value="browser">This browser (Linki extension)</option>
-                    : <option value="">Select account...</option>}
-                  {accounts.map((a) => (
-                    <option key={a.id} value={a.id} disabled={!a.is_authenticated}>
-                      {a.name} {!a.is_authenticated ? "(not authenticated)" : ""}
-                    </option>
-                  ))}
+                  <AccountOptions accounts={accounts} canRead={canRead} listAccountId={source.accountId} server={!pilot} />
                 </select>
               </div>
               <div className="modal-action mt-1">

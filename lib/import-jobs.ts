@@ -1,3 +1,4 @@
+import { pilotMode } from "@/lib/pilot";
 import { linkedinBrowserAutomationAvailable, requireLinkedInBrowserAutomation } from "@/lib/linkedin/access-policy";
 import type DatabaseType from "better-sqlite3";
 import type { ScrapedProfile } from "@/lib/linkedin/scraper";
@@ -58,9 +59,10 @@ export function setDailyImportCap(db: DB, n: number): void {
 export function importedToday(db: DB): number {
   const row = db
     .prepare(
-      `SELECT COALESCE(SUM(imported), 0) c FROM list_imports
-       WHERE status IN ('done', 'running') AND source IN ('linkedin', 'browser')
-         AND date(COALESCE(finished_at, started_at)) = date('now')`
+      `SELECT (SELECT COALESCE(SUM(imported), 0) FROM list_imports
+                WHERE source IN ('linkedin', 'browser') AND date(COALESCE(finished_at, started_at)) = date('now'))
+            + (SELECT COALESCE(SUM(b.added), 0) FROM browser_job_batches b JOIN browser_jobs j ON j.id = b.job_id
+                WHERE j.kind = 'import' AND date(b.applied_at) = date('now')) c`
     )
     .get() as { c: number };
   return row.c;
@@ -129,7 +131,7 @@ let importRunning = false;
  */
 export function reconcileStaleImports(db: DB = getDb()): void {
   const stale = db
-    .prepare("SELECT id, start_page FROM list_imports WHERE status = 'running'")
+    .prepare("SELECT id, start_page FROM list_imports WHERE status = 'running' AND source <> 'browser'")
     .all() as Array<{ id: string; start_page: number }>;
   for (const r of stale) {
     db.prepare(
@@ -147,6 +149,7 @@ export function reconcileStaleImports(db: DB = getDb()): void {
 /** Runner hook (called each tick): start the next due batch if none is running. */
 export async function processScheduledImports(db: DB): Promise<void> {
   if (!linkedinBrowserAutomationAvailable()) return;
+  if (pilotMode()) return;
   if (importRunning) return;
   const due = db
     .prepare(

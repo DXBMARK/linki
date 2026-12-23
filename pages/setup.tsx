@@ -1,0 +1,139 @@
+import Head from "next/head";
+import Link from "next/link";
+import { useCallback, useEffect, useState, type ReactNode } from "react";
+import { RiCheckboxCircleFill, RiErrorWarningFill, RiIndeterminateCircleLine } from "react-icons/ri";
+import { linkiFetch } from "@/lib/app-path";
+import { identifyInBrowser, useLinkiExtension, type ReadProgress } from "@/lib/use-browser-import";
+import type { SetupState } from "@/pages/api/setup";
+
+type Tone = "ready" | "action" | "off";
+const ICON: Record<Tone, ReactNode> = {
+  ready: <RiCheckboxCircleFill size={18} className="text-success" aria-label="Ready" />,
+  action: <RiErrorWarningFill size={18} className="text-warning" aria-label="Needs your attention" />,
+  off: <RiIndeterminateCircleLine size={18} className="text-base-content/50" aria-label="Not used" />,
+};
+const when = (utc: string) => new Date(utc.replace(" ", "T") + "Z").toLocaleString("en-GB", { day: "numeric", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit" });
+
+function Item({ tone, title, children }: { tone: Tone; title: string; children: ReactNode }) {
+  return (
+    <li className="flex gap-3 p-4 border-b border-base-300 last:border-b-0">
+      <span className="mt-0.5 shrink-0">{ICON[tone]}</span>
+      <div className="min-w-0 flex-1 text-sm space-y-2">
+        <h2 className="font-medium">{title}</h2>
+        <div className="text-base-content/70 space-y-2">{children}</div>
+      </div>
+    </li>
+  );
+}
+
+export default function Setup() {
+  const [state, setState] = useState<SetupState | null>(null);
+  const [official, setOfficial] = useState<{ configured: boolean; receipts: Array<{ account_id: string }> } | null>(null);
+  const [failed, setFailed] = useState(false);
+  const { extension, ask } = useLinkiExtension();
+  const [looking, setLooking] = useState<{ accountId: string; step: ReadProgress["step"] | null } | null>(null);
+  const [seen, setSeen] = useState<{ accountId: string; profile: string } | null>(null);
+  const [problem, setProblem] = useState<string | null>(null);
+
+  const load = useCallback(async () => {
+    const res = await linkiFetch("/api/setup", { cache: "no-store" });
+    if (!res.ok) throw new Error();
+    setState(await res.json());
+    setFailed(false);
+  }, []);
+  useEffect(() => {
+    // Loading what the server knows.
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    load().catch(() => setFailed(true));
+    linkiFetch("/api/linkedin/connect", { cache: "no-store" }).then(async res => { if (res.ok) setOfficial(await res.json()); }).catch(() => {});
+  }, [load]);
+
+  async function look(accountId: string) {
+    setProblem(null); setSeen(null); setLooking({ accountId, step: null });
+    try {
+      setSeen({ accountId, profile: await identifyInBrowser(({ step }) => setLooking({ accountId, step })) });
+    } catch (error) {
+      setProblem(error instanceof Error ? error.message : "The LinkedIn profile could not be read.");
+    } finally {
+      setLooking(null);
+    }
+  }
+  async function confirm() {
+    if (!seen) return;
+    const res = await linkiFetch(`/api/accounts/${seen.accountId}/browser-profile`, {
+      method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ profile: seen.profile, confirmed: true }),
+    });
+    if (!res.ok) return setProblem((await res.json().catch(() => ({}))).error ?? "The profile could not be saved.");
+    setSeen(null);
+    await load();
+  }
+
+  if (failed) return <div role="alert" className="text-sm">Setup could not be loaded. <button className="link link-primary" onClick={() => load().catch(() => {})}>Try again</button></div>;
+  if (!state) return <p className="text-sm text-base-content/70"><span className="loading loading-spinner loading-xs" /> Loading…</p>;
+  const canRead = state.reading && extension?.current === true;
+
+  return (
+    <>
+      <Head><title>Setup — Linki</title><meta name="robots" content="noindex, nofollow" /></Head>
+      <div className="max-w-3xl">
+        <h1 className="text-xl font-semibold">Setup</h1>
+        <p className="text-sm text-base-content/70 mt-1 mb-5">What is ready, and what to do when something is not. Linki never asks for your LinkedIn password here.</p>
+        <ul className="bg-base-200 border border-base-300 rounded-xl">
+          <Item tone={state.operator ? "ready" : "action"} title="Signed in to Linki">
+            {state.operator ? <p>You are signed in as {state.operator.email}.</p> : <p>This is a service connection, not a person. Sign in to use Linki.</p>}
+          </Item>
+
+          <Item tone={!state.reading ? "off" : extension?.current ? "ready" : "action"} title="Linki extension in this browser">
+            {!state.reading ? <p>Reading LinkedIn is turned off on this server.</p>
+              : extension === undefined ? <p>Looking for the extension…</p>
+              : extension === null ? <>
+                <p>The extension is not running in this browser. It reads lists and account numbers from your own LinkedIn tab, only when you ask.</p>
+                <ol className="list-decimal pl-5 space-y-1">
+                  <li>Open the Extensions page of Chrome from the menu: Extensions, then Manage Extensions.</li>
+                  <li>If Linki is listed, turn it on. If it is not, install it with the link from your Linki contact.</li>
+                  <li>Reload this page.</li>
+                </ol>
+                <button type="button" className="btn btn-sm" onClick={ask}>Check again</button>
+              </>
+              : !extension.current ? <>
+                <p>Version {extension.version} is too old for this version of Linki. Update the extension on the Extensions page of Chrome, then reload this page.</p>
+                <button type="button" className="btn btn-sm" onClick={() => location.reload()}>Reload page</button>
+              </>
+              : <p>Version {extension.version} is running.</p>}
+          </Item>
+
+          {state.accounts.length === 0 && (
+            <Item tone="action" title="LinkedIn account"><p>No account yet. <Link className="link link-primary" href="/settings?tab=linkedin">Add one in Settings</Link>.</p></Item>
+          )}
+          {state.accounts.map(account => (
+            <Item key={account.id} tone={account.li_profile ? "ready" : "action"} title={`LinkedIn profile of ${account.name}`}>
+              {account.li_profile
+                ? <p>Linked to <span className="font-medium text-base-content">linkedin.com/in/{account.li_profile}</span>. Anything read while another profile is signed in is refused.</p>
+                : <p>Not confirmed yet. Linki needs to know which LinkedIn profile this is before it reads anything for it.</p>}
+              {!account.li_profile && <button type="button" className="btn btn-primary btn-sm" disabled={!canRead || looking !== null} onClick={() => look(account.id)}>
+                {looking?.accountId === account.id ? <><span className="loading loading-spinner loading-xs" /> {looking.step === "sign-in" ? "Sign in on the LinkedIn tab…" : "Looking…"}</> : "See who is signed in"}
+              </button>}
+              {seen?.accountId === account.id && (
+                <div role="group" aria-label="Confirm the profile" className="border border-primary/40 bg-primary/5 rounded-lg p-3 space-y-2">
+                  <p className="text-base-content">This browser is signed in to LinkedIn as <span className="font-medium">linkedin.com/in/{seen.profile}</span>. Is that {account.name}? This cannot be changed later.</p>
+                  <div className="flex gap-2">
+                    <button type="button" className="btn btn-primary btn-sm" onClick={confirm}>Yes, link this profile</button>
+                    <button type="button" className="btn btn-ghost btn-sm" onClick={() => setSeen(null)}>No</button>
+                  </div>
+                </div>
+              )}
+              <dl className="grid sm:grid-cols-2 gap-x-6 gap-y-1 text-xs">
+                <div><dt className="inline">Official LinkedIn sign-in: </dt><dd className="inline text-base-content">{official === null ? "unknown" : !official.configured ? "not set up" : official.receipts.some(r => r.account_id === account.id) ? "recorded" : "not recorded"}</dd></div>
+                <div><dt className="inline">Session on the server: </dt><dd className="inline text-base-content">{state.pilot ? "not used" : account.server_session ? "stored" : "none"}</dd></div>
+                <div><dt className="inline">Numbers last read: </dt><dd className="inline text-base-content">{account.li_stats_synced_at ? when(account.li_stats_synced_at) : "never"}</dd></div>
+                <div><dt className="inline">Lists of this account: </dt><dd className="inline text-base-content tabular-nums">{account.lists}</dd></div>
+              </dl>
+            </Item>
+          ))}
+          {problem && <li role="alert" className="p-4 text-sm bg-error/10">{problem}</li>}
+        </ul>
+        {state.pilot && <p className="text-sm text-base-content/70 mt-4">This is a pilot. Campaigns can be drafted and previewed, but nothing can be sent.</p>}
+      </div>
+    </>
+  );
+}

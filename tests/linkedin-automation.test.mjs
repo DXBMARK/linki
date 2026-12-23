@@ -3,9 +3,9 @@ import assert from "node:assert/strict";
 import { DatabaseSync } from "node:sqlite";
 import { sessionStateFromInput, hasLinkedInSession, scopeSessionCookies } from "../lib/linkedin/session-cookies.ts";
 import { pauseLeftoverWorkOnce } from "../lib/linkedin/activation.ts";
-import { insertProfiles, saveBrowserImport, saveBrowserSync } from "../lib/linkedin/lead-store.ts";
-import { readBrowserImport } from "../lib/linkedin/browser-leads.ts";
-import { readBrowserStats, saveBrowserStats } from "../lib/linkedin/browser-stats.ts";
+import { insertProfiles } from "../lib/linkedin/lead-store.ts";
+import { readBrowserBatch } from "../lib/linkedin/browser-leads.ts";
+import { bindProfile, readBrowserStats, saveBrowserStats } from "../lib/linkedin/browser-stats.ts";
 import { salesNavPlace } from "../lib/linkedin/scraper.ts";
 
 const li_at = "A".repeat(60);
@@ -68,7 +68,6 @@ test("a lead keeps one record when its Sales Navigator link changes between impo
   assert.equal(db.prepare("SELECT count(*) n FROM targets").get().n, 2);
   db.close();
 });
-const LIST = "https://www.linkedin.com/sales/lists/people/7000000000000000001";
 const row = { url: "https://www.linkedin.com/sales/lead/ACw_1,NAME_SEARCH,new", name: "Amina Al Fixture", title: "Owner", company: null, location: "London", degree: 2 };
 test("leads read by the browser update known contacts without erasing stored details", () => {
   const db = new DatabaseSync(":memory:");
@@ -76,56 +75,33 @@ test("leads read by the browser update known contacts without erasing stored det
   db.exec(`CREATE TABLE lists (id TEXT PRIMARY KEY, sales_nav_url TEXT); INSERT INTO lists VALUES ('l', NULL);
     CREATE TABLE targets (id TEXT PRIMARY KEY, linkedin_url TEXT UNIQUE, sales_nav_url TEXT, ${cols});
     CREATE TABLE list_targets (list_id TEXT, target_id TEXT, PRIMARY KEY (list_id, target_id));
-    CREATE TABLE list_imports (id TEXT, list_id TEXT, sales_nav_url TEXT, status TEXT, page, total_pages, count, total, imported, skipped, error TEXT, source TEXT, finished_at TEXT);
     INSERT INTO targets (id, linkedin_url, sales_nav_url, full_name, company, summary, object_urn, open_link)
       VALUES ('known','https://www.linkedin.com/in/ACw_1','https://www.linkedin.com/sales/lead/ACw_1,NAME_SEARCH,old','A','Fixture Ltd','About','urn:1',1);`);
   db.transaction = work => () => { db.exec("SAVEPOINT s"); try { const r = work(); db.exec("RELEASE s"); return r; } catch (e) { db.exec("ROLLBACK TO s; RELEASE s"); throw e; } };
   const leads = [row, { ...row, url: "https://www.linkedin.com/sales/lead/ACw_2,NAME_SEARCH,new", name: "Mono" }];
-  const { imported, skipped } = saveBrowserImport(db, "l", readBrowserImport({ url: LIST, page: 1, total: 2, leads }));
+  const { imported, skipped } = insertProfiles(db, "l", readBrowserBatch({ page: 1, total: 2, leads }).profiles);
   assert.deepEqual([imported, skipped], [2, 0]);
   assert.deepEqual({ ...db.prepare("SELECT full_name f, last_name l, title t, company c, summary s, object_urn u, open_link o, degree d FROM targets WHERE id = 'known'").get() },
     { f: "Amina Al Fixture", l: "Al Fixture", t: "Owner", c: "Fixture Ltd", s: "About", u: "urn:1", o: 1, d: 2 });
-  saveBrowserImport(db, "l", readBrowserImport({ url: LIST, page: 1, total: 2, leads: [], error: "LinkedIn is signed out" }));
-  assert.deepEqual(db.prepare("SELECT status, count, imported, error, source FROM list_imports ORDER BY rowid").all().map(r => ({ ...r })),
-    [{ status: "done", count: 2, imported: 2, error: null, source: "browser" }, { status: "error", count: 0, imported: 0, error: "LinkedIn is signed out", source: "browser" }]);
   db.close();
 });
-test("browser imports accept only plain lead rows from a lead list", () => {
-  const body = { url: LIST, page: 1, total: 1, leads: [row] };
-  assert.equal(readBrowserImport(body).profiles.length, 1);
-  for (const change of [{ url: "https://www.linkedin.com/in/a" }, { url: LIST + " x" }, { page: -1 }, { total: "1" }, { leads: [] }, { leads: "x" }, { leads: Array(1001).fill(row) }, { error: "x".repeat(501) },
-    ...[{ url: "javascript:alert(1)" }, { url: "https://evil.example/sales/lead/ACw_1,NAME_SEARCH,x" }, { url: row.url + "?a=1" }, { name: " " }, { name: 1 }, { title: "x".repeat(501) }, { company: {} }, { degree: 4 }].map(bad => ({ leads: [{ ...row, ...bad }] }))])
-    assert.equal(readBrowserImport({ ...body, ...change }), null, JSON.stringify(change).slice(0, 80));
-  for (const input of [null, "x", {}, { ...body, leads: [null] }]) assert.equal(readBrowserImport(input), null);
-});
-test("a list sync updates only the leads of that list and dates new connections once", () => {
+test("account counters are stored only for the confirmed LinkedIn profile, read from start to end", () => {
   const db = new DatabaseSync(":memory:");
-  db.exec(`CREATE TABLE targets (id TEXT PRIMARY KEY, sales_nav_url TEXT, degree INTEGER, connected_at TEXT); CREATE TABLE list_targets (list_id TEXT, target_id TEXT);
-    INSERT INTO targets VALUES ('a','https://www.linkedin.com/sales/lead/ACw_1,NAME_SEARCH,old',2,NULL),('b','https://www.linkedin.com/sales/lead/ACw_2,NAME_SEARCH,old',1,'2026-01-01'),('c','https://www.linkedin.com/sales/lead/ACw_3,NAME_SEARCH,old',2,NULL);
-    INSERT INTO list_targets VALUES ('l','a'),('l','b'),('other','c');`);
+  db.exec(`CREATE TABLE accounts (id TEXT, li_profile TEXT, li_connections, li_pending, li_profile_views, li_views_period, li_stats_source, li_stats_synced_at TEXT); INSERT INTO accounts (id) VALUES ('a'),('b');`);
   db.transaction = work => () => work();
-  const leads = [1, 2, 3].map(n => ({ ...row, url: `https://www.linkedin.com/sales/lead/ACw_${n},NAME_SEARCH,new`, degree: 1 }));
-  const read = readBrowserImport({ url: LIST, page: 1, total: 3, leads });
-  assert.deepEqual(saveBrowserSync(db, "l", read), { updated: 2, accepted: 1, unknown: 1 });
-  assert.deepEqual(saveBrowserSync(db, "l", read), { updated: 2, accepted: 0, unknown: 1 });
-  const stored = db.prepare("SELECT degree d, connected_at c FROM targets ORDER BY id").all();
-  assert.equal(stored[0].d, 1); assert.ok(stored[0].c); assert.equal(stored[1].c, "2026-01-01"); assert.equal(stored[2].d, 2);
-  db.close();
-});
-test("account counters are stored only for the confirmed LinkedIn profile", () => {
-  const db = new DatabaseSync(":memory:");
-  db.exec(`CREATE TABLE accounts (id TEXT, li_profile TEXT, li_connections, li_pending, li_profile_views, li_stats_synced_at TEXT); INSERT INTO accounts (id) VALUES ('a'),('b');`);
-  db.transaction = work => () => work();
-  const body = { profile: "Meridian-Owner", connections: 1278, pending: 8, profile_views: 418 };
+  const body = { profile: "Meridian-Owner", profile_after: "meridian-owner", connections: 1278, pending: 8, profile_views: 418, period: "Past 90 days" };
   const save = (id, change = {}) => saveBrowserStats(db, id, readBrowserStats({ ...body, ...change }));
-  assert.equal(save("a"), "confirm");
+  assert.equal(save("a"), "unbound");
   assert.equal(db.prepare("SELECT count(li_connections) n FROM accounts").get().n, 0);
-  assert.equal(save("a", { confirmed: true }), "saved"); assert.equal(save("a", { pending: 0 }), "saved");
-  assert.equal(save("a", { profile: "someone-else", confirmed: true }), "other");
-  assert.equal(save("b", { confirmed: true }), "other", "one LinkedIn profile belongs to one account");
-  assert.equal(save("none", { confirmed: true }), "missing");
-  assert.deepEqual({ ...db.prepare("SELECT li_profile p, li_connections c, li_pending w, li_profile_views v FROM accounts WHERE id = 'a'").get() }, { p: "meridian-owner", c: 1278, w: 0, v: 418 });
-  for (const change of [{ profile: "a/b" }, { profile: "" }, { profile: 1 }, { connections: -1 }, { pending: "8" }, { profile_views: null }, { confirmed: "yes" }])
+  assert.equal(bindProfile(db, "a", "meridian-owner"), "bound"); assert.equal(bindProfile(db, "a", "meridian-owner"), "bound");
+  assert.equal(bindProfile(db, "a", "someone-else"), "other", "the link is not changed afterwards");
+  assert.equal(bindProfile(db, "b", "meridian-owner"), "taken", "one LinkedIn profile belongs to one account");
+  assert.equal(bindProfile(db, "none", "x-y-z"), "missing");
+  assert.equal(save("a"), "saved"); assert.equal(save("a", { pending: 0 }), "saved", "a real zero is a number");
+  assert.equal(save("a", { profile: "someone-else", profile_after: "someone-else" }), "other"); assert.equal(save("none"), "missing");
+  assert.deepEqual({ ...db.prepare("SELECT li_profile p, li_connections c, li_pending w, li_profile_views v, li_views_period d, li_stats_source s FROM accounts WHERE id = 'a'").get() },
+    { p: "meridian-owner", c: 1278, w: 0, v: 418, d: "Past 90 days", s: "browser" });
+  for (const change of [{ profile: "a/b" }, { profile: "" }, { profile: 1 }, { profile_after: "someone-else" }, { profile_after: undefined }, { connections: -1 }, { connections: 1.2 }, { pending: "8" }, { pending: undefined }, { profile_views: null }, { period: "forever" }])
     assert.equal(readBrowserStats({ ...body, ...change }), null, JSON.stringify(change));
   db.close();
 });

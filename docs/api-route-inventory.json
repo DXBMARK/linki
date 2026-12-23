@@ -338,14 +338,6 @@
       ]
     },
     {
-      "file": "pages/api/lists/[id]/import-browser.ts",
-      "example": "/api/lists/00000000-0000-4000-8000-000000000001/import-browser",
-      "normal": "normal deployment with LinkedIn automation enabled; trusted operator session (or explicitly approved internal service); JSON POST of lead rows only, never LinkedIn credentials or session values",
-      "dataOnly": [
-        "deny all"
-      ]
-    },
-    {
       "file": "pages/api/lists/[id]/import-csv.ts",
       "example": "/api/lists/00000000-0000-4000-8000-000000000001/import-csv",
       "normal": "trusted operator session (or explicitly approved internal service)",
@@ -642,6 +634,38 @@
       "dataOnly": [
         "deny all"
       ]
+    },
+    {
+      "file": "pages/api/lists/[id]/browser-jobs.ts",
+      "example": "/api/lists/00000000-0000-4000-8000-000000000001/browser-jobs",
+      "normal": "trusted operator session with LinkedIn automation enabled; starting a read needs a person, an account whose LinkedIn profile was confirmed, and a list of that account",
+      "dataOnly": [
+        "deny all"
+      ]
+    },
+    {
+      "file": "pages/api/browser-jobs/[id].ts",
+      "example": "/api/browser-jobs/00000000-0000-4000-8000-000000000001",
+      "normal": "trusted operator session with LinkedIn automation enabled; only the operator who started the job; pages are applied after the LinkedIn account was checked again",
+      "dataOnly": [
+        "deny all"
+      ]
+    },
+    {
+      "file": "pages/api/accounts/[id]/browser-profile.ts",
+      "example": "/api/accounts/00000000-0000-4000-8000-000000000001/browser-profile",
+      "normal": "trusted operator session with LinkedIn automation enabled; links an account to one confirmed LinkedIn profile, once",
+      "dataOnly": [
+        "deny all"
+      ]
+    },
+    {
+      "file": "pages/api/setup.ts",
+      "example": "/api/setup",
+      "normal": "trusted operator session; readiness states only, no session values or keys",
+      "dataOnly": [
+        "deny all"
+      ]
     }
   ],
   "pages": [
@@ -660,6 +684,7 @@
     "pages/lists/index.tsx",
     "pages/login.tsx",
     "pages/settings.tsx",
+    "pages/setup.tsx",
     "pages/workflows/[id].tsx",
     "pages/workflows/index.tsx"
   ]

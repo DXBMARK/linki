@@ -1,3 +1,4 @@
+import { pilotMode } from "@/lib/pilot";
 import { linkedinBrowserAutomationAvailable } from "@/lib/linkedin/access-policy";
 import { pauseLeftoverWorkOnce } from "@/lib/linkedin/activation";
 import { renderTemplate } from "@/lib/template";
@@ -934,6 +935,7 @@ export function ensureGlobalRunnerStarted(): void {
   if (deploymentProfile(process.env.LINKI_DEPLOYMENT_PROFILE) !== "normal") return;
   // The shared runner can execute both LinkedIn and email tracks. Do not resume it unattended.
   if (!linkedinBrowserAutomationAvailable()) return;
+  if (pilotMode()) return;
   if (g.__linkiGlobalRunnerStarted) return;
   try {
     const left = pauseLeftoverWorkOnce(getDb());

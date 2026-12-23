@@ -35,6 +35,7 @@ interface ImportJob {
   batch_index: number;
   started_at: string;
   finished_at: string | null;
+  source: string;
 }
 
 export const getServerSideProps: GetServerSideProps = async () => {
@@ -170,7 +171,7 @@ export default function ListsPage({ initialLists }: { initialLists: List[] }) {
                         </span>
                       ) : (
                         <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-xs font-medium bg-info/15 text-info">
-                          <span className="loading loading-spinner" style={{ width: 9, height: 9 }} /> Scraping {pct}%
+                          <span className="loading loading-spinner" style={{ width: 9, height: 9 }} /> Reading {pct}%
                         </span>
                       )}
                     </div>
@@ -185,12 +186,14 @@ export default function ListsPage({ initialLists }: { initialLists: List[] }) {
                         : `${j.count} / ${j.total} this batch`}
                     </span>
                   </div>
-                  <button
+                  {j.source === "browser"
+                    ? <span className="text-xs text-base-content/70 shrink-0">In a browser. Pause it on the list page.</span>
+                    : <button
                     className="inline-flex items-center gap-1 px-2 py-1 rounded-md text-xs font-medium bg-error/10 text-error border border-error/20 hover:bg-error/20 transition-colors shrink-0"
                     onClick={() => cancelImport(j.id)}
                   >
                     <RiCloseLine size={12} /> Cancel
-                  </button>
+                  </button>}
                 </div>
               );
             })}
@@ -245,7 +248,7 @@ export default function ListsPage({ initialLists }: { initialLists: List[] }) {
                     {runningByList[l.id] ? (() => {
                       const job = runningByList[l.id];
                       const pct = job.total > 0 ? Math.round((job.count / job.total) * 100) : 0;
-                      const label = job.phase === 'visiting' ? 'Visiting' : job.phase === 'enriching' ? 'Resolving' : 'Scraping';
+                      const label = job.phase === 'visiting' ? 'Visiting' : job.phase === 'enriching' ? 'Resolving' : 'Reading';
                       return (
                         <div className="flex flex-col gap-1" onClick={(e) => e.stopPropagation()}>
                           <div className="flex items-center gap-1.5">

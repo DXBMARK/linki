@@ -1,13 +1,13 @@
 {
   "manifest_version": 3,
   "name": "Linki for Sales Navigator",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "description": "Lets Linki import your Sales Navigator lead lists and sync your account numbers through your own signed-in LinkedIn tab.",
   "minimum_chrome_version": "120",
   "permissions": ["scripting"],
   "host_permissions": ["https://www.linkedin.com/*"],
   "background": { "service_worker": "background.js" },
   "content_scripts": [
-    { "matches": ["https://openenrich-staging.dxbmark.com/leadops/linki/*"], "js": ["linki.js"], "run_at": "document_start" }
+    { "matches": ["https://openenrich-staging.dxbmark.com/leadops/linki", "https://openenrich-staging.dxbmark.com/leadops/linki?*", "https://openenrich-staging.dxbmark.com/leadops/linki/*"], "js": ["linki.js"], "run_at": "document_start" }
   ]
 }
