@@ -130,6 +130,8 @@ jobs:
 
       - name: Address lookup through OpenEnrich and PostgreSQL
         if: ${{ success() && steps.production_build.outcome == 'success' }}
+        env:
+          LINKI_BASE_PATH: ''
         run: node tests/enrichment-app.mjs
 
       - name: Confirm compiled identity after runtime checks
