@@ -23,7 +23,7 @@ function AuthGuard({ children }: { children: React.ReactNode }) {
   if (status === "loading") {
     return (
       <div className="min-h-screen bg-base-100 flex items-center justify-center">
-        <span className="loading loading-spinner loading-sm text-base-content/40" />
+        <span className="loading loading-spinner loading-sm text-base-content/70" />
       </div>
     );
   }
@@ -41,7 +41,7 @@ export default function App({ Component, pageProps: { session, ...pageProps } }:
         <Layout>
           {managementOnly && <p role="status" className="mb-4 rounded-lg border border-base-300 px-3 py-2 text-sm">Internal operator workspace. External account connections, imports and sending are disabled.</p>}
           <Component {...pageProps} />
-          <Toaster theme="dark" position="bottom-right" />
+          <Toaster theme="light" position="bottom-right" />
         </Layout>
       </AuthGuard>
     </SessionProvider>

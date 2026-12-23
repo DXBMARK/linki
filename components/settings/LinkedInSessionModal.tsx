@@ -5,7 +5,7 @@ import { waitForLoginJob } from "@/lib/login-client";
 
 type Stage = "creds" | "code" | "approve";
 const input = "input input-bordered input-sm w-full bg-base-300/50";
-const label = "label text-xs text-base-content/50 pb-1";
+const label = "label text-xs text-base-content/70 pb-1";
 
 export function LinkedInSessionModal({ account, onClose, onConnected }: {
   account: { id: string; email: string }; onClose: () => void; onConnected: () => void;
@@ -77,7 +77,7 @@ export function LinkedInSessionModal({ account, onClose, onConnected }: {
     <div className="modal modal-open">
       <div className="modal-box bg-base-200 border border-base-300/50 max-w-lg" role="dialog" aria-modal="true" aria-labelledby="li-session-title">
         <h3 id="li-session-title" className="font-semibold text-base mb-1">Connect LinkedIn session</h3>
-        <p className="text-xs text-base-content/60 mb-3">Sales Navigator import, stats sync and campaigns run as {account.email}. LinkedIn does not permit automation and can restrict or close the account.</p>
+        <p className="text-xs text-base-content/70 mb-3">Sales Navigator import, stats sync and campaigns run as {account.email}. LinkedIn does not permit automation and can restrict or close the account.</p>
         <div className="flex gap-2 mb-3">
           {(["login", "session"] as const).map(m => (
             <button key={m} type="button" aria-pressed={mode === m} disabled={busy} onClick={() => switchMode(m)} className={`btn btn-xs ${mode === m ? "btn-primary" : ""}`}>
@@ -101,7 +101,7 @@ export function LinkedInSessionModal({ account, onClose, onConnected }: {
           )}
           {mode === "session" && (
             <>
-              <p className="text-xs text-base-content/60">In the browser where this account is signed in, open DevTools, Application, Cookies, https://www.linkedin.com and copy the li_at value.</p>
+              <p className="text-xs text-base-content/70">In the browser where this account is signed in, open DevTools, Application, Cookies, https://www.linkedin.com and copy the li_at value.</p>
               <div>
                 <label htmlFor="li-at" className={label}>li_at value</label>
                 <input id="li-at" type="password" autoComplete="off" className={input} value={secret} onChange={e => setSecret(e.target.value)} required />

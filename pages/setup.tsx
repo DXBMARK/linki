@@ -10,7 +10,7 @@ type Tone = "ready" | "action" | "off";
 const ICON: Record<Tone, ReactNode> = {
   ready: <RiCheckboxCircleFill size={18} className="text-success" aria-label="Ready" />,
   action: <RiErrorWarningFill size={18} className="text-warning" aria-label="Needs your attention" />,
-  off: <RiIndeterminateCircleLine size={18} className="text-base-content/50" aria-label="Not used" />,
+  off: <RiIndeterminateCircleLine size={18} className="text-base-content/70" aria-label="Not used" />,
 };
 const when = (utc: string) => new Date(utc.replace(" ", "T") + "Z").toLocaleString("en-GB", { day: "numeric", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit" });
 

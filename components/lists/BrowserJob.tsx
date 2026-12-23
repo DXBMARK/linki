@@ -112,7 +112,7 @@ export function BrowserJobCards({ reads, canStart, onContinue }: { reads: ListRe
         <div className="flex items-center gap-3 flex-wrap">
           <span className="font-medium">{TITLE[job.status](what)}</span>
           <span className="tabular-nums text-base-content/70">{number(job.read)}{job.total ? ` of ${number(job.total)}` : ""} read</span>
-          <span className="text-xs text-base-content/60 ml-auto">{when(job.updated_at)}</span>
+          <span className="text-xs text-base-content/70 ml-auto">{when(job.updated_at)}</span>
           {job.status === "paused" && <button type="button" className="btn btn-primary btn-xs" disabled={!canStart} onClick={() => onContinue(job)}>Continue</button>}
         </div>
         {job.read > 0 && <p className="mt-1 text-base-content/70">{describeJob(job)}</p>}

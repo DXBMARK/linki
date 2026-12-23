@@ -669,6 +669,8 @@
     }
   ],
   "pages": [
+    "pages/404.tsx",
+    "pages/500.tsx",
     "pages/companies/[id].tsx",
     "pages/companies/index.tsx",
     "pages/contacts/[id].tsx",

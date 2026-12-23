@@ -126,7 +126,7 @@ function KpiCard({
       <div className="tabular-nums font-semibold text-2xl text-base-content leading-none mb-1.5">
         <Counter value={value} />
       </div>
-      <div className="text-xs text-base-content/40">{label}</div>
+      <div className="text-xs text-base-content/70">{label}</div>
       {sub && <div className="text-xs mt-1" style={{ color }}>{sub}</div>}
     </div>
   );
@@ -152,7 +152,7 @@ function FunnelRow({
       >
         {icon}
       </span>
-      <span className="text-xs text-base-content/50 w-24 shrink-0">{label}</span>
+      <span className="text-xs text-base-content/70 w-24 shrink-0">{label}</span>
       <div className="flex-1 h-1 bg-base-300/30 rounded-full overflow-hidden">
         <div
           className="h-full rounded-full transition-all duration-700"
@@ -169,11 +169,11 @@ function FunnelRow({
 // ── Activity chart ────────────────────────────────────────────────────────────
 
 const SERIES = [
-  { key: "visits" as const,      color: "#5aa2ff", label: "Visits" },
-  { key: "connections" as const, color: "#32d583", label: "Connects" },
-  { key: "messages" as const,    color: "#f4b740", label: "Messages" },
-  { key: "inmails" as const,     color: "#e879f9", label: "InMails" },
-  { key: "emails" as const,      color: "#fb923c", label: "Emails" },
+  { key: "visits" as const,      color: "#1d4ed8", label: "Visits" },
+  { key: "connections" as const, color: "#166534", label: "Connects" },
+  { key: "messages" as const,    color: "#92400e", label: "Messages" },
+  { key: "inmails" as const,     color: "#a21caf", label: "InMails" },
+  { key: "emails" as const,      color: "#be185d", label: "Emails" },
 ];
 
 const DAY_OPTIONS = [7, 14, 30, 90];
@@ -205,19 +205,19 @@ function ActivityChart({
   return (
     <div className="bg-base-200 border border-base-300/50 rounded-xl p-5 flex flex-col" style={{ minHeight: 260 }} data-tour="dashboard-chart">
       {/* Header */}
-      <div className="flex items-center justify-between mb-5">
-        <div className="flex items-center gap-4">
+      <div className="flex flex-wrap items-center justify-between gap-3 mb-5">
+        <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
           <span className="text-sm font-medium text-base-content">Activity</span>
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
             {SERIES.map(s => (
               <button
                 key={s.key}
                 onClick={() => toggleSeries(s.key)}
-                className="flex items-center gap-1.5 text-xs transition-opacity"
-                style={{ opacity: activeSeries.has(s.key) ? 1 : 0.3 }}
+                aria-pressed={activeSeries.has(s.key)}
+                className={`flex items-center gap-1.5 text-xs ${activeSeries.has(s.key) ? "" : "line-through"}`}
               >
-                <span className="w-2 h-2 rounded-sm inline-block" style={{ background: s.color }} />
-                <span style={{ color: activeSeries.has(s.key) ? s.color : undefined }} className="text-base-content/35">{s.label}</span>
+                <span className="w-2 h-2 rounded-sm inline-block" style={{ background: s.color, opacity: activeSeries.has(s.key) ? 1 : 0.3 }} />
+                <span style={{ color: activeSeries.has(s.key) ? s.color : undefined }} className="text-base-content/70">{s.label}</span>
               </button>
             ))}
           </div>
@@ -230,7 +230,7 @@ function ActivityChart({
               className={`px-2.5 py-1 rounded-md text-xs font-medium transition-all ${
                 days === d
                   ? "bg-base-100 text-base-content shadow-sm"
-                  : "text-base-content/35 hover:text-base-content/60"
+                  : "text-base-content/70 hover:text-base-content"
               }`}
             >
               {d}d
@@ -253,10 +253,10 @@ function ActivityChart({
           {data.map((d, i) => {
             const showLabel = i % labelEvery === 0;
             return (
-              <div key={d.day} className="flex flex-col items-center flex-1 group relative h-full justify-end">
+              <div key={d.day} className="flex flex-col items-center flex-1 min-w-0 group relative h-full justify-end">
                 {/* Tooltip */}
-                <div className="absolute bottom-full mb-2 left-1/2 -translate-x-1/2 bg-base-300 border border-base-300 rounded-lg px-3 py-2 text-xs whitespace-nowrap opacity-0 group-hover:opacity-100 pointer-events-none z-10 shadow-xl transition-opacity">
-                  <div className="text-base-content/40 mb-1.5 font-medium">{d.day}</div>
+                <div className="absolute bottom-full mb-2 left-1/2 -translate-x-1/2 bg-base-200 border border-base-300 shadow-md rounded-lg px-3 py-2 text-xs whitespace-nowrap opacity-0 group-hover:opacity-100 pointer-events-none z-10 shadow-xl transition-opacity">
+                  <div className="text-base-content/70 mb-1.5 font-medium">{d.day}</div>
                   {SERIES.filter(s => activeSeries.has(s.key)).map(s => (
                     <div key={s.key} className="flex items-center gap-2">
                       <span className="w-1.5 h-1.5 rounded-full" style={{ background: s.color }} />
@@ -279,7 +279,7 @@ function ActivityChart({
                   ))}
                 </div>
                 {showLabel && (
-                  <span className="text-[9px] text-base-content/20 mt-1 leading-none shrink-0">
+                  <span className="text-[11px] text-base-content/70 mt-1 leading-none shrink-0 whitespace-nowrap">
                     {d.day.slice(5)}
                   </span>
                 )}
@@ -334,9 +334,9 @@ function LinkedInCard({ account, onSynced }: { account: AccountRow | null; onSyn
   }
 
   const items = [
-    { label: "Connections", value: account?.li_connections ?? null, color: "#32d583", sub: null },
-    { label: "Pending sent", value: account?.li_pending ?? null, color: "#f4b740", sub: null },
-    { label: "Profile views", value: account?.li_profile_views ?? null, color: "#5aa2ff", sub: account?.li_views_period ?? null },
+    { label: "Connections", value: account?.li_connections ?? null, color: "#166534", sub: null },
+    { label: "Pending sent", value: account?.li_pending ?? null, color: "#92400e", sub: null },
+    { label: "Profile views", value: account?.li_profile_views ?? null, color: "#1d4ed8", sub: account?.li_views_period ?? null },
   ];
   const syncedAt = account?.li_stats_synced_at ?? null;
   const missing = !account ? "Add a LinkedIn account in Settings to sync."
@@ -351,7 +351,7 @@ function LinkedInCard({ account, onSynced }: { account: AccountRow | null; onSyn
     <div className="bg-base-200 border border-base-300/50 rounded-xl p-4">
       <div className="flex items-center justify-between mb-4">
         <div className="flex items-center gap-2 min-w-0">
-          <RiLinkedinBoxLine size={14} className="text-base-content/60 shrink-0" />
+          <RiLinkedinBoxLine size={14} className="text-base-content/70 shrink-0" />
           <span className="text-xs font-medium text-base-content/70 truncate">LinkedIn{account ? ` · ${account.name}` : ""}</span>
         </div>
         {account && (
@@ -367,7 +367,7 @@ function LinkedInCard({ account, onSynced }: { account: AccountRow | null; onSyn
           <div key={s.label} className="flex flex-col gap-1.5 bg-base-300/30 rounded-lg p-3">
             {s.value !== null
               ? <span className="text-xl font-semibold tabular-nums" style={{ color: s.color }}><Counter value={s.value} /></span>
-              : <span className="text-xl font-semibold text-base-content/50" title="Not read yet">Unknown</span>
+              : <span className="text-xl font-semibold text-base-content/70" title="Not read yet">Unknown</span>
             }
             <span className="text-[11px] text-base-content/70">{s.label}{s.sub ? `, ${s.sub.toLowerCase()}` : ""}</span>
           </div>
@@ -399,19 +399,19 @@ function AiUsagePanel({ data, days }: { data: AgentStats["daily"]; days: number 
     <div className="bg-base-200 border border-base-300/50 rounded-xl p-4">
       <div className="flex items-center justify-between mb-4">
         <div className="flex items-center gap-2">
-          <RiRobot2Line size={14} className="text-base-content/30" />
-          <span className="text-xs font-medium text-base-content/40 uppercase tracking-widest">AI Usage</span>
+          <RiRobot2Line size={14} className="text-base-content/70" />
+          <span className="text-xs font-medium text-base-content/70 uppercase tracking-widest">AI Usage</span>
         </div>
         {hasData && (
           <div className="flex items-center gap-3 text-xs">
-            <span className="text-base-content/30 tabular-nums">{totalTokens.toLocaleString()} tokens</span>
-            <span className="font-semibold tabular-nums" style={{ color: "#a78bfa" }}>${totalCost.toFixed(4)}</span>
+            <span className="text-base-content/70 tabular-nums">{totalTokens.toLocaleString()} tokens</span>
+            <span className="font-semibold tabular-nums" style={{ color: "#6d28d9" }}>${totalCost.toFixed(4)}</span>
           </div>
         )}
       </div>
 
       {!hasData ? (
-        <p className="text-xs text-base-content/20 py-2">No AI usage in this period.</p>
+        <p className="text-xs text-base-content/70 py-2">No AI usage in this period.</p>
       ) : (
         <div className="flex items-end gap-0.5" style={{ height: 52 }}>
           {data.map((d, i) => {
@@ -420,16 +420,16 @@ function AiUsagePanel({ data, days }: { data: AgentStats["daily"]; days: number 
             return (
               <div key={d.day} className="flex flex-col items-center flex-1 group relative justify-end" style={{ height: "100%" }}>
                 <div className="absolute bottom-full mb-1.5 left-1/2 -translate-x-1/2 bg-base-300 border border-base-300 rounded-lg px-2.5 py-1.5 text-xs whitespace-nowrap opacity-0 group-hover:opacity-100 pointer-events-none z-10 shadow-xl">
-                  <div className="text-base-content/40 mb-1">{d.day}</div>
-                  <div style={{ color: "#a78bfa" }}>${(d.cost_usd ?? 0).toFixed(5)}</div>
-                  <div className="text-base-content/40">{((d.input_tokens ?? 0) + (d.output_tokens ?? 0)).toLocaleString()} tok</div>
+                  <div className="text-base-content/70 mb-1">{d.day}</div>
+                  <div style={{ color: "#6d28d9" }}>${(d.cost_usd ?? 0).toFixed(5)}</div>
+                  <div className="text-base-content/70">{((d.input_tokens ?? 0) + (d.output_tokens ?? 0)).toLocaleString()} tok</div>
                 </div>
                 <div
                   className="w-full rounded-t-sm"
-                  style={{ height, background: "#a78bfa", opacity: (d.cost_usd ?? 0) === 0 ? 0.08 : 0.65 }}
+                  style={{ height, background: "#6d28d9", opacity: (d.cost_usd ?? 0) === 0 ? 0.08 : 0.65 }}
                 />
                 {showLabel && (
-                  <span className="text-[9px] text-base-content/20 mt-1 leading-none">{d.day.slice(5)}</span>
+                  <span className="text-[11px] text-base-content/70 mt-1 leading-none">{d.day.slice(5)}</span>
                 )}
               </div>
             );
@@ -455,12 +455,12 @@ function FilterBar({
   const hasFilter = listId || workflowId;
   return (
     <div className="flex items-center gap-2">
-      <RiFilterLine size={12} className="text-base-content/30 shrink-0" />
+      <RiFilterLine size={12} className="text-base-content/70 shrink-0" />
       <select
         value={listId}
         onChange={(e) => { onListChange(e.target.value); if (e.target.value) onWorkflowChange(""); }}
         className={`h-7 px-2.5 rounded-lg text-xs border bg-base-200 transition-colors focus:outline-none cursor-pointer ${
-          listId ? "border-primary/40 text-primary" : "border-base-300/50 text-base-content/50 hover:border-base-300"
+          listId ? "border-primary/40 text-primary" : "border-base-300/50 text-base-content/70 hover:border-base-300"
         }`}
       >
         <option value="">All lists</option>
@@ -470,7 +470,7 @@ function FilterBar({
         value={workflowId}
         onChange={(e) => { onWorkflowChange(e.target.value); if (e.target.value) onListChange(""); }}
         className={`h-7 px-2.5 rounded-lg text-xs border bg-base-200 transition-colors focus:outline-none cursor-pointer ${
-          workflowId ? "border-primary/40 text-primary" : "border-base-300/50 text-base-content/50 hover:border-base-300"
+          workflowId ? "border-primary/40 text-primary" : "border-base-300/50 text-base-content/70 hover:border-base-300"
         }`}
       >
         <option value="">All campaigns</option>
@@ -479,7 +479,7 @@ function FilterBar({
       {hasFilter && (
         <button
           onClick={() => { onListChange(""); onWorkflowChange(""); }}
-          className="h-7 px-2 rounded-lg text-xs text-base-content/30 hover:text-base-content/60 hover:bg-base-300/50 transition-colors"
+          className="h-7 px-2 rounded-lg text-xs text-base-content/70 hover:text-base-content hover:bg-base-300/50 transition-colors"
         >
           Clear
         </button>
@@ -538,7 +538,7 @@ export default function Dashboard() {
 
   if (!stats) {
     return (
-      <div className="flex items-center gap-2 text-base-content/40 text-sm py-10">
+      <div className="flex items-center gap-2 text-base-content/70 text-sm py-10">
         <span className="loading loading-spinner loading-xs" />
         Loading…
       </div>
@@ -567,7 +567,7 @@ export default function Dashboard() {
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <h1 className="text-xl font-semibold text-base-content">Dashboard</h1>
-          <p className="text-base-content/40 text-sm mt-0.5">Current local records and historical outreach activity. Not a live LinkedIn feed.</p>
+          <p className="text-base-content/70 text-sm mt-0.5">Current local records and historical outreach activity. Not a live LinkedIn feed.</p>
         </div>
 
         <div className="flex flex-wrap items-center gap-3" data-tour="dashboard-filters">
@@ -583,12 +583,12 @@ export default function Dashboard() {
 
           {/* Today pills */}
           <div className="flex flex-wrap items-center gap-1.5 pl-2 border-l border-base-300/40">
-            <span className="text-xs text-base-content/25 mr-0.5">Today</span>
+            <span className="text-xs text-base-content/70 mr-0.5">Today</span>
             {[
-              { label: `${today.visits_today} visits`,       color: "#5aa2ff" },
-              { label: `${today.connections_today} connects`, color: "#32d583" },
-              { label: `${today.messages_today} messages`,   color: "#f4b740" },
-              { label: `${today.inmails_today} inmails`,     color: "#c084fc" },
+              { label: `${today.visits_today} visits`,       color: "#1d4ed8" },
+              { label: `${today.connections_today} connects`, color: "#166534" },
+              { label: `${today.messages_today} messages`,   color: "#92400e" },
+              { label: `${today.inmails_today} inmails`,     color: "#7e22ce" },
             ].map(p => (
               <span
                 key={p.label}
@@ -609,20 +609,20 @@ export default function Dashboard() {
           <ChannelHeader
             icon={<RiLinkedinBoxLine size={11} />}
             label="LinkedIn"
-            color="#5aa2ff"
+            color="#1d4ed8"
           />
-          <div className="grid grid-cols-5 gap-3">
+          <div className="grid grid-cols-2 md:grid-cols-5 gap-3">
             <KpiCard
               label="Profiles visited"
               value={totals.connections_requested}
-              color="#5aa2ff"
+              color="#1d4ed8"
               icon={<FiEye size={13} />}
             />
             <KpiCard
               label="Connections sent"
               value={totals.connections_requested}
               sub={acceptanceRate > 0 ? `${acceptanceRate}% accepted` : undefined}
-              color="#32d583"
+              color="#166534"
               icon={<FiUserPlus size={13} />}
               pulse={totals.active_runs > 0}
             />
@@ -630,19 +630,19 @@ export default function Dashboard() {
               label="Messages sent"
               value={totals.messages_sent}
               sub={replyRate > 0 ? `${replyRate}% replied` : undefined}
-              color="#f4b740"
+              color="#92400e"
               icon={<FiMessageSquare size={13} />}
             />
             <KpiCard
               label="InMails sent"
               value={totals.inmails_sent}
-              color="#e879f9"
+              color="#a21caf"
               icon={<RiLinkedinBoxLine size={13} />}
             />
             <KpiCard
               label="LI Replies"
               value={totals.replies_received}
-              color="#c084fc"
+              color="#7e22ce"
               icon={<FiRepeat size={13} />}
             />
           </div>
@@ -653,32 +653,32 @@ export default function Dashboard() {
           <ChannelHeader
             icon={<RiMailSendLine size={11} />}
             label="Email"
-            color="#fb923c"
+            color="#be185d"
           />
-          <div className="grid grid-cols-4 gap-3">
+          <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
             <KpiCard
               label="Emails sent"
               value={totals.emails_sent}
               sub={emailReplyRate > 0 ? `${emailReplyRate}% replied` : undefined}
-              color="#fb923c"
+              color="#be185d"
               icon={<RiMailSendLine size={13} />}
             />
             <KpiCard
               label="Email replies"
               value={totals.email_replies}
-              color="#32d583"
+              color="#166534"
               icon={<RiReplyLine size={13} />}
             />
             <KpiCard
               label="Total targets"
               value={totals.total_targets}
-              color="#808080"
+              color="#475569"
               icon={<FiUsers size={13} />}
             />
             <KpiCard
               label="Connected"
               value={totals.connected}
-              color="#32d583"
+              color="#166534"
               icon={<FiUserPlus size={13} />}
             />
           </div>
@@ -686,21 +686,21 @@ export default function Dashboard() {
       </div>
 
       {/* ── Second row: funnel left, chart right ── */}
-      <div className="grid gap-4" style={{ gridTemplateColumns: "260px minmax(0, 1fr)" }}>
+      <div className="grid gap-4 grid-cols-1 lg:grid-cols-[260px_minmax(0,1fr)]">
 
         {/* Left: funnel + LinkedIn + AI */}
         <div className="space-y-3">
           {/* Funnel */}
           <div className="bg-base-200 border border-base-300/50 rounded-xl overflow-hidden" data-tour="dashboard-funnel">
             <div className="px-4 py-2.5 border-b border-base-300/30">
-              <span className="text-xs font-medium text-base-content/30 uppercase tracking-widest">Funnel</span>
+              <span className="text-xs font-medium text-base-content/70 uppercase tracking-widest">Funnel</span>
             </div>
             <div className="divide-y divide-base-300/20 py-1">
-              <FunnelRow icon={<FiUsers size={11} />}        color="#808080" label="Targets"        value={totals.total_targets}       max={maxFunnelValue} />
-              <FunnelRow icon={<FiUserPlus size={11} />}     color="#32d583" label="Connected"      value={totals.connected}           max={maxFunnelValue} />
-              <FunnelRow icon={<FiRepeat size={11} />}       color="#c084fc" label="LI replies"     value={totals.replies_received}    max={maxFunnelValue} />
-              <FunnelRow icon={<RiMailSendLine size={11} />} color="#fb923c" label="Emails sent"    value={totals.emails_sent}         max={maxFunnelValue} />
-              <FunnelRow icon={<RiReplyLine size={11} />}    color="#32d583" label="Email replies"  value={totals.email_replies}       max={maxFunnelValue} />
+              <FunnelRow icon={<FiUsers size={11} />}        color="#475569" label="Targets"        value={totals.total_targets}       max={maxFunnelValue} />
+              <FunnelRow icon={<FiUserPlus size={11} />}     color="#166534" label="Connected"      value={totals.connected}           max={maxFunnelValue} />
+              <FunnelRow icon={<FiRepeat size={11} />}       color="#7e22ce" label="LI replies"     value={totals.replies_received}    max={maxFunnelValue} />
+              <FunnelRow icon={<RiMailSendLine size={11} />} color="#be185d" label="Emails sent"    value={totals.emails_sent}         max={maxFunnelValue} />
+              <FunnelRow icon={<RiReplyLine size={11} />}    color="#166534" label="Email replies"  value={totals.email_replies}       max={maxFunnelValue} />
             </div>
           </div>
 
