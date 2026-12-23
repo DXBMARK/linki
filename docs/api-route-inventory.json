@@ -666,6 +666,30 @@
       "dataOnly": [
         "deny all"
       ]
+    },
+    {
+      "file": "pages/api/lists/[id]/enrichment.ts",
+      "example": "/api/lists/00000000-0000-4000-8000-000000000001/enrichment",
+      "normal": "trusted operator session; preview writes nothing; start needs a request key and, in the pilot, only the three approved contacts; JSON POST",
+      "dataOnly": [
+        "deny all"
+      ]
+    },
+    {
+      "file": "pages/api/enrichment/[id]/index.ts",
+      "example": "/api/enrichment/00000000-0000-4000-8000-000000000001",
+      "normal": "trusted operator session; only the operator who started the lookup; JSON POST continues it",
+      "dataOnly": [
+        "deny all"
+      ]
+    },
+    {
+      "file": "pages/api/enrichment/[id]/export.ts",
+      "example": "/api/enrichment/00000000-0000-4000-8000-000000000001/export",
+      "normal": "trusted operator session; only the operator who started the lookup; formula-safe CSV or XLSX",
+      "dataOnly": [
+        "deny all"
+      ]
     }
   ],
   "pages": [

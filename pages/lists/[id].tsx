@@ -3,6 +3,7 @@ import { useLinkedInAutomation } from "@/lib/use-linkedin-automation";
 import { useLinkiExtension } from "@/lib/use-browser-import";
 import { leadListUrl } from "@/lib/linkedin/browser-leads";
 import { BrowserJobCards, describeJob, useListReads } from "@/components/lists/BrowserJob";
+import { EnrichDialog, EnrichmentCard, useEnrichment } from "@/components/lists/Enrichment";
 import { pilotMode } from "@/lib/pilot";
 import Head from "next/head";
 import { useState, useEffect, useRef, useCallback } from "react";
@@ -180,6 +181,8 @@ export default function ListDetailPage({
     setSource({ url: list.sales_nav_url, accountId: list.account_id });
   }, [initialList.id]);
   const reads = useListReads(initialList.id, refreshList);
+  const enrichment = useEnrichment(initialList.id, refreshList);
+  const [showEnrich, setShowEnrich] = useState(false);
   const [search, setSearch] = useState("");
   const [filters, setFilters] = useState<ActiveFilter[]>([]);
   const [page, setPageState] = useState(() => Math.max(0, (parseInt(String(router.query.page ?? "1"), 10) || 1) - 1));
@@ -651,6 +654,7 @@ export default function ListDetailPage({
       )}
 
       <BrowserJobCards reads={reads} canStart={canRead} onContinue={(job) => runRead(job.kind, job.url, job.account_id)} />
+      <EnrichmentCard enrichment={enrichment} />
 
       {/* Import progress banner */}
       {/* Plan banner — shown whenever a list is being imported in batches over days */}
@@ -728,6 +732,15 @@ export default function ListDetailPage({
               <div className="flex flex-col gap-1">
                 <div className="flex items-center gap-2 px-3 py-1.5 bg-base-200 border border-base-300/50 rounded-lg">
                   <span className="text-xs text-base-content/70 flex-1">{effectiveSelectedCount} selected</span>
+                  {enrichment.available && (
+                    <button
+                      className="inline-flex items-center gap-1.5 px-3 py-1 rounded-lg text-xs font-medium bg-primary text-primary-content hover:bg-primary/90 transition-colors disabled:opacity-50"
+                      onClick={() => setShowEnrich(true)}
+                      disabled={enrichment.job?.status === "queued" || enrichment.job?.status === "running"}
+                    >
+                      <RiMailCheckLine size={12} /> Enrich selected
+                    </button>
+                  )}
                   {allLists.length > 0 && (
                     <button
                       className="inline-flex items-center gap-1.5 px-3 py-1 rounded-lg text-xs font-medium bg-primary/10 text-primary border border-primary/20 hover:bg-primary/20 transition-colors"
@@ -1029,6 +1042,10 @@ export default function ListDetailPage({
           </div>
           <div className="modal-backdrop" onClick={() => setShowNewContact(false)} />
         </div>
+      )}
+      {showEnrich && (
+        <EnrichDialog listId={initialList.id} targets={effectiveSelectedIds} onClose={() => setShowEnrich(false)}
+          onStarted={(job) => { enrichment.begin(job); setShowEnrich(false); setSelected(new Set()); setAllFilteredSelected(false); }} />
       )}
       {showImport && (
         <div className="modal modal-open">
