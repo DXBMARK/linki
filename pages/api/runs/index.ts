@@ -1,6 +1,7 @@
 import type { NextApiRequest, NextApiResponse } from "next";
 import { getDb } from "@/lib/db";
 import { randomUUID } from "crypto";
+import { campaignStartProblem } from "@/lib/linkedin/activation";
 
 export default function handler(req: NextApiRequest, res: NextApiResponse) {
   const db = getDb();
@@ -52,6 +53,10 @@ export default function handler(req: NextApiRequest, res: NextApiResponse) {
         message: "This workflow is already running. Stop or pause it before enrolling a new list.",
       });
     }
+
+    // Before anyone is enrolled: contacts of a campaign that cannot start could not be enrolled again
+    const problem = campaignStartProblem(db, account_id);
+    if (problem) return res.status(409).json({ error: "account_not_signed_in", message: problem });
 
     const runId = randomUUID();
     // For backwards compat, store first email account on the run row (may be null for no-email campaigns)

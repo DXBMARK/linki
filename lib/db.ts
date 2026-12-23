@@ -429,6 +429,8 @@ function runMigrations(db: Database.Database) {
     // read + cleared by the runner on the next email send. Distinct from last_email_body
     // (which holds the last email WE sent, used for follow-up threading).
     "ALTER TABLE run_profile_tracks ADD COLUMN pending_reply_context TEXT",
+    // The step that is being sent right now. Still set after a restart: it may have arrived, so it is not sent again.
+    "ALTER TABLE run_profile_tracks ADD COLUMN sending_step INTEGER",
     // Removed the in-app chat agent (replaced by the hosted MCP endpoint at /api/mcp) — drop its tables.
     "DROP TABLE IF EXISTS chat_messages",
     "DROP TABLE IF EXISTS chat_sessions",

@@ -1,5 +1,3 @@
-import { pilotMode, PILOT_REASON } from "@/lib/pilot";
-import { linkedinBrowserAutomationAvailable, LINKEDIN_DATA_ACCESS_REQUIRED } from "@/lib/linkedin/access-policy";
 import type { NextApiRequest, NextApiResponse } from "next";
 import { getDb } from "@/lib/db";
 
@@ -73,10 +71,10 @@ export default function handler(req: NextApiRequest, res: NextApiResponse) {
 
   if (req.method === "PATCH") {
     const { status } = req.body;
-    if (!status) return res.status(400).json({ error: "status required" });
-    if (!linkedinBrowserAutomationAvailable() && !["paused", "stopped", "canceled"].includes(status)) return res.status(403).json({ error: LINKEDIN_DATA_ACCESS_REQUIRED });
-    if (pilotMode() && !["paused", "stopped", "canceled"].includes(status)) return res.status(403).json({ error: PILOT_REASON });
-    db.prepare("UPDATE runs SET status = ? WHERE id = ?").run(status, id);
+    // Pausing and stopping are always possible. Starting has its own route, with its own checks.
+    if (status !== "paused" && status !== "completed") return res.status(400).json({ error: "status must be paused or completed" });
+    const changed = db.prepare("UPDATE runs SET status = ?, completed_at = CASE WHEN ? = 'completed' THEN datetime('now') ELSE completed_at END WHERE id = ? AND status <> 'completed'").run(status, status, id).changes;
+    if (!changed && !db.prepare("SELECT 1 FROM runs WHERE id = ?").get(id)) return res.status(404).json({ error: "not found" });
     return res.json({ ok: true });
   }
 
