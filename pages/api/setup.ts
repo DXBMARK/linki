@@ -2,13 +2,14 @@ import type { NextApiRequest, NextApiResponse } from "next";
 import { getDb } from "@/lib/db";
 import { linkedinBrowserAutomationAvailable } from "@/lib/linkedin/access-policy";
 import { operatorId } from "@/lib/operator";
+import { enrichmentConfigured, enrichmentReachable, enrichmentScope } from "@/lib/openenrich/server";
 import { pilotMode } from "@/lib/pilot";
 
 export interface SetupAccount {
   id: string; name: string; li_profile: string | null; server_session: boolean;
   li_stats_synced_at: string | null; li_stats_source: string | null; lists: number;
 }
-export interface SetupState { operator: { email: string } | null; reading: boolean; pilot: boolean; accounts: SetupAccount[] }
+export interface SetupState { operator: { email: string } | null; reading: boolean; pilot: boolean; accounts: SetupAccount[]; finder: { configured: boolean; reachable: boolean; approved: number | null } }
 
 /** What the Setup page shows. States only: no session values, addresses of leads or keys. */
 export default async function handler(req: NextApiRequest, res: NextApiResponse) {
@@ -23,6 +24,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
      FROM accounts a ORDER BY a.name`
   ).all() as Array<Omit<SetupAccount, "server_session"> & { server_session: number }>;
   const state: SetupState = {
+    finder: { configured: enrichmentConfigured(), reachable: await enrichmentReachable(), approved: enrichmentScope().approved?.length ?? null },
     operator, reading: linkedinBrowserAutomationAvailable(), pilot: pilotMode(),
     accounts: accounts.map(a => ({ ...a, server_session: a.server_session === 1 })),
   };

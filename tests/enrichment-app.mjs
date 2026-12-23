@@ -1,0 +1,135 @@
+// The built Linki application, PostgreSQL with the deployed Lead Intelligence functions, and an OpenEnrich fixture:
+// select three contacts, preview, look up, reload, export, and refuse everyone else. Every person and address is invented.
+import assert from "node:assert/strict";
+import { spawn } from "node:child_process";
+import { randomBytes } from "node:crypto";
+import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import http from "node:http";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { setTimeout as wait } from "node:timers/promises";
+import Database from "better-sqlite3";
+import bcrypt from "bcryptjs";
+import Papa from "papaparse";
+import { chromium } from "playwright";
+import { PGlite } from "@electric-sql/pglite";
+import { PGLiteSocketServer } from "@electric-sql/pglite-socket";
+
+const tmp = await mkdtemp(join(tmpdir(), "linki-enrichment-")), dbPath = join(tmp, "app.db");
+const port = 3974, pgPort = 3975, finderPort = 3976, root = process.env.LINKI_BASE_PATH ?? "/leadops/linki", base = `http://127.0.0.1:${port}${root}`; // the path the application was built for
+const email = "operator@example.invalid", secondEmail = "second@example.invalid", password = randomBytes(24).toString("hex"), secret = randomBytes(32).toString("hex"), token = randomBytes(32).toString("hex");
+const PROJECT = "00000000-0000-4000-8000-00000000000a", ids = [1, 2, 3, 4].map(n => `00000000-0000-4000-8000-00000000010${n}`);
+let app, browser, sockets, finder, log = "", asked = 0, down = true;
+const pg = new PGlite();
+try {
+  await pg.exec(await readFile(new URL("./fixtures/lead-intelligence.sql", import.meta.url), "utf8"));
+  await pg.query("INSERT INTO ne.projects(id, name) VALUES ($1, 'Fixture')", [PROJECT]);
+  sockets = new PGLiteSocketServer({ db: pg, host: "127.0.0.1", port: pgPort, maxConnections: 5 }); await sockets.start();
+  finder = http.createServer(async (req, res) => {
+    let body = ""; for await (const part of req) body += part;
+    const data = JSON.parse(body);
+    if (req.headers.authorization !== `Bearer ${token}`) return res.writeHead(401).end();
+    if (req.url === "/api/company") return res.end(JSON.stringify({ domain: data.domain, title: "Acme Estates | London", mx: ["mx.acme"], hasWebsite: true }));
+    asked++;
+    const [first, last, domain] = data.csv.split("\n")[1].split(",").map(v => v.slice(1, -1));
+    const row = { name: `${first} ${last}`, domain, email: first === "Ada" ? "ada.byrne@acme.co.uk" : "zoneil@acme.co.uk", verified: true, source: "scrape", method: "scrape", cost: 0 };
+    res.end(`data: ${JSON.stringify({ type: "progress", row })}\n\ndata: ${JSON.stringify({ type: "done" })}\n\n`);
+  });
+  await new Promise(resolve => finder.listen(finderPort, "127.0.0.1", resolve));
+
+  const seed = new Database(dbPath);
+  seed.exec("CREATE TABLE users (id TEXT PRIMARY KEY, email TEXT NOT NULL UNIQUE, password_hash TEXT NOT NULL, created_at TEXT DEFAULT (datetime('now')))");
+  [email, secondEmail].forEach((user, i) => seed.prepare("INSERT INTO users(id,email,password_hash) VALUES(?,?,?)").run(`user-${i}`, user, bcrypt.hashSync(password, 10)));
+  seed.close();
+  // No name is resolved outside this machine: every website "is" a public address.
+  const dns = join(tmp, "dns.cjs"); await writeFile(dns, "require('node:dns/promises').lookup = async () => [{ address: '93.184.216.34', family: 4 }];");
+  app = spawn(process.execPath, ["--require", dns, "node_modules/next/dist/bin/next", "start", "--hostname", "127.0.0.1", "--port", String(port)], {
+    env: { PATH: process.env.PATH, HOME: process.env.HOME, NODE_ENV: "production", NODE_OPTIONS: `--require ${dns}`, LINKI_BASE_PATH: root, LINKI_DEPLOYMENT_PROFILE: "normal", LINKI_PILOT: "enabled", LINKI_DB_PATH: dbPath, NEXTAUTH_URL: base + "/api/auth", NEXTAUTH_SECRET: secret, NEXT_TELEMETRY_DISABLED: "1", APP_VERSION: "dev",
+      LINKI_OPENENRICH_URL: `http://127.0.0.1:${finderPort}`, LINKI_OPENENRICH_TOKEN: token, LINKI_LEADS_DB_HOST: "127.0.0.1", PGPORT: String(pgPort), LINKI_LEADS_DB_NAME: "postgres", LINKI_LEADS_DB_USER: "postgres", LINKI_LEADS_DB_PASSWORD: "fixture", LINKI_LEADS_PROJECT: PROJECT, LINKI_ENRICH_APPROVED: ids.slice(0, 3).join(",") },
+    stdio: ["ignore", "pipe", "pipe"],
+  });
+  for (const stream of [app.stdout, app.stderr]) stream.on("data", data => { log = (log + data).slice(-3500); });
+  for (let i = 0; i < 60 && down && app.exitCode === null; i++) { down = await fetch(`${base}/api/auth/csrf`, { signal: AbortSignal.timeout(800) }).then(r => !r.ok, () => true); if (down) await wait(300); }
+  assert.ok(!down, "built app reached auth endpoint");
+  await fetch(`${base}/api/lists`); // opens the database once, so its tables exist
+
+  browser = await chromium.launch(process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH ? { executablePath: process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH } : {});
+  const session = async user => {
+    const page = await (await browser.newContext({ viewport: { width: 1280, height: 900 } })).newPage();
+    await page.route(url => url.hostname !== "127.0.0.1", route => route.abort());
+    page.setDefaultTimeout(15_000);
+    await page.goto(base + "/login");
+    await page.getByPlaceholder("you@example.com", { exact: true }).fill(user); await page.getByPlaceholder("Your password", { exact: true }).fill(password);
+    await Promise.all([page.waitForURL(url => !url.pathname.endsWith("/login")), page.locator("button[type=submit]").click()]);
+    return page;
+  };
+  const page = await session(email);
+  const shot = async name => { if (process.env.SCREENSHOTS) for (const width of [1280, 390]) { await page.setViewportSize({ width, height: 900 }); await wait(150); await page.screenshot({ path: join(process.env.SCREENSHOTS, `enrich-${name}-${width}.png`) }); } await page.setViewportSize({ width: 1280, height: 900 }); };
+  const call = (who, path, body) => who.evaluate(async ([url, body]) => { const res = await fetch(url, body ? { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) } : undefined); return { status: res.status, body: await res.json().catch(() => null) }; }, [`${base}/api${path}`, body]);
+  await call(page, "/lists");
+  const db = new Database(dbPath);
+  db.prepare("INSERT INTO lists (id, name) VALUES ('uk', 'UK investors (demo)')").run();
+  [["Ada Byrne", "Investment Director", "Acme Estates Ltd"], ["Zoë O'Neil", "=1+1", "Acme Estates Ltd"], ["Omar Haddad", "Partner", "Northwind Capital"], ["Lee Fourth", "Broker", "Acme Estates Ltd"]].forEach(([name, title, company], i) => {
+    db.prepare("INSERT INTO targets (id, linkedin_url, full_name, title, company) VALUES (?, ?, ?, ?, ?)").run(ids[i], `https://www.linkedin.com/in/demo-${i}`, name, title, company); db.prepare("INSERT INTO list_targets (list_id, target_id) VALUES ('uk', ?)").run(ids[i]);
+  });
+
+  await page.goto(base + "/setup"); await page.getByText("This pilot covers 3 approved contacts.").waitFor();
+  await page.goto(base + "/lists/uk");
+  const choose = async names => { for (const name of names) await page.getByRole("checkbox", { name: `Select ${name}` }).check(); await page.getByRole("button", { name: "Enrich selected" }).click(); };
+  await choose(["Lee Fourth"]); await page.getByText("Not one of the contacts approved for this pilot.").waitFor();
+  assert.ok(await page.getByRole("button", { name: /^Find/ }).isDisabled(), "a contact outside the pilot cannot be started"); await page.getByRole("dialog").getByRole("button", { name: "Cancel" }).click();
+  await page.getByRole("checkbox", { name: "Select Lee Fourth" }).uncheck();
+  await choose(["Ada Byrne", "Zoë O'Neil", "Omar Haddad"]);
+  const websites = page.getByRole("dialog").getByLabel("Company website"); await websites.nth(2).waitFor(); assert.equal(await websites.count(), 3);
+  assert.equal(await page.getByText("Enter the company's website.").count(), 3);
+  for (let i = 0; i < 3; i++) await websites.nth(i).fill(i ? "acme.co.uk" : "https://www.old-name.co.uk/team");
+  await page.getByRole("dialog").getByText("Nobody is contacted").click(); await page.getByRole("button", { name: "Find 3 addresses" }).waitFor();
+  await websites.nth(0).fill("https://www.acme.co.uk/team"); // corrected after the check: the correction is what counts
+  await shot("dialog");
+  assert.equal(db.prepare("SELECT count(*) n FROM enrichment_jobs").get().n, 0, "the preview stores nothing"); assert.equal(asked, 0);
+  const began = performance.now(); const [answer] = await Promise.all([page.waitForResponse(r => r.request().method() === "POST" && r.url().endsWith("/enrichment") && r.status() === 202), page.getByRole("button", { name: "Find 3 addresses" }).click()]);
+  assert.ok(answer.ok()); console.log("ok start acknowledged in", Math.round(performance.now() - began), "ms");
+  const card = page.getByRole("region", { name: "Email finder" });
+  await card.getByText("3 of 3 processed · 1 of 3 verified").waitFor({ timeout: 30_000 });
+  const seen = async () => { await card.getByRole("listitem").nth(2).waitFor(); return (await card.getByRole("listitem").allInnerTexts()).map(t => t.replace(/\s+/g, " ")); };
+  const shown = await seen();
+  assert.match(shown[0], /Ada Byrne.*Verified ada\.byrne@acme\.co\.uk/); assert.match(shown[1], /Zoë O'Neil.*Candidate, not verified zoneil@acme\.co\.uk/); assert.match(shown[2], /Omar Haddad.*Needs review The website acme\.co\.uk does not name Northwind Capital/);
+  await page.reload(); assert.deepEqual(await seen(), shown, "the same after a reload");
+  await shot("results");
+  console.log("ok three outcomes, kept after a reload");
+
+  const id = db.prepare("SELECT id FROM enrichment_jobs").get().id;
+  const file = async format => { const [download] = await Promise.all([page.waitForEvent("download"), card.getByRole("link", { name: format.toUpperCase() }).click()]); return readFile(await download.path()); };
+  const csv = Papa.parse((await file("csv")).toString("utf8").replace(/^\uFEFF/, "")).data;
+  const sheet = [...(await file("xlsx")).toString("utf8").matchAll(/<row r="\d+">(.*?)<\/row>/g)].map(m => [...m[1].matchAll(/preserve">(.*?)<\/t>/g)].map(c => c[1]));
+  assert.deepEqual(csv.map(r => r.map(c => c === "'=1+1" ? "=1+1" : c)), sheet, "CSV and XLSX agree"); assert.equal(csv[2][2], "'=1+1", "a formula stays text in CSV");
+  assert.deepEqual(csv.slice(1).map(r => [r[0], r[5], r[6], r[7]]), [["Ada", "Verified", "ada.byrne@acme.co.uk", ""], ["Zoë", "Candidate, not verified", "", "zoneil@acme.co.uk"], ["Omar", "Needs review", "", ""]]);
+  const stored = (await pg.query("SELECT r.email, r.evidence->>'outcome' outcome FROM ne.enrichment_results r JOIN ne.job_items i ON i.id = r.item_id ORDER BY i.source_row")).rows;
+  assert.deepEqual(stored, [{ email: "ada.byrne@acme.co.uk", outcome: "verified" }, { email: null, outcome: "candidate" }, { email: null, outcome: "needs_review" }]);
+  assert.deepEqual(db.prepare("SELECT email, email_status FROM targets ORDER BY id").all().map(r => r.email), ["ada.byrne@acme.co.uk", null, null, null]);
+  console.log("ok page, PostgreSQL, Linki, CSV and XLSX agree");
+
+  const calls = asked, contacts = ids.slice(0, 3).map(target => ({ id: target, domain: "acme.co.uk" }));
+  assert.equal((await call(page, `/enrichment/${id}`, {})).body.job.status, "done"); assert.equal(asked, calls, "opening a finished job looks nobody up again");
+  assert.equal((await call(page, "/lists/uk/enrichment", { action: "start", request_key: id, contacts })).status, 409, "a verified contact is not looked up again");
+  assert.equal((await call(page, "/lists/uk/enrichment", { action: "start", request_key: "33333333-3333-4333-8333-333333333333", contacts: [{ id: ids[3], domain: "acme.co.uk" }] })).status, 409);
+  assert.equal((await call(page, "/lists/uk/enrichment", { action: "preview", contacts: [...contacts, { id: ids[3] }] })).status, 400);
+  const second = await session(secondEmail);
+  assert.equal((await call(second, `/enrichment/${id}`)).status, 404); assert.equal((await call(second, `/enrichment/${id}/export?format=csv`)).status, 404); assert.equal((await call(second, "/lists/uk/enrichment")).body.job, null);
+  for (const path of [`/enrichment/${id}`, `/enrichment/${id}/export?format=csv`, "/lists/uk/enrichment"]) assert.equal((await fetch(`${base}/api${path}`)).status, 401, path);
+  assert.equal(asked, calls);
+  assert.doesNotMatch(log, /byrne|oneil|acme|Bearer/i, "no names, addresses or keys in the log");
+  console.log("PASS enrichment in the application: preview, three outcomes, reload, PostgreSQL, CSV, XLSX, approved contacts only, second operator, anonymous, clean log");
+} catch (error) {
+  console.error(log.replaceAll(password, "[redacted]").replaceAll(secret, "[redacted]").replaceAll(token, "[redacted]"));
+  throw error;
+} finally {
+  await browser?.close();
+  if (app && app.exitCode === null && app.signalCode === null) {
+    const exit = new Promise(resolve => app.once("exit", resolve)); app.kill("SIGTERM");
+    await Promise.race([exit, wait(3000)]);
+    if (app.exitCode === null && app.signalCode === null) app.kill("SIGKILL");
+  }
+  finder?.close(); finder?.closeAllConnections?.(); await sockets?.stop(); await pg.close();
+  await rm(tmp, { recursive: true, force: true });
+}

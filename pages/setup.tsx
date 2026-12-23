@@ -130,6 +130,12 @@ export default function Setup() {
               </dl>
             </Item>
           ))}
+          <Item tone={!state.finder.configured ? "off" : state.finder.reachable && state.finder.approved !== 0 ? "ready" : "action"} title="Email finder">
+            {!state.finder.configured ? <p>OpenEnrich is not connected on this server.</p>
+              : !state.finder.reachable ? <><p>The email finder does not answer. Lists and imports still work.</p><button type="button" className="btn btn-sm" onClick={() => load().catch(() => setFailed(true))}>Check again</button></>
+              : state.finder.approved === 0 ? <p>Connected, but the three contacts for this pilot are not approved yet. Ask your Linki contact.</p>
+              : <p>Connected. Select contacts in a list, then choose Enrich selected.{state.finder.approved ? ` This pilot covers ${state.finder.approved} approved contacts.` : ""}</p>}
+          </Item>
           {problem && <li role="alert" className="p-4 text-sm bg-error/10">{problem}</li>}
         </ul>
         {state.pilot && <p className="text-sm text-base-content/70 mt-4">This is a pilot. Campaigns can be drafted and previewed, but nothing can be sent.</p>}

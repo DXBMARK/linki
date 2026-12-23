@@ -128,6 +128,12 @@ jobs:
         if: ${{ success() && steps.production_build.outcome == 'success' }}
         run: node tests/data-only-app-smoke.mjs
 
+      - name: Address lookup through OpenEnrich and PostgreSQL
+        if: ${{ success() && steps.production_build.outcome == 'success' }}
+        env:
+          LINKI_BASE_PATH: ''
+        run: node tests/enrichment-app.mjs
+
       - name: Confirm compiled identity after runtime checks
         if: ${{ success() }}
         run: sha256sum --check --quiet "$RUNNER_TEMP/linki-native-evidence/compiled-manifest.sha256"

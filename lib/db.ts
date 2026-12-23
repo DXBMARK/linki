@@ -3,6 +3,7 @@ import path from "path";
 import { randomUUID } from "crypto";
 import { scheduleUpdateCheck } from "@/lib/update-check";
 import { encryptSecret, isEncrypted } from "@/lib/crypto";
+import { ENRICHMENT_TABLES } from "@/lib/openenrich/jobs";
 
 const DB_PATH = process.env.LINKI_DB_PATH || path.join(process.cwd(), "linki.db");
 
@@ -566,6 +567,8 @@ function runMigrations(db: Database.Database) {
       WHERE t.degree IS NOT NULL AND (SELECT count(*) FROM accounts) = 1 AND NOT EXISTS (SELECT 1 FROM app_settings WHERE key = 'relationships_backfilled')`,
     "INSERT OR IGNORE INTO app_settings (key, value) VALUES ('relationships_backfilled', '1')",
     "CREATE INDEX IF NOT EXISTS idx_targets_lead_key ON targets(substr(sales_nav_url, 1, instr(sales_nav_url, ',')))",
+    // Address lookups through OpenEnrich: the job, its people, and what came back
+    ...ENRICHMENT_TABLES,
   ];
   for (const sql of migrations) {
     try { db.exec(sql); } catch { /* column already exists */ }
