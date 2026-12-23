@@ -78,3 +78,4 @@ scripts/tmp/
 # credentials
 # One-off handoff doc (Opsily GHCR access instructions) — keep local, not tracked
 docs/OPSILY_GHCR_ACCESS.md
+dist/
