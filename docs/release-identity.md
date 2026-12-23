@@ -2,7 +2,7 @@
 
 Linki uses two distinct version values. Keep the product release in `VERSION` and the private npm package identity in `package.json` and the root of `package-lock.json`. They need not match one another. The package metadata and its lockfile must agree. Do not update dependencies or change the private package version merely to make it equal to the product release.
 
-At the reviewed baseline, `VERSION` is `1.7.4`; the private npm package and lockfile are `0.1.0`. `Dockerfile` exposes the `APP_VERSION` build argument (default `dev`). `lib/update-check.ts` reads it, `/api/system/update` returns it, and `components/layout/Sidebar.tsx` displays it. The existing update checker references upstream releases; an upstream release notification does not establish that a DXBMARK fork build is available.
+At the reviewed baseline, `VERSION` is `1.8.0`; the private npm package and lockfile are `0.1.0`. `Dockerfile` exposes the `APP_VERSION` build argument (default `dev`). `lib/update-check.ts` reads it, `/api/system/update` returns it, and `components/layout/Sidebar.tsx` displays it. The existing update checker references upstream releases; an upstream release notification does not establish that a DXBMARK fork build is available.
 
 ## Validate source metadata
 

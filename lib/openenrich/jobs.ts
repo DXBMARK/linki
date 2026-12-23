@@ -62,14 +62,29 @@ export function previewEnrichment(db: DB, listId: string, chosen: { id: string; 
   if (new Set(ids).size !== ids.length) throw new EnrichmentRefused(400, "The same contact was selected twice.");
   if (ids.length > scope.max) throw new EnrichmentRefused(400, `Select up to ${scope.max} contacts at a time.`);
   const rows = members(db, listId, ids);
+  // In the pilot an approved contact stays the person who was looked up first, whatever the record is renamed to.
+  const first = db.prepare("SELECT first_name, last_name FROM enrichment_items WHERE target_id = ? ORDER BY rowid LIMIT 1");
+  const renamed = (id: string, name: ReturnType<typeof personName>) => {
+    const was = first.get(id) as { first_name: string; last_name: string } | undefined;
+    return !!was && (was.first_name !== name?.first || was.last_name !== name?.last);
+  };
   if (rows.some(row => !row)) throw new EnrichmentRefused(404, "A selected contact is no longer in this list. Reload the page.");
   return rows.map((row, i) => {
     const r = row!, name = personName(r), typed = chosen[i].domain?.trim() ?? r.domain ?? "", domain = companyDomain(typed);
     const problem: Problem | null = r.email && r.email_status === "verified" ? "verified"
-      : scope.approved && !scope.approved.includes(r.id) ? "not_approved"
+      : scope.approved && (!scope.approved.includes(r.id) || renamed(r.id, name)) ? "not_approved"
       : !name ? "no_name" : !typed ? "no_website" : !domain ? "bad_website" : null;
     return { target_id: r.id, name: r.full_name ?? [r.first_name, r.last_name].filter(Boolean).join(" "), title: r.title, company: r.company, domain: domain ?? typed, problem };
   });
+}
+
+/** Whom to look up when nobody was picked: allowed, with a full name, without an address and never looked up before. */
+export function suggestEnrichment(db: DB, listId: string, scope: Scope): string[] {
+  const rows = db.prepare(
+    `SELECT t.id, t.first_name, t.last_name, t.full_name FROM targets t JOIN list_targets lt ON lt.target_id = t.id
+     WHERE lt.list_id = ? AND COALESCE(t.email, '') = '' AND NOT EXISTS (SELECT 1 FROM enrichment_items i WHERE i.target_id = t.id)
+     ORDER BY t.created_at DESC, t.id`).all(listId) as Row[];
+  return rows.filter(r => personName(r) && (!scope.approved || scope.approved.includes(r.id))).map(r => r.id).slice(0, scope.max);
 }
 
 /** Records the job. The same request key returns the same job, so a repeated click starts nothing new. */

@@ -13,7 +13,7 @@ RUN npm ci --ignore-scripts --include=dev --no-audit --no-fund && npm rebuild be
 COPY . .
 ARG SOURCE_REVISION
 ENV LINKI_BASE_PATH=/leadops/linki LINKI_DEPLOYMENT_PROFILE=normal
-RUN test -n "$SOURCE_REVISION" && test "$(cat VERSION)" = 1.7.4 && \
+RUN test -n "$SOURCE_REVISION" && test "$(cat VERSION)" = 1.8.0 && \
     NEXTAUTH_SECRET="$(node -e 'process.stdout.write(require("node:crypto").randomBytes(32).toString("hex"))')" \
     NEXTAUTH_URL=http://127.0.0.1:3967/leadops/linki/api/auth LINKI_DB_PATH=/tmp/linki-build.db \
     npm run build -- --webpack && \

@@ -171,6 +171,20 @@ try {
   await next(); await widths("campaign-account"); await page.getByRole("button", { name: /Demo account/ }).click(); await next(); await wait(400); await widths("campaign-preview");
   assert(await page.getByRole("heading", { name: "Campaign preview" }).isVisible() && await page.getByRole("heading", { name: "Needed before it can start" }).isVisible() && await page.getByRole("button", { name: "Preview only" }).isDisabled(), "the preview says what is missing and cannot be started");
 
+  // A narrow window shows icons. Its menu names every page, and Escape closes it.
+  await page.setViewportSize({ width: 390, height: 844 }); await page.goto(base + "/lists"); await settled();
+  const main = page.getByRole("navigation", { name: "Main" });
+  assert(!await main.getByText("Campaigns").isVisible()); await page.getByRole("button", { name: "Menu" }).click(); assert(await main.getByText("Campaigns").isVisible()); await check("menu-390");
+  await page.keyboard.press("Escape"); assert(!await main.getByText("Campaigns").isVisible());
+  await page.setViewportSize({ width: 1440, height: 900 });
+  assert(await main.getByText("Campaigns").isVisible(), "names are readable without pointing at anything");
+  // Setup without the extension looks again when the person comes back to the tab.
+  await page.goto(base + "/setup"); await page.getByText("The extension is not running in this browser.").waitFor();
+  await Promise.all([page.waitForEvent("load"), page.evaluate(() => { document.dispatchEvent(new Event("visibilitychange")); })]);
+  // Nothing sent yet: the dashboard shows the lists and leaves out a page of zeros.
+  { const quiet = new Database(dbPath); quiet.exec("UPDATE targets SET connection_requested_at = NULL"); quiet.close(); }
+  await page.goto(base + "/"); await page.getByText("No outreach yet.").waitFor(); assert.equal(await page.getByText("Profiles visited").count(), 0); await widths("dashboard-quiet");
+
   // The first six stops of the keyboard each show a ring.
   await page.goto(base + "/lists/list"); await settled();
   for (let i = 0; i < 24; i++) {

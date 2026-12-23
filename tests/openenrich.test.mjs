@@ -7,7 +7,7 @@ import Papa from "papaparse";
 import { PGlite } from "@electric-sql/pglite";
 import { openEnrich, privateAddress, publicWebsite, readFound } from "../lib/openenrich/client.ts";
 import { attribution, companyDomain, judge, namesCompany, personName } from "../lib/openenrich/evidence.ts";
-import { copyResults, ENRICHMENT_TABLES, previewEnrichment, readEnrichment, runEnrichment, startEnrichment } from "../lib/openenrich/jobs.ts";
+import { copyResults, ENRICHMENT_TABLES, previewEnrichment, readEnrichment, runEnrichment, startEnrichment, suggestEnrichment } from "../lib/openenrich/jobs.ts";
 import { EXPORT_FIELDS, exportRows } from "../lib/openenrich/labels.ts";
 import { leadStore } from "../lib/openenrich/store.ts";
 import { workbook } from "../lib/xlsx.ts";
@@ -67,7 +67,7 @@ test("answers that are incomplete, paid or about someone else are refused", () =
 /** Linki's own database, PostgreSQL with the deployed functions, and an OpenEnrich that answers from memory. */
 async function world(t, answers = {}) {
   const db = new Database(":memory:"); db.pragma("foreign_keys = ON");
-  db.exec("CREATE TABLE lists (id TEXT PRIMARY KEY); CREATE TABLE companies (id TEXT PRIMARY KEY, website TEXT, domain TEXT); CREATE TABLE targets (id TEXT PRIMARY KEY, first_name TEXT, last_name TEXT, full_name TEXT, title TEXT, company TEXT, company_id TEXT, email TEXT, email_status TEXT); CREATE TABLE list_targets (list_id TEXT, target_id TEXT)");
+  db.exec("CREATE TABLE lists (id TEXT PRIMARY KEY); CREATE TABLE companies (id TEXT PRIMARY KEY, website TEXT, domain TEXT); CREATE TABLE targets (id TEXT PRIMARY KEY, first_name TEXT, last_name TEXT, full_name TEXT, title TEXT, company TEXT, company_id TEXT, email TEXT, email_status TEXT, created_at TEXT DEFAULT (datetime('now'))); CREATE TABLE list_targets (list_id TEXT, target_id TEXT)");
   for (const sql of ENRICHMENT_TABLES) db.exec(sql);
   db.prepare("INSERT INTO lists VALUES ('uk'), ('other')").run();
   const people = [["Ada Byrne", "Acme Estates Ltd", "=HYPERLINK(\"https://x\")"], ["Zoë O'Neil", "Acme Estates Ltd", "Head, \"Sales\""], ["Omar Haddad", "Northwind Capital", "Partner"], ["Lee Fourth", "Acme Estates Ltd", "Broker"]];
@@ -197,4 +197,12 @@ test("only the approved contacts of this list can be chosen, and a verified addr
   assert.equal(db.prepare("SELECT email FROM targets WHERE id = ?").get(ids[0]).email, "kept@acme.co.uk", "a verified address saved meanwhile is not replaced");
   assert.deepEqual(problems([chosen[0]]), ["verified"]);
   copyResults(db, job.id, []); assert.equal(readEnrichment(db, job.id, "op").status, "done");
+  db.prepare("UPDATE targets SET full_name = 'Someone Else' WHERE id = ?").run(ids[1]);
+  assert.deepEqual(problems([chosen[1]]), ["not_approved"], "an approved contact cannot become another person");
+});
+test("people without a full name do not hold up the ones who can be looked up", async t => {
+  const { db } = await world(t);
+  assert.deepEqual(suggestEnrichment(db, "uk", APPROVED).sort(), ids.slice(0, 3));
+  db.prepare("UPDATE targets SET full_name = 'Ada' WHERE id = ?").run(ids[0]);
+  assert.deepEqual(suggestEnrichment(db, "uk", { approved: null, max: 3 }).sort(), ids.slice(1));
 });

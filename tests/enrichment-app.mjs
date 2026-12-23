@@ -46,7 +46,7 @@ try {
   // No name is resolved outside this machine: every website "is" a public address.
   const dns = join(tmp, "dns.cjs"); await writeFile(dns, "require('node:dns/promises').lookup = async () => [{ address: '93.184.216.34', family: 4 }];");
   app = spawn(process.execPath, ["--require", dns, "node_modules/next/dist/bin/next", "start", "--hostname", "127.0.0.1", "--port", String(port)], {
-    env: { PATH: process.env.PATH, HOME: process.env.HOME, NODE_ENV: "production", NODE_OPTIONS: `--require ${dns}`, LINKI_BASE_PATH: root, LINKI_DEPLOYMENT_PROFILE: "normal", LINKI_PILOT: "enabled", LINKI_DB_PATH: dbPath, NEXTAUTH_URL: base + "/api/auth", NEXTAUTH_SECRET: secret, NEXT_TELEMETRY_DISABLED: "1", APP_VERSION: "dev",
+    env: { PATH: process.env.PATH, HOME: process.env.HOME, NODE_ENV: "production", NODE_OPTIONS: `--require ${dns}`, LINKI_BASE_PATH: root, LINKI_DEPLOYMENT_PROFILE: "normal", LINKI_PILOT: "enabled", LINKI_LINKEDIN_AUTOMATION: "enabled", LINKI_DB_PATH: dbPath, NEXTAUTH_URL: base + "/api/auth", NEXTAUTH_SECRET: secret, NEXT_TELEMETRY_DISABLED: "1", APP_VERSION: "dev",
       LINKI_OPENENRICH_URL: `http://127.0.0.1:${finderPort}`, LINKI_OPENENRICH_TOKEN: token, LINKI_LEADS_DB_HOST: "127.0.0.1", PGPORT: String(pgPort), LINKI_LEADS_DB_NAME: "postgres", LINKI_LEADS_DB_USER: "postgres", LINKI_LEADS_DB_PASSWORD: "fixture", LINKI_LEADS_PROJECT: PROJECT, LINKI_ENRICH_APPROVED: ids.slice(0, 3).join(",") },
     stdio: ["ignore", "pipe", "pipe"],
   });
@@ -77,11 +77,18 @@ try {
 
   await page.goto(base + "/setup"); await page.getByText("This pilot covers 3 approved contacts.").waitFor();
   await page.goto(base + "/lists/uk");
-  const choose = async names => { for (const name of names) await page.getByRole("checkbox", { name: `Select ${name}` }).check(); await page.getByRole("button", { name: "Enrich selected" }).click(); };
+  const choose = async names => { for (const name of names) await page.getByRole("checkbox", { name: `Select ${name}` }).check(); await page.getByRole("button", { name: `Find emails for ${names.length}`, exact: true }).click(); };
   await choose(["Lee Fourth"]); await page.getByText("Not one of the contacts approved for this pilot.").waitFor();
-  assert.ok(await page.getByRole("button", { name: /^Find/ }).isDisabled(), "a contact outside the pilot cannot be started"); await page.getByRole("dialog").getByRole("button", { name: "Cancel" }).click();
-  await page.getByRole("checkbox", { name: "Select Lee Fourth" }).uncheck();
-  await choose(["Ada Byrne", "Zoë O'Neil", "Omar Haddad"]);
+  assert.ok(await page.getByRole("dialog").getByRole("button", { name: /^Find/ }).isDisabled(), "a contact outside the pilot cannot be started"); await page.getByRole("dialog").getByRole("button", { name: "Cancel" }).click();
+  // Who is suggested is asked at that moment, not remembered from when the page was opened.
+  db.prepare("DELETE FROM list_targets WHERE target_id = ?").run(ids[2]);
+  await page.getByRole("checkbox", { name: "Select Lee Fourth" }).uncheck(); await page.getByRole("button", { name: "Find emails", exact: true }).click();
+  await page.getByRole("dialog").getByText("Ada Byrne").waitFor(); assert.equal(await page.getByRole("dialog").getByText("Omar Haddad").count(), 0); await page.getByRole("dialog").getByRole("button", { name: "Cancel" }).click();
+  db.prepare("INSERT INTO list_targets (list_id, target_id) VALUES ('uk', ?)").run(ids[2]);
+  // From the dashboard in one step: whoever may be looked up is already chosen, and a reload does not open it again.
+  await page.goto(base + "/lists/uk"); await page.goto(base + "/"); await page.getByRole("link", { name: /^Find emails for/ }).click();
+  await page.getByRole("dialog").getByText("Ada Byrne").waitFor(); assert.equal(await page.getByRole("dialog").getByText("Lee Fourth").count(), 0);
+  await page.waitForURL(url => url.pathname.endsWith("/lists/uk") && url.search === "");
   const websites = page.getByRole("dialog").getByLabel("Company website"); await websites.nth(2).waitFor(); assert.equal(await websites.count(), 3);
   assert.equal(await page.getByText("Enter the company's website.").count(), 3);
   for (let i = 0; i < 3; i++) await websites.nth(i).fill(i ? "acme.co.uk" : "https://www.old-name.co.uk/team");
@@ -103,6 +110,8 @@ try {
   assert.match(shown[0], /Ada Byrne.*Verified ada\.byrne@acme\.co\.uk/); assert.match(shown[1], /Zoë O'Neil.*Candidate, not verified zoneil@acme\.co\.uk/); assert.match(shown[2], /Omar Haddad.*Needs review The website acme\.co\.uk does not name Northwind Capital/);
   await page.reload(); assert.deepEqual(await seen(), shown, "the same after a reload");
   await shot("results");
+  await page.getByRole("button", { name: "Find emails", exact: true }).click(); await page.getByText("Nobody in this list is waiting for a lookup.").waitFor();
+  assert.equal(await page.getByRole("dialog").count(), 0, "the pilot contacts are not looked up again by accident");
   console.log("ok three outcomes, kept after a reload");
 
   const id = db.prepare("SELECT id FROM enrichment_jobs").get().id;
@@ -117,6 +126,14 @@ try {
   assert.equal(new Set(lookups).size, lookups.length, "nobody was looked up twice"); assert.equal((await pg.query("SELECT count(*)::int n FROM ne.enrichment_results")).rows[0].n, 3);
   console.log("ok page, PostgreSQL, Linki, CSV and XLSX agree");
 
+  // Without the extension the page has to load again. The open step and the pasted link are still there afterwards.
+  await page.goto(base + "/lists/uk?do=import"); await page.getByRole("button", { name: /^Sales Navigator search/ }).click();
+  const link = page.getByPlaceholder("https://www.linkedin.com/sales/lists/people/..."); await link.fill("https://www.linkedin.com/sales/lists/people/123");
+  await Promise.all([page.waitForEvent("load"), page.getByRole("button", { name: "reload this page" }).click()]);
+  await link.waitFor(); assert.equal(await link.inputValue(), "https://www.linkedin.com/sales/lists/people/123");
+  await page.reload(); await page.getByRole("button", { name: "Import", exact: true }).waitFor(); assert.equal(await link.count(), 0, "only once");
+  await page.goto(base + "/lists?do=new"); await page.waitForURL(url => url.search === ""); console.log("ok an open step survives the reload the extension needs");
+
   const calls = asked, contacts = ids.slice(0, 3).map(target => ({ id: target, domain: "acme.co.uk" }));
   assert.equal((await call(page, `/enrichment/${id}`, {})).body.job.status, "done"); assert.equal(asked, calls, "opening a finished job looks nobody up again");
   assert.equal((await call(page, "/lists/uk/enrichment", { action: "start", request_key: id, contacts })).status, 409, "a verified contact is not looked up again");
@@ -126,6 +143,27 @@ try {
   assert.equal((await call(second, `/enrichment/${id}`)).status, 404); assert.equal((await call(second, `/enrichment/${id}/export?format=csv`)).status, 404); assert.equal((await call(second, "/lists/uk/enrichment")).body.job, null);
   for (const path of [`/enrichment/${id}`, `/enrichment/${id}/export?format=csv`, "/lists/uk/enrichment"]) assert.equal((await fetch(`${base}/api${path}`)).status, 401, path);
   assert.equal(asked, calls);
+  // The same address written differently must not get around the pilot, and nothing is accepted from another site.
+  for (const path of ["/inbox/reply", "/inbox/r%65ply", "/%72uns", "/integrations/%61pollo-lists", "/%69nbox/repl%79"]) assert.ok([400, 403].includes((await call(page, path, {})).status), `${path} is refused`);
+  const cookies = (await page.context().cookies()).map(c => `${c.name}=${c.value}`).join("; ");
+  const send = headers => fetch(`${base}/api/lists`, { method: "POST", headers: { "Content-Type": "application/json", cookie: cookies, ...headers }, body: "{}" }).then(r => r.status);
+  assert.equal(await send({ "sec-fetch-site": "cross-site" }), 403); assert.equal(await send({ "sec-fetch-site": "same-site" }), 403); assert.notEqual(await send({ "sec-fetch-site": "same-origin" }), 403);
+  // A saved mailbox password is never sent to a server entered later without it.
+  db.prepare("INSERT INTO email_accounts (id, name, from_email, smtp_host, username, password) VALUES ('box', 'Demo', 'demo@example.invalid', 'smtp.example.invalid', 'demo', 'stored')").run();
+  const put = body => page.evaluate(async ([url, body]) => (await fetch(url, { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) })).status, [`${base}/api/email-accounts/box`, body]);
+  assert.equal(await put({ imap_host: "imap.other.invalid" }), 400); assert.equal(await put({ smtp_host: "smtp.other.invalid" }), 400);
+  assert.equal(await put({ name: "Renamed", smtp_host: "smtp.example.invalid" }), 200); assert.equal(await put({ imap_host: "imap.other.invalid", password: "again" }), 200);
+  // An approved contact who was looked up stays that person.
+  assert.equal(await page.evaluate(async url => (await fetch(url, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ first_name: "Someone", last_name: "Else", full_name: "Someone Else" }) })).status, `${base}/api/targets/${ids[1]}`), 200);
+  assert.equal((await call(page, "/lists/uk/enrichment", { action: "preview", contacts: [contacts[1]] })).body.contacts[0].problem, "not_approved"); assert.equal(asked, calls);
+  // Ten wrong passwords close that name for a while, not everybody else's.
+  const login = async (user, secret) => { const { csrfToken } = await fetch(`${base}/api/auth/csrf`).then(async r => ({ ...(await r.json()), jar: r.headers.getSetCookie() })).then(d => { login.jar = d.jar.map(c => c.split(";")[0]).join("; "); return d; });
+    return (await fetch(`${base}/api/auth/callback/credentials`, { method: "POST", redirect: "manual", headers: { "Content-Type": "application/x-www-form-urlencoded", cookie: login.jar }, body: new URLSearchParams({ csrfToken, email: user, password: secret, json: "true" }) })).status; };
+  for (let i = 0; i < 12; i++) assert.equal(await login("stranger@example.invalid", "wrong"), 401);
+  for (let i = 0; i < 12; i++) assert.equal(await login(email, password), 200, "signing in correctly never counts against anyone");
+  for (let i = 0; i < 10; i++) await login(secondEmail, "wrong");
+  assert.equal(await login(secondEmail, password), 401, "too many wrong passwords");
+  console.log("ok pilot limits, other sites, mailbox passwords and sign-in limits");
   assert.doesNotMatch(log, /byrne|oneil|acme|Bearer/i, "no names, addresses or keys in the log");
   console.log("PASS enrichment in the application: preview, three outcomes, reload, PostgreSQL, CSV, XLSX, approved contacts only, second operator, anonymous, clean log");
 } catch (error) {

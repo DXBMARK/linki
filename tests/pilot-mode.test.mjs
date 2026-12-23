@@ -22,7 +22,10 @@ test("reading, drafting, importing files and exporting stay available", () => pi
   assert.equal(blockedInPilot("PATCH", "/api/runs/a"), false, "a campaign can still be stopped");
 }));
 test("the pilot guard covers requests, the campaign runner and queued imports", () => {
-  assert.match(read("proxy.ts"), /if \(await isAuthenticated\(req\)\) \{[\s\S]{0,200}if \(blockedInPilot\(req\.method, path\)\) return denied\(403/);
+  assert.match(read("proxy.ts"), /if \(await isAuthenticated\(req\)\) \{[\s\S]{0,320}if \(blockedInPilot\(req\.method, path\)\) return denied\(403/);
+  const first = (path, start, ...order) => { const text = read(path), at = order.map(part => text.indexOf(part, text.indexOf(start))); assert.ok(at.every((n, k) => n > 0 && (k === 0 || n > at[k - 1])), `${path}: ${order[0]} comes first`); };
+  first("proxy.ts", "export async function proxy(", 'if (req.nextUrl.pathname.includes("%")) return denied(400', "const path = pagePath(");
+  first("lib/email/sender.ts", "export async function sendEmail(", "if (pilotMode()) throw new Error(PILOT_REASON)", "createTransport(");
   assert.match(read("lib/linkedin/runner.ts"), /if \(pilotMode\(\)\) \{ pauseForPilot\(\); return; \}[\s\S]*?globalLoop\(\)/);
   assert.match(read("lib/import-jobs.ts"), /function processScheduledImports[^\n]*\{[\s\S]{0,120}if \(pilotMode\(\)\) return;/);
 });

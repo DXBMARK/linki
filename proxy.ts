@@ -38,7 +38,13 @@ async function browserSubject(req: NextRequest, secret: string): Promise<string 
     return typeof token?.sub === "string" && token.sub.length > 0 ? token.sub : null;
   } catch { return null; }
 }
+/** The browser itself says when another site started a request. Programs without a browser do not send this header. */
+function fromAnotherSite(req: NextRequest): boolean {
+  return !["GET", "HEAD", "OPTIONS"].includes(req.method) && ["cross-site", "same-site"].includes(req.headers.get("sec-fetch-site") ?? "");
+}
 export async function proxy(req: NextRequest) {
+  // Next.js also finds a route by its decoded address. Every rule below reads the address as written, so an encoded one is refused.
+  if (req.nextUrl.pathname.includes("%")) return denied(400, "Invalid address");
   const path = pagePath(req.nextUrl.pathname);
   const isApi = path === "/api" || path.startsWith("/api/");
   if (linkiBasePath && !linkiAuthOrigin()) return denied(503, "Linki auth URL is not configured");
@@ -71,6 +77,7 @@ export async function proxy(req: NextRequest) {
   if (PUBLIC_AUTH.has(path) || COMMERCIAL_DISCOVERY.has(path)) return noStore(NextResponse.next());
   if (isApi) {
     if (await isAuthenticated(req)) {
+      if (fromAnotherSite(req)) return denied(403, "Requests from another site are not accepted");
       if (blockedLinkedInOperation(req.method, path)) return denied(403, LINKEDIN_DATA_ACCESS_REQUIRED);
       if (blockedInPilot(req.method, path)) return denied(403, PILOT_REASON);
       return noStore(NextResponse.next());

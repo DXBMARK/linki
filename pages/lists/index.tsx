@@ -5,6 +5,7 @@ import { GetServerSideProps } from "next";
 import { useRouter } from "next/router";
 import { getDb } from "@/lib/db";
 import { getListSummaries } from "@/lib/list-summaries";
+import ListActions from "@/components/lists/ListActions";
 import { toast } from "sonner";
 import { RiAddLine, RiDeleteBinLine, RiCloseLine, RiCalendarLine } from "react-icons/ri";
 
@@ -13,6 +14,7 @@ interface List {
   name: string;
   description: string | null;
   target_count: number;
+  email_count: number;
   created_at: string;
   active_run_id: string | null;
   active_run_status: string | null;
@@ -47,13 +49,15 @@ export const getServerSideProps: GetServerSideProps = async () => {
 export default function ListsPage({ initialLists }: { initialLists: List[] }) {
   const router = useRouter();
   const [lists, setLists] = useState<List[]>(initialLists);
-  const [showModal, setShowModal] = useState(false);
+  const [showModal, setShowModal] = useState(router.query.do === "new");
   const [form, setForm] = useState({ name: "", description: "" });
   const [loading, setLoading] = useState(false);
   const [jobs, setJobs] = useState<ImportJob[]>([]);
   const [dailyCap, setDailyCap] = useState(1500);
   const [importedToday, setImportedToday] = useState(0);
   const prevRunningRef = useRef(0);
+  // /lists?do=new opens the form once. The address is tidied, so going back or reloading does not open it again.
+  useEffect(() => { if (router.query.do) void router.replace("/lists", undefined, { shallow: true, scroll: false }); }, [router]);
 
   useEffect(() => {
     let alive = true;
@@ -92,16 +96,6 @@ export default function ListsPage({ initialLists }: { initialLists: List[] }) {
   const runningByList: Record<string, ImportJob> = {};
   for (const j of jobs) if (j.status === "running") runningByList[j.list_id] = j;
 
-  async function refresh() {
-    try {
-      const res = await linkiFetch("/api/lists");
-      if (!res.ok) throw new Error("List refresh failed");
-      const data = await res.json();
-      if (!Array.isArray(data)) throw new Error("Invalid list response");
-      setLists(data);
-    } catch { toast.error("Could not refresh lists"); }
-  }
-
   async function createList(e: React.FormEvent) {
     e.preventDefault();
     setLoading(true);
@@ -112,10 +106,9 @@ export default function ListsPage({ initialLists }: { initialLists: List[] }) {
     });
     setLoading(false);
     if (!res.ok) { toast.error("Failed to create list"); return; }
-    toast.success("List created");
-    setShowModal(false);
-    setForm({ name: "", description: "" });
-    refresh();
+    // An empty list is only useful once something is in it, so its import opens at once.
+    const { id } = await res.json() as { id: string };
+    void router.push(`/lists/${id}?do=import`);
   }
 
   async function deleteList(id: string) {
@@ -203,7 +196,7 @@ export default function ListsPage({ initialLists }: { initialLists: List[] }) {
 
       {lists.length === 0 ? (
         <div className="text-center py-16 text-base-content/70 text-sm">
-          No lists yet. Create one and add authorized contacts or import an authorized CSV.
+          No lists yet. Create one, then import a Sales Navigator list or a CSV file.
         </div>
       ) : (
         <div className="overflow-x-auto rounded-lg border border-base-300/50">
@@ -212,6 +205,7 @@ export default function ListsPage({ initialLists }: { initialLists: List[] }) {
               <tr className="border-base-300/50 text-base-content/70 text-xs uppercase tracking-wide">
                 <th>Name</th>
                 <th>Leads</th>
+                <th>With email</th>
                 <th>Campaign</th>
                 <th>Import</th>
                 <th>Created</th>
@@ -234,6 +228,7 @@ export default function ListsPage({ initialLists }: { initialLists: List[] }) {
                   <td>
                     <span className="inline-flex items-center px-2 py-0.5 rounded-md text-xs font-medium bg-base-300 text-base-content/70">{l.target_count}</span>
                   </td>
+                  <td className="tabular-nums">{l.email_count}</td>
                   <td>
                     {l.active_run_id ? (
                       <span className="inline-flex items-center gap-1.5 text-xs text-base-content/70">
@@ -266,11 +261,12 @@ export default function ListsPage({ initialLists }: { initialLists: List[] }) {
                     )}
                   </td>
                   <td className="text-base-content/70 text-xs">
-                    {new Date(l.created_at).toLocaleDateString()}
+                    {new Date(l.created_at.replace(" ", "T") + "Z").toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" })}
                   </td>
                   <td onClick={(e) => e.stopPropagation()}>
                     <div className="flex items-center gap-1 justify-end">
-                      <button aria-label="Delete"
+                      <ListActions id={l.id} name={l.name} leads={l.target_count} />
+                      <button aria-label={`Delete ${l.name}`} title="Delete"
                         className="inline-flex items-center px-2 py-1 rounded-md text-xs bg-error/10 text-error border border-error/20 hover:bg-error/20 transition-colors"
                         onClick={() => deleteList(l.id)}
                       >

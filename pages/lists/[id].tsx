@@ -16,7 +16,7 @@ import {
   RiArrowLeftLine, RiDownloadLine, RiExternalLinkLine, RiDeleteBinLine,
   RiArrowLeftSLine, RiArrowRightSLine, RiRefreshLine, RiReplyLine,
   RiUserAddLine, RiUserFollowLine, RiUserLine, RiSparklingLine,
-  RiMessage2Line, RiMailCheckLine, RiMailLine, RiAtLine,
+  RiMessage2Line, RiMailCheckLine, RiMailLine,
   RiArrowRightLine, RiSearchLine, RiPlayLine, RiHistoryLine, RiAddLine,
 } from "react-icons/ri";
 import FilterBar, { ActiveFilter, applyFiltersClient } from "@/components/ui/FilterBar";
@@ -130,6 +130,8 @@ function ConnectionIcon({ t }: { t: Target }) {
   );
 }
 
+const OPEN_STEP = "linki:open-step";
+
 /** Says what is missing before a list can be read in this browser. */
 function ReadinessNote({ extension, onAsk, linked }: { extension: ReturnType<typeof useLinkiExtension>["extension"]; onAsk: () => void; linked: boolean }) {
   if (extension === undefined || (extension?.current && linked)) return null;
@@ -138,7 +140,7 @@ function ReadinessNote({ extension, onAsk, linked }: { extension: ReturnType<typ
       <p>{extension === null ? "The Linki extension is not running in this browser."
         : !extension.current ? "The Linki extension in this browser is too old."
           : "No LinkedIn profile has been confirmed for this account yet."}</p>
-      <p><Link href="/setup" className="link link-primary">Open Setup</Link> to fix this{extension === null && <>, or <button type="button" className="link" onClick={onAsk}>check again</button></>}.</p>
+      <p><Link href="/setup" className="link link-primary">Open Setup</Link> to fix this{extension === null && <>, or <button type="button" className="link" onClick={onAsk}>reload this page</button> after switching it on. This step opens again</>}.</p>
     </div>
   );
 }
@@ -182,7 +184,7 @@ export default function ListDetailPage({
   }, [initialList.id]);
   const reads = useListReads(initialList.id, refreshList);
   const enrichment = useEnrichment(initialList.id, refreshList);
-  const [showEnrich, setShowEnrich] = useState(false);
+  const [enrichIds, setEnrichIds] = useState<string[] | null>(null);
   const [search, setSearch] = useState("");
   const [filters, setFilters] = useState<ActiveFilter[]>([]);
   const [page, setPageState] = useState(() => Math.max(0, (parseInt(String(router.query.page ?? "1"), 10) || 1) - 1));
@@ -201,7 +203,7 @@ export default function ListDetailPage({
   const [showNewContact, setShowNewContact] = useState(false);
   const [newContact, setNewContact] = useState(emptyContact);
   const [creatingContact, setCreatingContact] = useState(false);
-  const [showImport, setShowImport] = useState(false);
+  const [showImport, setShowImport] = useState(router.query.do === "import");
   const [importSource, setImportSource] = useState<"pick" | "sales_nav" | "csv" | "apollo">("pick");
   const [importForm, setImportForm] = useState({
     sales_nav_url: initialList.sales_nav_url ?? "",
@@ -239,6 +241,49 @@ export default function ListDetailPage({
     batches?: Array<{ status: string; scheduled_for: string | null; batch_index: number }>;
   } | null>(null);
   const importPollRef = useRef<ReturnType<typeof setInterval> | null>(null);
+
+  /** The picked contacts, or whoever is still without a lookup. */
+  const { suggest } = enrichment, looking = enrichment.job?.status === "queued" || enrichment.job?.status === "running";
+  const findEmails = useCallback(async (picked: string[]) => {
+    try {
+      const ids = picked.length ? picked : await suggest();
+      if (ids.length) setEnrichIds(ids);
+      else toast.info("Nobody in this list is waiting for a lookup. To look someone up again, select them first.");
+    } catch (error) { toast.error(error instanceof TypeError ? "Linki could not be reached. Check the connection and try again." : (error as Error).message); }
+  }, [suggest]);
+
+  // The extension joins a page only while the page loads. The open step, and a link already pasted into it, survive that.
+  const reloadInto = (step: "import" | "sync") => {
+    sessionStorage.setItem(OPEN_STEP, JSON.stringify({ list: initialList.id, step, url: importForm.sales_nav_url }));
+    askExtension();
+  };
+  useEffect(() => {
+    const kept = sessionStorage.getItem(OPEN_STEP);
+    if (!kept) return;
+    sessionStorage.removeItem(OPEN_STEP);
+    const { list, step, url } = JSON.parse(kept) as { list: string; step: string; url: string };
+    if (list !== initialList.id) return;
+    /* eslint-disable react-hooks/set-state-in-effect -- kept by this page just before it was loaded again */
+    if (step === "sync") return setShowSync(true);
+    setImportSource("sales_nav"); setImportForm(f => ({ ...f, sales_nav_url: url })); setShowImport(true);
+    /* eslint-enable react-hooks/set-state-in-effect */
+  }, [initialList.id]);
+
+  // /lists/<id>?do=import and ?do=emails open that step at once. The address is tidied, so a reload does not open it again.
+  const wanted = useRef(router.query.do);
+  useEffect(() => {
+    if (!router.query.do) return;
+    const { do: _step, ...rest } = router.query;
+    void router.replace({ pathname: router.pathname, query: rest }, undefined, { shallow: true, scroll: false });
+  }, [router]);
+  useEffect(() => {
+    if (wanted.current !== "emails" || !enrichment.loaded) return;
+    wanted.current = undefined;
+    if (!enrichment.available) toast.error("The email finder is not connected on this server. See Setup.");
+    else if (looking) toast.info("A lookup for this list is still running. Its results appear below.");
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- the step the address asked for
+    else void findEmails([]);
+  }, [enrichment.loaded, enrichment.available, looking, findEmails]);
 
   const [apolloConfigured, setApolloConfigured] = useState(false);
   const [enriching, setEnriching] = useState(false);
@@ -614,6 +659,15 @@ export default function ListDetailPage({
               {enriching ? "Enriching..." : effectiveSelectedCount > 0 ? `Enrich ${effectiveSelectedCount}` : "Enrich"}
             </button>
           )}
+          {enrichment.available && targets.length > 0 && (
+            <button
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-sm font-medium border border-primary/40 text-primary hover:bg-primary/10 transition-colors disabled:opacity-50"
+              onClick={() => void findEmails(effectiveSelectedIds)}
+              disabled={looking}
+            >
+              <RiMailCheckLine size={15} /> Find emails{effectiveSelectedCount > 0 ? ` for ${effectiveSelectedCount}` : ""}
+            </button>
+          )}
           <button
             className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-sm font-medium text-base-content/70 hover:text-base-content hover:bg-base-300/50 transition-colors"
             onClick={() => setShowNewContact(true)}
@@ -718,7 +772,7 @@ export default function ListDetailPage({
 
       {targets.length === 0 && !importing && !reads.active ? (
         <div className="text-center py-16 text-base-content/70 text-sm">
-          No local leads yet. Add authorized contacts or import an authorized CSV.
+          This list is empty. Import a Sales Navigator list or a CSV file, or add a contact by hand.
         </div>
       ) : filteredTargets.length === 0 && !importing ? (
         <div className="text-center py-16 text-base-content/70 text-sm">
@@ -732,15 +786,6 @@ export default function ListDetailPage({
               <div className="flex flex-col gap-1">
                 <div className="flex items-center gap-2 px-3 py-1.5 bg-base-200 border border-base-300/50 rounded-lg">
                   <span className="text-xs text-base-content/70 flex-1">{effectiveSelectedCount} selected</span>
-                  {enrichment.available && (
-                    <button
-                      className="inline-flex items-center gap-1.5 px-3 py-1 rounded-lg text-xs font-medium bg-primary text-primary-content hover:bg-primary/90 transition-colors disabled:opacity-50"
-                      onClick={() => setShowEnrich(true)}
-                      disabled={enrichment.job?.status === "queued" || enrichment.job?.status === "running"}
-                    >
-                      <RiMailCheckLine size={12} /> Enrich selected
-                    </button>
-                  )}
                   {allLists.length > 0 && (
                     <button
                       className="inline-flex items-center gap-1.5 px-3 py-1 rounded-lg text-xs font-medium bg-primary/10 text-primary border border-primary/20 hover:bg-primary/20 transition-colors"
@@ -803,9 +848,10 @@ export default function ListDetailPage({
                   <th>Name</th>
                   <th>Title</th>
                   <th>Company</th>
+                  <th>Email</th>
                   <th>Location</th>
-                  <th className="w-20"></th>
-                  <th></th>
+                  <th className="w-20" aria-label="LinkedIn status" />
+                  <th aria-label="Profile" />
                 </tr>
               </thead>
               <tbody>
@@ -827,6 +873,11 @@ export default function ListDetailPage({
                     <td className="font-medium whitespace-nowrap">{t.full_name ?? "—"}</td>
                     <td className="text-base-content/70 max-w-50 truncate">{t.title ?? "—"}</td>
                     <td className="text-base-content/70">{t.company ?? "—"}</td>
+                    <td className="text-xs">
+                      {t.email
+                        ? <>{t.email}<span className={`block ${t.email_status === "verified" ? "text-success" : "text-warning"}`}>{t.email_status === "verified" ? "Verified" : t.email_status === "invalid" ? "Invalid" : "Not verified"}</span></>
+                        : <span className="text-base-content/70">—</span>}
+                    </td>
                     <td className="text-base-content/70 text-xs">{t.location ?? "—"}</td>
                     <td onClick={(e) => e.stopPropagation()}>
                       <div className="flex items-center gap-2">
@@ -839,16 +890,6 @@ export default function ListDetailPage({
                         {t.last_replied_at && (
                           <span title={`Replied ${t.last_replied_at.slice(0, 10)}`} className="text-success">
                             <RiReplyLine size={14} />
-                          </span>
-                        )}
-                        {t.email && t.email_status === "verified" && (
-                          <span title={`Verified email: ${t.email}`} className="text-success">
-                            <RiMailCheckLine size={14} />
-                          </span>
-                        )}
-                        {t.email && t.email_status !== "verified" && (
-                          <span title={`Email (${t.email_status ?? "unverified"}): ${t.email}`} className="text-warning">
-                            <RiAtLine size={14} />
                           </span>
                         )}
                         {t.apollo_enriched_at && !t.email && (
@@ -1043,9 +1084,9 @@ export default function ListDetailPage({
           <div className="modal-backdrop" onClick={() => setShowNewContact(false)} />
         </div>
       )}
-      {showEnrich && (
-        <EnrichDialog listId={initialList.id} targets={effectiveSelectedIds} onClose={() => setShowEnrich(false)}
-          onStarted={(job) => { enrichment.begin(job); setShowEnrich(false); setSelected(new Set()); setAllFilteredSelected(false); }} />
+      {enrichIds && (
+        <EnrichDialog listId={initialList.id} targets={enrichIds} onClose={() => setEnrichIds(null)}
+          onStarted={(job) => { enrichment.begin(job); setEnrichIds(null); setSelected(new Set()); setAllFilteredSelected(false); }} />
       )}
       {showImport && (
         <div className="modal modal-open">
@@ -1106,7 +1147,7 @@ export default function ListDetailPage({
                 <p className="text-base-content/70 text-xs mb-3">
                   Paste the link of a Sales Navigator lead list. Linki reads the name, title, company, location and connection status shown on the list, 25 leads a page with a short wait between pages. It does not open profiles or contact anyone.
                 </p>
-                <ReadinessNote extension={extension} onAsk={askExtension} linked={readable.length > 0} />
+                <ReadinessNote extension={extension} onAsk={() => reloadInto("import")} linked={readable.length > 0} />
                 <form onSubmit={runImport} className="flex flex-col gap-3">
                   <div>
                     <label className="label text-xs text-base-content/70 pb-1">Sales Navigator URL</label>
@@ -1322,7 +1363,7 @@ export default function ListDetailPage({
             <p className="text-base-content/70 text-xs mb-4">
               Reads the saved Sales Navigator list again and updates the connection status of leads already in this list. It adds and removes nobody.
             </p>
-            <ReadinessNote extension={extension} onAsk={askExtension} linked={readable.length > 0} />
+            <ReadinessNote extension={extension} onAsk={() => reloadInto("sync")} linked={readable.length > 0} />
             <form onSubmit={runSync} className="flex flex-col gap-3">
               <div>
                 <label className="label text-xs text-base-content/70 pb-1">Account to use</label>
