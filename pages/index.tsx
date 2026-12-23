@@ -1,9 +1,10 @@
-import { useLinkedInAutomation } from "@/lib/use-linkedin-automation";
+import { useServerMode } from "@/lib/use-linkedin-automation";
 import { linkiFetch } from "@/lib/app-path";
 import { waitForStatsSync } from "@/lib/stats-sync-client";
-import { statsInBrowser, useLinkiExtension, type BrowserStatsResult } from "@/lib/use-browser-import";
+import { numbersInBrowser, useLinkiExtension } from "@/lib/use-browser-import";
 import Head from "next/head";
-import { useEffect, useState, useRef } from "react";
+import Link from "next/link";
+import { useCallback, useEffect, useState, useRef } from "react";
 import { FiUserPlus, FiMessageSquare, FiEye, FiRepeat, FiUsers, FiRefreshCw } from "react-icons/fi";
 import { RiMailSendLine, RiReplyLine, RiRobot2Line, RiLinkedinBoxLine, RiFilterLine } from "react-icons/ri";
 
@@ -44,6 +45,9 @@ interface AccountRow {
   li_pending: number | null;
   li_profile_views: number | null;
   li_stats_synced_at: string | null;
+  li_profile: string | null;
+  li_stats_source: string | null;
+  li_views_period: string | null;
 }
 
 // ── Animated counter ──────────────────────────────────────────────────────────
@@ -290,101 +294,72 @@ function ActivityChart({
 
 // ── LinkedIn stats card ───────────────────────────────────────────────────────
 
-interface LiStats { connections: number; pending: number; profile_views: number }
+const STALE_DAYS = 7;
+const ageInDays = (utc: string) => (Date.now() - new Date(utc.replace(" ", "T") + "Z").getTime()) / 86_400_000;
 
-function LinkedInCard({
-  accountId, accountName, serverSession, cachedStats, cachedSyncedAt,
-}: {
-  accountId?: string;
-  accountName?: string;
-  serverSession?: boolean;
-  cachedStats?: LiStats | null;
-  cachedSyncedAt?: string | null;
-}) {
+function LinkedInCard({ account, onSynced }: { account: AccountRow | null; onSynced: () => Promise<void> }) {
   const [syncing, setSyncing] = useState(false);
-  const [liStats, setLiStats] = useState<LiStats | null>(cachedStats ?? null);
-  const [syncedAt, setSyncedAt] = useState<string | null>(cachedSyncedAt ?? null);
-  const [syncError, setSyncError] = useState<string | null>(null);
-  // Counters read from a LinkedIn profile nobody has confirmed as this account's yet.
-  const [unconfirmed, setUnconfirmed] = useState<BrowserStatsResult | null>(null);
-  const automation = useLinkedInAutomation();
-  const extension = useLinkiExtension(Boolean(accountId));
+  const [note, setNote] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const mode = useServerMode();
+  const { extension } = useLinkiExtension();
+  const inBrowser = mode?.enabled === true && extension?.current === true && Boolean(account?.li_profile);
+  // Outside the pilot, a session stored on the server can stand in when this browser has no extension.
+  const onServer = mode?.enabled === true && !mode.pilot && extension === null && account?.is_authenticated === 1;
 
-  async function saveBrowserStats(read: BrowserStatsResult, confirmed: boolean) {
-    const { profile, connections, pending, profile_views } = read;
-    const res = await linkiFetch(`/api/accounts/${accountId}/browser-stats`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ profile, connections, pending, profile_views, confirmed }),
-    });
-    const saved = await res.json();
-    if (!res.ok) throw new Error(saved.error ?? "Sync failed");
-    if (saved.status === "confirm") return setUnconfirmed(read);
-    setUnconfirmed(null);
-    setLiStats({ connections, pending, profile_views });
-    setSyncedAt(new Date().toISOString());
-  }
-
-  async function confirmProfile() {
-    if (!unconfirmed) return;
-    setSyncError(null);
-    await saveBrowserStats(unconfirmed, true).catch(e => setSyncError(e instanceof Error ? e.message : "Sync failed"));
-  }
-
-  async function handleSync() {
-    if (!accountId || !automation) return;
-    setSyncing(true); setSyncError(null); setUnconfirmed(null);
+  async function sync() {
+    if (!account) return;
+    setSyncing(true); setError(null); setNote(null);
     try {
-      if (extension?.stats) {
-        const read = await statsInBrowser(({ step }) => setSyncError(step === "sign-in" ? "Sign in to LinkedIn in the tab that opened. The sync continues by itself." : null));
-        if (read.error) throw new Error(read.error);
-        return await saveBrowserStats(read, false);
+      if (inBrowser) {
+        const { profile, profile_after, connections, pending, profile_views, period } = await numbersInBrowser(account.li_profile!, ({ step }) =>
+          setNote(step === "sign-in" ? "Sign in to LinkedIn in the tab that opened. The sync continues by itself." : "Reading the numbers in a LinkedIn tab…"));
+        const res = await linkiFetch(`/api/accounts/${account.id}/browser-stats`, {
+          method: "POST", headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ profile, profile_after, connections, pending, profile_views, period }),
+        });
+        if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error ?? "The numbers could not be saved.");
+      } else {
+        await waitForStatsSync(
+          () => linkiFetch(`/api/accounts/${account.id}/li-stats`, { method: "POST", signal: AbortSignal.timeout(15000) }),
+          id => linkiFetch(`/api/accounts/${account.id}/li-stats?job=${encodeURIComponent(id)}`, { cache: "no-store", signal: AbortSignal.timeout(15000) }),
+        );
       }
-      if (extension) throw new Error("The Linki extension in this browser is an older version. Open chrome://extensions, press reload on Linki, then reload this page.");
-      if (!serverSession) throw new Error("Install the Linki extension in this browser to sync. The steps are under Import on any list.");
-      const data = await waitForStatsSync(
-        () => linkiFetch(`/api/accounts/${accountId}/li-stats`, { method: "POST", signal: AbortSignal.timeout(15000) }),
-        id => linkiFetch(`/api/accounts/${accountId}/li-stats?job=${encodeURIComponent(id)}`, { cache: "no-store", signal: AbortSignal.timeout(15000) }),
-      );
-      setLiStats(data);
-      setSyncedAt(new Date().toISOString());
+      await onSynced();
     } catch (e) {
-      setSyncError(e instanceof Error ? e.message : "Sync failed");
+      setError(e instanceof Error ? e.message : "The sync did not finish. The earlier numbers are unchanged.");
     } finally {
-      setSyncing(false);
+      setSyncing(false); setNote(null);
     }
   }
 
   const items = [
-    { label: "Connections", value: liStats?.connections ?? null, color: "#32d583" },
-    { label: "Pending sent", value: liStats?.pending ?? null, color: "#f4b740" },
-    { label: "Profile views", value: liStats?.profile_views ?? null, color: "#5aa2ff" },
+    { label: "Connections", value: account?.li_connections ?? null, color: "#32d583", sub: null },
+    { label: "Pending sent", value: account?.li_pending ?? null, color: "#f4b740", sub: null },
+    { label: "Profile views", value: account?.li_profile_views ?? null, color: "#5aa2ff", sub: account?.li_views_period ?? null },
   ];
+  const syncedAt = account?.li_stats_synced_at ?? null;
+  const missing = !account ? "Add a LinkedIn account in Settings to sync."
+    : mode === null || extension === undefined ? null
+    : !mode.enabled ? "Reading LinkedIn is turned off on this server."
+    : inBrowser || onServer ? null
+    : extension === null ? "The Linki extension is not running in this browser."
+    : !extension.current ? "The Linki extension in this browser is too old."
+    : "No LinkedIn profile has been confirmed for this account yet.";
 
   return (
     <div className="bg-base-200 border border-base-300/50 rounded-xl p-4">
       <div className="flex items-center justify-between mb-4">
-        <div className="flex items-center gap-2">
-          <RiLinkedinBoxLine size={14} className="text-base-content/30" />
-          <span className="text-xs font-medium text-base-content/40 uppercase tracking-widest">LinkedIn</span>
+        <div className="flex items-center gap-2 min-w-0">
+          <RiLinkedinBoxLine size={14} className="text-base-content/60 shrink-0" />
+          <span className="text-xs font-medium text-base-content/70 truncate">LinkedIn{account ? ` · ${account.name}` : ""}</span>
         </div>
-        <div className="flex items-center gap-2">
-          {syncedAt && (
-            <span className="text-[10px] text-base-content/20">
-              {new Date(syncedAt).toLocaleString(undefined, { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" })}
-            </span>
-          )}
-          {accountId && (
-            <button
-              onClick={handleSync}
-              disabled={syncing || !automation}
-              className="inline-flex items-center gap-1 px-2 py-1 rounded-md text-xs text-base-content/40 hover:text-primary hover:bg-primary/10 transition-colors disabled:opacity-40"
-            >
-              <FiRefreshCw size={10} className={syncing ? "animate-spin" : ""} />
-              {syncing ? "Syncing" : "Sync"}
-            </button>
-          )}
-        </div>
+        {account && (
+          <button onClick={sync} disabled={syncing || !(inBrowser || onServer)} className="btn btn-ghost btn-xs">
+            <FiRefreshCw size={11} className={syncing ? "animate-spin" : ""} />
+            {syncing ? "Syncing" : "Sync"}
+          </button>
+        )}
       </div>
 
       <div className="grid grid-cols-3 gap-2">
@@ -392,26 +367,21 @@ function LinkedInCard({
           <div key={s.label} className="flex flex-col gap-1.5 bg-base-300/30 rounded-lg p-3">
             {s.value !== null
               ? <span className="text-xl font-semibold tabular-nums" style={{ color: s.color }}><Counter value={s.value} /></span>
-              : <span className="text-xl font-semibold text-base-content/10">—</span>
+              : <span className="text-xl font-semibold text-base-content/50" title="Not read yet">Unknown</span>
             }
-            <span className="text-[10px] text-base-content/30 uppercase tracking-wide">{s.label}</span>
+            <span className="text-[11px] text-base-content/70">{s.label}{s.sub ? `, ${s.sub.toLowerCase()}` : ""}</span>
           </div>
         ))}
       </div>
 
-      {syncError && <p className="text-xs text-error mt-2">{syncError}</p>}
-      {unconfirmed && (
-        <div className="text-xs text-base-content/70 mt-3 space-y-2">
-          <p>This browser is signed in to LinkedIn as <span className="font-medium">linkedin.com/in/{unconfirmed.profile}</span>. Is that the LinkedIn account of {accountName}? Linki will remember it and refuse numbers from any other account.</p>
-          <div className="flex gap-2">
-            <button onClick={confirmProfile} className="px-2 py-1 rounded-md bg-primary text-primary-content">Yes, save</button>
-            <button onClick={() => setUnconfirmed(null)} className="px-2 py-1 rounded-md text-base-content/60 hover:bg-base-300/50">No</button>
-          </div>
-        </div>
-      )}
-      {!accountId
-        ? <p className="text-xs text-base-content/50 mt-2">Add a LinkedIn account in Settings to sync.</p>
-        : !automation && <p className="text-xs text-base-content/50 mt-2">Historical data only. LinkedIn automation is off on this server.</p>}
+      <p className="text-xs text-base-content/70 mt-3">
+        {syncedAt
+          ? <>Read {new Date(syncedAt.replace(" ", "T") + "Z").toLocaleString("en-GB", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" })}{account?.li_stats_source === "browser" ? " from LinkedIn in the browser" : " by the server"}{ageInDays(syncedAt) > STALE_DAYS ? `. Older than ${STALE_DAYS} days; sync for current numbers.` : "."}</>
+          : "Never read."}
+      </p>
+      {note && <p role="status" className="text-xs mt-2">{note}</p>}
+      {error && <p role="alert" className="text-xs text-error mt-2">{error}</p>}
+      {missing && <p className="text-xs text-base-content/70 mt-2">{missing} {account && mode?.enabled && <Link href="/setup" className="link link-primary">Open Setup</Link>}</p>}
     </div>
   );
 }
@@ -531,16 +501,18 @@ export default function Dashboard() {
   const [listId, setListId] = useState("");
   const [workflowId, setWorkflowId] = useState("");
 
-  useEffect(() => {
-    linkiFetch("/api/accounts")
-      .then(r => r.json())
-      .then((accounts: AccountRow[]) => {
-        // The Linki extension can sync an account that has no session on the server.
-        const shown = accounts.find(a => a.is_authenticated === 1) ?? accounts[0];
-        if (shown) setAccount(shown);
-      })
-      .catch(() => {});
+  const loadAccount = useCallback(async () => {
+    const res = await linkiFetch("/api/accounts", { cache: "no-store" });
+    if (!res.ok) return;
+    const accounts = await res.json() as AccountRow[];
+    // The account whose profile was confirmed comes first; it is the one this browser can read.
+    setAccount(accounts.find(a => a.li_profile) ?? accounts.find(a => a.is_authenticated === 1) ?? accounts[0] ?? null);
   }, []);
+  useEffect(() => {
+    // Loading the account from the server.
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    void loadAccount().catch(() => {});
+  }, [loadAccount]);
 
   useEffect(() => {
     linkiFetch("/api/premium-status").then((r) => r.ok ? r.json() : null)
@@ -733,17 +705,7 @@ export default function Dashboard() {
           </div>
 
           {/* LinkedIn account card */}
-          <LinkedInCard
-            accountId={account?.id}
-            accountName={account?.name}
-            serverSession={account?.is_authenticated === 1}
-            cachedStats={account?.li_connections != null ? {
-              connections: account.li_connections!,
-              pending: account.li_pending!,
-              profile_views: account.li_profile_views!,
-            } : null}
-            cachedSyncedAt={account?.li_stats_synced_at}
-          />
+          <LinkedInCard account={account} onSynced={loadAccount} />
 
           {/* AI usage mini */}
           {hasPremium && agentStats && <AiUsagePanel data={agentStats.daily} days={days} />}

@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import type { NextRequest } from "next/server";
 import { isAuthenticated } from "@/lib/auth";
 import { blockedLinkedInOperation, LINKEDIN_DATA_ACCESS_REQUIRED } from "@/lib/linkedin/access-policy";
+import { blockedInPilot, PILOT_REASON } from "@/lib/pilot";
 import { getToken } from "next-auth/jwt";
 import { linkiBasePath } from "@/lib/app-path";
 import { linkiAuthOrigin, linkiLoginUrl, linkiSessionTokenOptions } from "@/lib/linki-auth-path";
@@ -71,6 +72,7 @@ export async function proxy(req: NextRequest) {
   if (isApi) {
     if (await isAuthenticated(req)) {
       if (blockedLinkedInOperation(req.method, path)) return denied(403, LINKEDIN_DATA_ACCESS_REQUIRED);
+      if (blockedInPilot(req.method, path)) return denied(403, PILOT_REASON);
       return noStore(NextResponse.next());
     }
     return denied(401, "Not authenticated");

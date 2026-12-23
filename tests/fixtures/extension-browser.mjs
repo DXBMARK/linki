@@ -43,23 +43,25 @@ const forward = (path, ms) => html(`<main>Fixture</main><script>setTimeout(() =>
 const counters = {
   "/mynetwork/invite-connect/connections/": "<h1>1,278 connections</h1>",
   "/mynetwork/invitation-manager/sent/": "<button>People 8</button>",
-  "/analytics/profile-views/": "<div><p>418</p><p>Profile viewers</p></div>",
+  "/analytics/profile-views/": "<div><p>418</p><p>Profile viewers</p></div><button>Past 90 days</button>",
 };
 export const STATS = { connections: 1278, pending: 8, profile_views: 418 };
 
 /** appPort: a running Linki that answers for the Linki host instead of the empty fixture page. */
-export async function browserWith({ total, signIn = "ready", appPort, profile = "meridian-owner", degree = () => "2nd" }) {
+/** profile: who is signed in, asked on every look. onList: called for each list page; "signed-out" ends the session there. */
+export async function browserWith({ total, signIn = "ready", appPort, profile = () => "meridian-owner", degree = () => "2nd", onList = () => {}, counter = path => counters[path] }) {
   let signedIn = signIn === "ready";
   const answer = url => {
     if (url.hostname === new URL(LINKI).hostname) return html("<h1>Linki fixture</h1>");
     if (url.hostname !== "www.linkedin.com") return null;
     if (url.pathname.startsWith("/sales/lists/people/")) {
-      return signedIn ? listPage(Number(url.searchParams.get("page") ?? 1), total, degree()) : forward("/sales/login", 0);
+      if (onList(Number(url.searchParams.get("page") ?? 1)) === "signed-out") return html("<script>location.replace('/login?again')</script>");
+      return signedIn ? listPage(Number(url.searchParams.get("page") ?? 1), typeof total === "function" ? total() : total, degree()) : forward("/sales/login", 0);
     }
-    if (url.pathname === "/in/me/") return signedIn ? forward(`/in/${profile}/`, 300) : forward("/login", 0);
+    if (url.pathname === "/in/me/") return signedIn ? forward(`/in/${profile()}/`, 300) : forward("/login", 0);
     if (url.pathname === "/login") { signedIn = true; return forward("/feed/", 3000); }
     if (url.pathname.startsWith("/in/")) return html("<h1>Profile</h1>");
-    if (url.pathname in counters) return html(`<main></main><template>${counters[url.pathname]}</template><script>setTimeout(() => document.querySelector("main").append(document.querySelector("template").content), 500)</script>`);
+    if (url.pathname in counters) return html(`<main></main><template>${counter(url.pathname)}</template><script>setTimeout(() => document.querySelector("main").append(document.querySelector("template").content), 500)</script>`);
     // Signing in lands on the feed, so the extension has to open the list again itself.
     if (url.pathname === "/sales/login") { signedIn = true; return forward("/feed/", 3000); }
     return url.pathname === "/feed/" ? html("<main>Feed</main>") : null;
@@ -83,16 +85,22 @@ export async function browserWith({ total, signIn = "ready", appPort, profile = 
   if (!context.serviceWorkers().length) await context.waitForEvent("serviceworker");
   const linki = await context.newPage();
   if (!appPort) await linki.goto(LINKI);
-  const run = (url, limit = 1000) => ask({ type: "import", url, limit });
-  const ask = request => linki.evaluate(request => new Promise(resolve => {
-    const steps = [];
-    window.addEventListener("message", ({ data, origin }) => {
-      if (origin !== location.origin || data?.from !== "linki-extension") return;
+  /** One request to the extension as the Linki page makes it. `answer` stands in for the Linki server. */
+  const ask = (request, answer = "ok") => linki.evaluate(([request, answer]) => new Promise(resolve => {
+    const id = crypto.randomUUID(), steps = [], batches = [], checks = [], tell = message => window.postMessage({ from: "linki-page", id, ...message }, location.origin);
+    const hear = ({ data, origin }) => {
+      if (origin !== location.origin || data?.from !== "linki-extension" || data.id !== id) return;
       if (data.type === "progress") steps.push(data.step);
-      if (data.type === "done") resolve({ ...data, steps: [...new Set(steps)] });
-    });
-    window.postMessage({ from: "linki-page", ...request }, location.origin);
-  }), request);
+      if (data.type === "batch" || data.type === "check") {
+        (data.type === "batch" ? batches : checks).push(data);
+        const stop = answer === "limit" && data.type === "batch" && batches.length > 1 ? "limit" : undefined;
+        tell(answer === "refuse" ? { type: "answer", seq: data.seq, ok: false, error: "Refused by the fixture." } : { type: "answer", seq: data.seq, ok: true, stop });
+      }
+      if (data.type === "done") { window.removeEventListener("message", hear); resolve({ ...data, steps: [...new Set(steps)], batches, checks }); }
+    };
+    window.addEventListener("message", hear);
+    tell({ type: "start", ...request });
+  }), [request, answer]);
   const linkedInTabs = () => context.pages().filter(page => new URL(page.url()).hostname === "www.linkedin.com").length;
-  return { context, linki, run, ask, linkedInTabs };
+  return { context, linki, ask, linkedInTabs };
 }

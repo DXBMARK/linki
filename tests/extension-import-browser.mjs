@@ -1,59 +1,78 @@
-// The Linki browser extension on its own: what it reads from a lead list and how it stops.
+// The Linki browser extension on its own: what it reads, whose account it reads as, and how it stops.
 import assert from "node:assert/strict";
-import { readBrowserImport } from "../lib/linkedin/browser-leads.ts";
+import { readBrowserBatch } from "../lib/linkedin/browser-leads.ts";
+import { readBrowserStats } from "../lib/linkedin/browser-stats.ts";
 import { LIST, STATS, browserWith } from "./fixtures/extension-browser.mjs";
 
-async function importsList() {
-  const list = await browserWith({ total: 27 });
-  try {
-    const version = await list.linki.evaluate(() => new Promise(resolve => {
-      window.addEventListener("message", ({ data, origin }) => { if (origin === location.origin && data?.type === "ready") resolve(data.version); });
-      window.postMessage({ from: "linki-page", type: "ping" }, location.origin);
-    }));
-    assert.match(version, /^\d+\.\d+\.\d+$/);
-
-    const full = await list.run(LIST);
-    assert.equal(full.error, undefined);
-    assert.equal(full.total, 27); assert.equal(full.page, 2); assert.equal(full.leads.length, 27);
-    assert.deepEqual(full.leads[0], { url: "https://www.linkedin.com/sales/lead/ACwAAFIXTURE1,NAME_SEARCH,tok1", name: "Lead 1", degree: 2, title: "Director 1", company: "Company 1", location: "London, England" });
-    assert.equal(full.leads[1].company, null, "a lead without an account has no company");
-    assert.equal(list.linkedInTabs(), 0, "the LinkedIn tab is closed after the import");
-    const stored = readBrowserImport({ url: LIST, leads: full.leads, total: full.total, page: full.page, error: null });
-    assert.equal(stored?.profiles.length, 27, "Linki accepts what the extension sends");
-
-    const limited = await list.run(LIST, 10);
-    assert.equal(limited.leads.length, 10); assert.match(limited.error, /import limit after 10 leads/);
-
-    for (const url of ["https://www.linkedin.com/in/someone", "https://www.linkedin.com.example/sales/lists/people/7000000000000000001", "javascript:alert(1)"]) {
-      const refused = await list.run(url);
-      assert.equal(refused.leads.length, 0); assert.match(refused.error, /Paste the link/);
-    }
-    const closing = list.context.waitForEvent("page").then(async page => { await page.waitForLoadState(); await page.close(); });
-    const closed = await list.run(LIST); await closing;
-    assert.match(closed.error, /tab was closed/);
-
-    const stats = await list.ask({ type: "stats" });
-    assert.deepEqual(stats, { from: "linki-extension", type: "done", profile: "meridian-owner", ...STATS, steps: ["reading"] });
-    assert.equal(list.linkedInTabs(), 0, "the LinkedIn tab is closed after the sync");
-  } finally { await list.context.close(); }
+const OWNER = "meridian-owner";
+const list = (change = {}) => ({ op: "list", profile: OWNER, url: LIST, start_page: 1, ...change });
+async function withBrowser(options, work) {
+  const browser = await browserWith(options);
+  try { await work(browser); } finally { await browser.context.close(); }
 }
-async function waitsForSignIn() {
-  const signedOut = await browserWith({ total: 5, signIn: "needed" });
-  try {
-    const result = await signedOut.run(LIST);
-    assert.equal(result.error, undefined); assert.equal(result.leads.length, 5);
-    assert.deepEqual(result.steps, ["sign-in", "reading"]);
-  } finally { await signedOut.context.close(); }
-}
-async function statsWaitForSignIn() {
-  const signedOut = await browserWith({ total: 5, signIn: "needed" });
-  try {
-    const stats = await signedOut.ask({ type: "stats" });
-    assert.equal(stats.error, undefined); assert.equal(stats.profile, "meridian-owner");
-    assert.deepEqual(stats.steps, ["sign-in", "reading"]);
-  } finally { await signedOut.context.close(); }
-}
-await importsList();
-await waitsForSignIn();
-await statsWaitForSignIn();
-console.log("PASS extension: two pages, limit, refused links, closed tab, account counters, sign-in wait");
+
+await withBrowser({ total: 27 }, async ({ linki, ask, context, linkedInTabs }) => {
+  const ready = await linki.evaluate(() => new Promise(resolve => {
+    window.addEventListener("message", ({ data, origin }) => { if (origin === location.origin && data?.type === "ready") resolve(data); });
+    window.postMessage({ from: "linki-page", type: "ping" }, location.origin);
+  }));
+  assert.match(ready.version, /^\d+\.\d+\.\d+$/); assert.equal(ready.protocol, 2);
+
+  const full = await ask(list());
+  assert.equal(full.error, undefined); assert.deepEqual(full.steps, ["reading", "checking"]);
+  assert.deepEqual(full.batches.map(b => [b.page, b.total, b.leads.length]), [[1, 27, 25], [2, 27, 2]]);
+  assert.deepEqual(full.checks.map(c => [c.profile, c.last]), [[OWNER, true]]);
+  assert.deepEqual(full.batches[0].leads[0], { url: "https://www.linkedin.com/sales/lead/ACwAAFIXTURE1,NAME_SEARCH,tok1", name: "Lead 1", degree: 2, title: "Director 1", company: "Company 1", location: "London, England" });
+  assert.equal(full.batches[0].leads[1].company, null, "a lead without an account has no company");
+  for (const batch of full.batches) assert.equal(readBrowserBatch(batch)?.profiles.length, batch.leads.length, "Linki accepts what the extension sends");
+  assert.equal(linkedInTabs(), 0, "the LinkedIn tab is closed afterwards");
+
+  const resumed = await ask(list({ start_page: 2 }));
+  assert.deepEqual(resumed.batches.map(b => b.page), [2], "a continued read starts where it stopped");
+  const limited = await ask(list(), "limit");
+  assert.equal(limited.stopped, "limit"); assert.equal(limited.checks[0].last, false, "a limited read is never the last page");
+  assert.match((await ask(list(), "refuse")).error, /Refused by the fixture/);
+
+  const other = await ask(list({ profile: "someone-else" }));
+  assert.equal(other.code, "other-account"); assert.equal(other.batches.length, 0, "the list is not opened for another account");
+  for (const change of [{ url: "https://www.linkedin.com/in/someone" }, { url: "https://www.linkedin.com.example/sales/lists/people/7000000000000000001" }, { url: "javascript:alert(1)" }, { start_page: 0 }])
+    assert.match((await ask(list(change))).error, /Paste the link/);
+  assert.match((await ask({ op: "constructor" })).error, /does not know this step/);
+
+  const closing = context.waitForEvent("page").then(async page => { await page.waitForLoadState(); await page.close(); });
+  const closed = await ask(list()); await closing;
+  assert.match(closed.error, /tab was closed/);
+
+  assert.equal((await ask({ op: "identify" })).profile, OWNER);
+  const stats = await ask({ op: "stats", profile: OWNER });
+  assert.deepEqual({ ...readBrowserStats(stats) }, { profile: OWNER, ...STATS, period: "Past 90 days" });
+  assert.equal(linkedInTabs(), 0, "the LinkedIn tab is closed after the sync");
+});
+console.log("ok reads, limits, refusals and account numbers");
+
+let current = OWNER;
+await withBrowser({ total: 27, profile: () => current, onList: page => { if (page === 2) current = "someone-else"; } }, async ({ ask }) => {
+  const switched = await ask(list());
+  assert.equal(switched.code, "other-account"); assert.deepEqual(switched.checks.map(c => c.profile), ["someone-else"], "Linki is told who is signed in now");
+});
+current = OWNER;
+await withBrowser({ total: 5, profile: () => current, counter: path => { if (path.startsWith("/analytics")) current = "someone-else"; return "<h1>1,278 connections</h1><button>People 8</button><p>418</p><div>418 Profile viewers</div>"; } }, async ({ ask }) => {
+  const stats = await ask({ op: "stats", profile: OWNER });
+  assert.equal(stats.code, "other-account"); assert.equal(stats.connections, undefined, "numbers of a mixed read are not handed over");
+});
+console.log("ok account switch during a list and during the numbers");
+
+await withBrowser({ total: 27, onList: page => (page === 2 ? "signed-out" : undefined) }, async ({ ask }) => {
+  const out = await ask(list());
+  assert.equal(out.code, "signed-out"); assert.equal(out.checks.length, 0, "nothing read before the sign-in is confirmed");
+});
+await withBrowser({ total: 5, counter: () => "<h1>1.2K connections</h1><h2>500+ connections</h2><h3>1,2 connections</h3>" }, async ({ ask }) => {
+  assert.match((await ask({ op: "stats", profile: OWNER })).error, /exact number of connections/);
+});
+console.log("ok sign-in during a read, rounded numbers refused");
+
+await withBrowser({ total: 5, signIn: "needed" }, async ({ ask }) => {
+  const result = await ask(list());
+  assert.equal(result.error, undefined); assert.equal(result.batches[0].leads.length, 5); assert.deepEqual(result.steps, ["sign-in", "reading", "checking"]);
+});
+console.log("PASS extension: pages, continue, limit, refusals, account switch, sign-out, rounded numbers, sign-in wait");

@@ -1,7 +1,6 @@
 import type DatabaseType from "better-sqlite3";
 import { randomUUID } from "node:crypto";
 import type { ScrapedProfile } from "@/lib/linkedin/scraper";
-import type { BrowserImport } from "@/lib/linkedin/browser-leads";
 
 /** Save scraped leads to a list. A lead already known by its Sales Navigator ID is updated, never duplicated.
  *  A detail this import did not see keeps the value already stored. */
@@ -59,41 +58,4 @@ export function insertProfiles(db: DatabaseType.Database, listId: string, profil
     }
   })();
   return { imported, skipped };
-}
-
-/** Updates how closely the list's stored leads are connected. Leads that are not in the list are counted, not added. */
-export function saveBrowserSync(db: DatabaseType.Database, listId: string, read: BrowserImport): { updated: number; accepted: number; unknown: number } {
-  const find = db.prepare(
-    `SELECT t.id, t.degree, t.connected_at FROM targets t JOIN list_targets lt ON lt.target_id = t.id
-     WHERE lt.list_id = ? AND substr(t.sales_nav_url, 1, ?) = ?`
-  );
-  const update = db.prepare("UPDATE targets SET degree = ?, connected_at = CASE WHEN ? THEN datetime('now') ELSE connected_at END WHERE id = ?");
-  let updated = 0, accepted = 0, unknown = 0;
-  db.transaction(() => {
-    for (const { salesNavUrl, degree } of read.profiles) {
-      const leadKey = salesNavUrl!.slice(0, salesNavUrl!.indexOf(",") + 1);
-      const target = find.get(listId, leadKey.length, leadKey) as { id: string; degree: number | null; connected_at: string | null } | undefined;
-      if (!target) { unknown++; continue; }
-      if (degree === null) continue;
-      const newlyConnected = degree === 1 && target.degree !== 1 && !target.connected_at;
-      update.run(degree, newlyConnected ? 1 : 0, target.id);
-      updated++;
-      if (newlyConnected) accepted++;
-    }
-  })();
-  return { updated, accepted, unknown };
-}
-
-/** Stores the leads and the import's own record together, including an import that stopped early. */
-export function saveBrowserImport(db: DatabaseType.Database, listId: string, read: BrowserImport): { importId: string; imported: number; skipped: number } {
-  const importId = randomUUID();
-  return db.transaction(() => {
-    const { imported, skipped } = insertProfiles(db, listId, read.profiles);
-    db.prepare(
-      `INSERT INTO list_imports (id, list_id, sales_nav_url, status, page, total_pages, count, total, imported, skipped, error, source, finished_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'browser', datetime('now'))`
-    ).run(importId, listId, read.url, read.error ? "error" : "done", read.page, Math.ceil(read.total / 25), read.profiles.length, read.total, imported, skipped, read.error);
-    db.prepare("UPDATE lists SET sales_nav_url = ? WHERE id = ?").run(read.url, listId);
-    return { importId, imported, skipped };
-  })();
 }

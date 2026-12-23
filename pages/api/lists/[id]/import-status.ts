@@ -2,6 +2,7 @@ import { operatorOnly } from "@/lib/operator-local";
 import type { NextApiRequest, NextApiResponse } from "next";
 import { getDb } from "@/lib/db";
 import { getDailyImportCap } from "@/lib/import-jobs";
+import { latestJob } from "@/lib/linkedin/browser-jobs";
 
 export default function handler(req: NextApiRequest, res: NextApiResponse) {
   if (req.method !== "GET") {
@@ -13,20 +14,28 @@ export default function handler(req: NextApiRequest, res: NextApiResponse) {
   const listId = req.query.id as string;
   const dailyCap = getDailyImportCap(db);
 
-  // All batches for this list, newest first
+  // One attempt is a chain of batches that starts at batch 1; earlier attempts say nothing about this one.
   const batches = db.prepare(`
     SELECT id, status, phase, page, total_pages, count, total, imported, skipped, error,
            scheduled_for, start_page, batch_index, started_at, finished_at, source
     FROM list_imports
-    WHERE list_id = ?
+    WHERE list_id = ? AND rowid >= (SELECT MAX(rowid) FROM list_imports WHERE list_id = ? AND batch_index = 1)
     ORDER BY batch_index ASC, started_at DESC
-  `).all(listId) as Array<{
+  `).all(listId, listId) as Array<{
     id: string; status: string; phase: string | null; page: number; total_pages: number;
     count: number; total: number; imported: number; skipped: number; error: string | null;
     scheduled_for: string | null; start_page: number; batch_index: number;
     started_at: string; finished_at: string | null; source: string;
   }>;
 
+  const browser = latestJob(db, listId, "import");
+  if (browser && !(batches.length && batches.some((b) => b.started_at > browser.started_at))) {
+    const { status, read: count, total, added: imported, matched, error, id, started_at, finished_at, next_page } = browser;
+    return res.json({
+      id, source: "browser", status, error: operatorOnly() ? null : error, count, total, imported, skipped: matched - imported,
+      page: next_page - 1, total_pages: Math.ceil(total / 25), started_at, finished_at, dailyCap,
+    });
+  }
   if (batches.length === 0) return res.json({ status: "idle", dailyCap });
 
   // The "current" batch = running > scheduled > most recent — drives the old single-job UI

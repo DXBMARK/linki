@@ -517,6 +517,55 @@ function runMigrations(db: Database.Database) {
     "ALTER TABLE targets ADD COLUMN salutation TEXT",
     // The LinkedIn profile (/in/<name>) an account was confirmed to be, so browser syncs cannot mix up accounts
     "ALTER TABLE accounts ADD COLUMN li_profile TEXT",
+    "ALTER TABLE accounts ADD COLUMN li_stats_source TEXT",
+    "ALTER TABLE accounts ADD COLUMN li_views_period TEXT",
+    "ALTER TABLE lists ADD COLUMN account_id TEXT",
+    // Lists read in the operator's own browser: the job, its pages (staged, then applied) and the leads it has seen
+    `CREATE TABLE IF NOT EXISTS browser_jobs (
+      id TEXT PRIMARY KEY,
+      kind TEXT NOT NULL CHECK(kind IN ('import', 'sync')),
+      list_id TEXT NOT NULL REFERENCES lists(id) ON DELETE CASCADE,
+      account_id TEXT NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
+      user_id TEXT NOT NULL,
+      url TEXT NOT NULL,
+      status TEXT NOT NULL DEFAULT 'running' CHECK(status IN ('running', 'paused', 'done', 'incomplete', 'error')),
+      next_page INTEGER NOT NULL DEFAULT 1,
+      total INTEGER NOT NULL DEFAULT 0,
+      error TEXT,
+      started_at TEXT NOT NULL DEFAULT (datetime('now')),
+      updated_at TEXT NOT NULL DEFAULT (datetime('now')),
+      finished_at TEXT
+    )`,
+    "CREATE INDEX IF NOT EXISTS idx_browser_jobs_list ON browser_jobs(list_id, started_at)",
+    `CREATE TABLE IF NOT EXISTS browser_job_batches (
+      job_id TEXT NOT NULL REFERENCES browser_jobs(id) ON DELETE CASCADE,
+      page INTEGER NOT NULL,
+      hash TEXT NOT NULL,
+      leads TEXT,
+      applied_at TEXT,
+      added INTEGER NOT NULL DEFAULT 0, matched INTEGER NOT NULL DEFAULT 0, changed INTEGER NOT NULL DEFAULT 0, unchanged INTEGER NOT NULL DEFAULT 0,
+      unknown INTEGER NOT NULL DEFAULT 0, skipped INTEGER NOT NULL DEFAULT 0, accepted INTEGER NOT NULL DEFAULT 0,
+      PRIMARY KEY (job_id, page)
+    )`,
+    `CREATE TABLE IF NOT EXISTS browser_job_leads (
+      job_id TEXT NOT NULL REFERENCES browser_jobs(id) ON DELETE CASCADE,
+      lead_key TEXT NOT NULL,
+      PRIMARY KEY (job_id, lead_key)
+    ) WITHOUT ROWID`,
+    // How each LinkedIn account is connected to a lead. targets.degree stays as the single-account view.
+    `CREATE TABLE IF NOT EXISTS account_relationships (
+      account_id TEXT NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
+      target_id TEXT NOT NULL REFERENCES targets(id) ON DELETE CASCADE,
+      degree INTEGER NOT NULL,
+      observed_at TEXT NOT NULL,
+      connected_at TEXT,
+      PRIMARY KEY (account_id, target_id)
+    ) WITHOUT ROWID`,
+    `INSERT OR IGNORE INTO account_relationships (account_id, target_id, degree, observed_at, connected_at)
+      SELECT a.id, t.id, t.degree, datetime('now'), t.connected_at FROM targets t, accounts a
+      WHERE t.degree IS NOT NULL AND (SELECT count(*) FROM accounts) = 1 AND NOT EXISTS (SELECT 1 FROM app_settings WHERE key = 'relationships_backfilled')`,
+    "INSERT OR IGNORE INTO app_settings (key, value) VALUES ('relationships_backfilled', '1')",
+    "CREATE INDEX IF NOT EXISTS idx_targets_lead_key ON targets(substr(sales_nav_url, 1, instr(sales_nav_url, ',')))",
   ];
   for (const sql of migrations) {
     try { db.exec(sql); } catch { /* column already exists */ }

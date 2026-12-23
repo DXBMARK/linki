@@ -1,18 +1,21 @@
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
+import { linkiFetch } from "@/lib/app-path";
+import type { JobKind, JobReport } from "@/lib/linkedin/browser-jobs";
 
-export interface BrowserLead { url: string; name: string; title: string | null; company: string | null; location: string | null; degree: number | null }
-export interface BrowserImportResult { leads: BrowserLead[]; total: number; page: number; error?: string }
-export interface BrowserStatsResult { profile: string; connections: number; pending: number; profile_views: number; error?: string }
-export interface BrowserImportProgress { step: "sign-in" | "contract" | "reading"; count?: number; total?: number; page?: number }
-/** stats: this version of the extension can also read the account's counters. */
-export interface LinkiExtension { version: string; stats?: boolean }
+// Talks to the Linki extension. Every request has its own ID; anything that arrives with another ID is ignored,
+// so a late message from an earlier read can never land in the current one.
 
-type ExtensionMessage = { from: "linki-extension" } & (
-  | ({ type: "ready" } & LinkiExtension)
-  | ({ type: "progress" } & BrowserImportProgress)
-  | ({ type: "done" } & (BrowserImportResult | BrowserStatsResult)));
+/** The message format of the extension. An older one is asked to update. */
+export const EXTENSION_PROTOCOL = 2;
+const SILENCE_LIMIT_MS = 400_000;
 
-function listen(onMessage: (message: ExtensionMessage) => void): () => void {
+export interface ReadProgress { step: "sign-in" | "contract" | "reading" | "checking"; count?: number; total?: number; page?: number }
+export interface LinkiExtension { version: string; current: boolean }
+export interface AccountNumbers { profile: string; profile_after: string; connections: number; pending: number; profile_views: number; period: string | null }
+
+type Incoming = { from: "linki-extension"; id?: string } & Record<string, unknown>;
+
+function listen(onMessage: (message: Incoming) => void): () => void {
   const handler = (event: MessageEvent) => {
     if (event.source === window && event.origin === window.location.origin && event.data?.from === "linki-extension") onMessage(event.data);
   };
@@ -21,31 +24,107 @@ function listen(onMessage: (message: ExtensionMessage) => void): () => void {
 }
 const tell = (message: object) => window.postMessage({ from: "linki-page", ...message }, window.location.origin);
 
-/** The Linki extension, when it is running in this browser. Checked again each time `asking` turns on. */
-export function useLinkiExtension(asking: boolean): LinkiExtension | null {
-  const [extension, setExtension] = useState<LinkiExtension | null>(null);
+/** The Linki extension in this browser: undefined while asking, null when it does not answer. `ask` asks again. */
+export function useLinkiExtension(): { extension: LinkiExtension | null | undefined; ask: () => void } {
+  const [extension, setExtension] = useState<LinkiExtension | null | undefined>(undefined);
+  const [round, setRound] = useState(0);
   useEffect(() => {
-    if (!asking) return;
-    const stop = listen(message => { if (message.type === "ready") setExtension({ version: message.version, stats: message.stats }); });
+    const stop = listen(message => {
+      if (message.type === "ready" && typeof message.version === "string") setExtension({ version: message.version, current: message.protocol === EXTENSION_PROTOCOL });
+    });
     tell({ type: "ping" });
-    return stop;
-  }, [asking]);
-  return extension;
+    const silent = setTimeout(() => setExtension(known => known ?? null), 1_500);
+    return () => { stop(); clearTimeout(silent); };
+  }, [round]);
+  const ask = useCallback(() => { setExtension(undefined); setRound(n => n + 1); }, []);
+  return { extension, ask };
 }
 
-function ask<Result>(request: object, onProgress: (progress: BrowserImportProgress) => void): Promise<Result> {
-  return new Promise(resolve => {
+interface Handlers {
+  onProgress?: (progress: ReadProgress) => void;
+  /** Stores a page or an account check. Its answer lets the extension go on. */
+  onDelivery?: (message: Incoming) => Promise<{ stop?: string }>;
+  signal?: AbortSignal;
+}
+
+/** Runs one read in the extension. Always settles, and always takes its listener and timer with it. */
+export function readInBrowser(request: { op: "identify" | "list" | "stats"; profile?: string; url?: string; start_page?: number }, { onProgress, onDelivery, signal }: Handlers = {}): Promise<Record<string, unknown>> {
+  const id = crypto.randomUUID();
+  return new Promise((resolve, reject) => {
+    let silence: ReturnType<typeof setTimeout>;
+    const finish = (settle: () => void) => { clearTimeout(silence); stop(); signal?.removeEventListener("abort", cancel); settle(); };
+    const fail = (message: string) => finish(() => reject(new Error(message)));
+    const cancel = () => { tell({ type: "cancel", id }); fail("Stopped."); };
+    const wait = () => { clearTimeout(silence); silence = setTimeout(() => { tell({ type: "cancel", id }); fail("The Linki extension stopped answering. Reload this page and continue."); }, SILENCE_LIMIT_MS); };
     const stop = listen(message => {
-      if (message.type === "progress") onProgress(message);
-      if (message.type === "done") { stop(); resolve(message as Result); }
+      if (message.id !== id) return;
+      wait();
+      if (message.type === "progress") onProgress?.(message as unknown as ReadProgress);
+      if (message.type === "batch" || message.type === "check") {
+        Promise.resolve(onDelivery ? onDelivery(message) : Promise.reject(new Error("Unexpected answer from the extension.")))
+          .then(answer => tell({ type: "answer", id, seq: message.seq, ok: true, stop: answer.stop }))
+          .catch(error => tell({ type: "answer", id, seq: message.seq, ok: false, error: error instanceof Error ? error.message : "Linki could not store what was read." }));
+      }
+      if (message.type === "done") {
+        if (typeof message.error === "string") fail(message.error);
+        else finish(() => resolve(message));
+      }
     });
-    tell(request);
+    if (signal?.aborted) return cancel();
+    signal?.addEventListener("abort", cancel);
+    wait();
+    tell({ type: "start", id, ...request });
   });
 }
 
-/** Has the extension read a lead list in this browser's own LinkedIn tab. */
-export const importInBrowser = (url: string, limit: number, onProgress: (progress: BrowserImportProgress) => void) =>
-  ask<BrowserImportResult>({ type: "import", url, limit }, onProgress);
+/** Whose LinkedIn is signed in to this browser. */
+export async function identifyInBrowser(onProgress?: (progress: ReadProgress) => void, signal?: AbortSignal): Promise<string> {
+  const { profile } = await readInBrowser({ op: "identify" }, { onProgress, signal });
+  if (typeof profile !== "string") throw new Error("LinkedIn did not show whose profile is signed in to this browser.");
+  return profile;
+}
 
-/** Has the extension read whose LinkedIn is signed in to this browser, and that account's counters. */
-export const statsInBrowser = (onProgress: (progress: BrowserImportProgress) => void) => ask<BrowserStatsResult>({ type: "stats" }, onProgress);
+/** The counters of the given profile, read while it was signed in from start to end. */
+export async function numbersInBrowser(profile: string, onProgress?: (progress: ReadProgress) => void, signal?: AbortSignal): Promise<AccountNumbers> {
+  return await readInBrowser({ op: "stats", profile }, { onProgress, signal }) as unknown as AccountNumbers;
+}
+
+async function post<Answer>(path: `/api/${string}`, body: object, tries = 1): Promise<Answer> {
+  for (let left = tries; ; left--) {
+    try {
+      const res = await linkiFetch(path, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+      const answer = await res.json().catch(() => ({}));
+      if (res.ok) return answer as Answer;
+      // A gateway or server hiccup is worth another try: each step can be repeated without counting twice.
+      if (res.status < 500 || left <= 1) throw Object.assign(new Error(answer.error ?? "Linki could not store what was read."), { final: true });
+    } catch (error) {
+      if (left <= 1 || (error as { final?: boolean }).final) throw error instanceof TypeError ? new Error("Linki could not be reached. Check the connection, then continue.") : error;
+    }
+    await new Promise(resolve => setTimeout(resolve, 2_000));
+  }
+}
+
+/** Reads a list through the extension, page by page. Whatever happens, the job on the server says where it stands. */
+export async function runListJob(input: { listId: string; kind: JobKind; url: string; accountId: string; onProgress: (progress: ReadProgress) => void; signal?: AbortSignal }): Promise<JobReport> {
+  const { job, profile } = await post<{ job: JobReport; profile: string }>(`/api/lists/${input.listId}/browser-jobs`, { kind: input.kind, url: input.url, account_id: input.accountId });
+  const step = <Answer,>(body: object) => post<Answer>(`/api/browser-jobs/${job.id}`, body, 4);
+  let report: JobReport = job;
+  try {
+    const { stopped } = await readInBrowser({ op: "list", profile, url: job.url, start_page: job.next_page }, {
+      signal: input.signal,
+      onProgress: progress => input.onProgress({ ...progress, ...(progress.count === undefined ? {} : { count: job.read + progress.count }) }),
+      async onDelivery(message) {
+        if (message.type === "batch") return step<{ stop?: string }>({ action: "batch", page: message.page, total: message.total, leads: message.leads });
+        report = (await step<{ job: JobReport }>({ action: "confirm", profile: message.profile, last: message.last })).job;
+        return {};
+      },
+    });
+    if (stopped === "limit") report = (await step<{ job: JobReport }>({ action: "pause", reason: "Today's import limit is used up. Continue tomorrow; it carries on where it stopped." })).job;
+    return report;
+  } catch (failure) {
+    const reason = failure instanceof Error ? failure.message : "Stopped.";
+    // A job the server already closed keeps its own outcome.
+    report = (await step<{ job: JobReport }>({ action: "pause", reason }).catch(() => ({ job: { ...report, status: "paused" as const, error: reason } }))).job;
+    return report;
+  }
+}
