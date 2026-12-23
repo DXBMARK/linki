@@ -18,13 +18,13 @@ const STATUS: Record<Outcome, string> = { verified: "verified", candidate: "unkn
 export function leadStore(db: Database, project: string) {
   return {
     async open(jobId: string, people: Person[]): Promise<string> {
-      const key = `linki:${jobId}`, payload = sha(people);
+      const key = `linki:${jobId}`;
       return db.transaction(async sql => {
         // operational_meta stays empty: lists that have it belong to the other intake service.
-        await sql.query("INSERT INTO ne.lead_lists(project_id,name,source_key,payload_hash,authorization_ref) VALUES($1,$2,$2,$3,'linki-operator') ON CONFLICT(project_id,source_key) DO NOTHING", [project, key, payload]);
-        const list = (await sql.query("SELECT id, payload_hash FROM ne.lead_lists WHERE project_id=$1 AND source_key=$2", [project, key])).rows[0];
-        if (list.payload_hash !== payload) throw new Error("job_changed_after_start");
-        for (const [i, p] of people.entries()) {
+        const added = (await sql.query("INSERT INTO ne.lead_lists(project_id,name,source_key,payload_hash,authorization_ref) VALUES($1,$2,$2,$3,'linki-operator') ON CONFLICT(project_id,source_key) DO NOTHING RETURNING id", [project, key, sha(people)])).rows[0];
+        const list = added ?? (await sql.query("SELECT id FROM ne.lead_lists WHERE project_id=$1 AND source_key=$2", [project, key])).rows[0];
+        // People are recorded once, with the job. Someone deleted from Linki later must not stop the others.
+        for (const [i, p] of added ? people.entries() : []) {
           const profile = `linki:${p.target_id}:${sha([p.first_name, p.last_name, p.company, p.title, p.domain]).slice(0, 16)}`;
           await sql.query("INSERT INTO ne.leads(project_id,profile_key,first_name,last_name,company_name,company_domain,job_title) VALUES($1,$2,$3,$4,$5,$6,$7) ON CONFLICT(project_id,profile_key) DO NOTHING",
             [project, profile, p.first_name, p.last_name, p.company?.slice(0, 250) ?? null, p.domain, p.title?.slice(0, 250) ?? null]);

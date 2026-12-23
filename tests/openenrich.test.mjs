@@ -5,7 +5,7 @@ import test from "node:test";
 import Database from "better-sqlite3";
 import Papa from "papaparse";
 import { PGlite } from "@electric-sql/pglite";
-import { openEnrich, privateAddress, readFound } from "../lib/openenrich/client.ts";
+import { openEnrich, privateAddress, publicWebsite, readFound } from "../lib/openenrich/client.ts";
 import { attribution, companyDomain, judge, namesCompany, personName } from "../lib/openenrich/evidence.ts";
 import { copyResults, ENRICHMENT_TABLES, previewEnrichment, readEnrichment, runEnrichment, startEnrichment } from "../lib/openenrich/jobs.ts";
 import { EXPORT_FIELDS, exportRows } from "../lib/openenrich/labels.ts";
@@ -131,6 +131,23 @@ test("a result that never reached Linki is copied later without a second lookup"
   const asked = calls.length; await runEnrichment(db, id, w);
   job = readEnrichment(db, id, "op"); assert.equal(job.status, "done"); assert.equal(calls.length, asked);
   assert.deepEqual(job.items.map(i => i.outcome), ["verified", "candidate", "needs_review"]);
+});
+
+test("a contact deleted during a job does not stop the others", async t => {
+  const { db, w, start, chosen } = await world(t);
+  const { id } = start(); t.mock.method(console, "error", () => {});
+  await runEnrichment(db, id, { ...w, store: { ...w.store, claim: async () => { throw new Error("restart"); } } });
+  db.prepare("DELETE FROM targets WHERE id = ?").run(ids[1]);
+  await runEnrichment(db, id, w);
+  const job = readEnrichment(db, id, "op"); assert.equal(job.status, "done"); assert.deepEqual(job.items.map(i => i.outcome), ["verified", "needs_review"]);
+  assert.equal(previewEnrichment(db, "uk", [chosen[2]], APPROVED)[0].problem, null);
+});
+
+test("a website name that does not exist is an answer, a broken resolver is not", async t => {
+  const dns = await import("node:dns/promises"), { syncBuiltinESMExports } = await import("node:module");
+  const answer = async code => { t.mock.method(dns.default, "lookup", async () => { throw Object.assign(new Error(), { code }); }); syncBuiltinESMExports(); return publicWebsite("acme.co.uk"); };
+  assert.equal(await answer("ENOTFOUND"), false); await assert.rejects(() => answer("EAI_AGAIN"));
+  t.mock.restoreAll(); syncBuiltinESMExports();
 });
 
 test("a lookup that keeps failing ends as failed after three attempts, and the others still finish", async t => {

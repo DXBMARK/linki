@@ -41,7 +41,11 @@ export const privateAddress = (ip: string) => {
 };
 /** Refuses a domain that points into a private network, so that a website address cannot be used to reach internal services. */
 export async function publicWebsite(domain: string): Promise<boolean> {
-  const addresses = await lookup(domain, { all: true });
+  // A name that does not exist is an answer. Anything else, such as a resolver that is down, is tried again later.
+  const addresses = await lookup(domain, { all: true }).catch((error: NodeJS.ErrnoException) => {
+    if (error.code === "ENOTFOUND" || error.code === "ENODATA") return [];
+    throw error;
+  });
   return addresses.length > 0 && !addresses.some(a => privateAddress(a.address));
 }
 

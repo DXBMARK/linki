@@ -82,8 +82,9 @@ try {
   await choose(["Ada Byrne", "Zoë O'Neil", "Omar Haddad"]);
   const websites = page.getByRole("dialog").getByLabel("Company website"); await websites.nth(2).waitFor(); assert.equal(await websites.count(), 3);
   assert.equal(await page.getByText("Enter the company's website.").count(), 3);
-  for (let i = 0; i < 3; i++) await websites.nth(i).fill(i ? "acme.co.uk" : "https://www.acme.co.uk/team");
-  await page.getByRole("dialog").getByText("Nobody is contacted").click();
+  for (let i = 0; i < 3; i++) await websites.nth(i).fill(i ? "acme.co.uk" : "https://www.old-name.co.uk/team");
+  await page.getByRole("dialog").getByText("Nobody is contacted").click(); await page.getByRole("button", { name: "Find 3 addresses" }).waitFor();
+  await websites.nth(0).fill("https://www.acme.co.uk/team"); // corrected after the check: the correction is what counts
   await shot("dialog");
   assert.equal(db.prepare("SELECT count(*) n FROM enrichment_jobs").get().n, 0, "the preview stores nothing"); assert.equal(asked, 0);
   const began = performance.now(); const [answer] = await Promise.all([page.waitForResponse(r => r.request().method() === "POST" && r.url().endsWith("/enrichment") && r.status() === 202), page.getByRole("button", { name: "Find 3 addresses" }).click()]);

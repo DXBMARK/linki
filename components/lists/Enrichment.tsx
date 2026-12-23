@@ -73,7 +73,7 @@ export function EnrichDialog({ listId, targets, onClose, onStarted }: { listId: 
   async function start(event: React.FormEvent) {
     event.preventDefault();
     setBusy(true);
-    try { onStarted((await send("start", ready.map(c => c.target_id), Object.fromEntries(ready.map(c => [c.target_id, c.domain])))).job); }
+    try { onStarted((await send("start", ready.map(c => c.target_id), Object.fromEntries(ready.map(c => [c.target_id, websites[c.target_id] ?? c.domain])))).job); }
     catch (e) { setError((e as Error).message); setBusy(false); }
   }
   return (
