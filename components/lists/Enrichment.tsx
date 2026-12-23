@@ -17,16 +17,17 @@ const PROBLEM: Record<Problem, string> = {
   bad_website: "This is not a company website address.",
 };
 
-export interface Enrichment { available: boolean; job: EnrichmentJob | null; begin: (job: EnrichmentJob) => void; again: () => Promise<void> }
+/** `suggested` is who to look up when nobody was picked. `loaded` turns true once the server has answered. */
+export interface Enrichment { loaded: boolean; available: boolean; job: EnrichmentJob | null; suggested: string[]; begin: (job: EnrichmentJob) => void; again: () => Promise<void> }
 
 /** Keeps the latest address lookup of a list, also after a reload. `onDone` runs once results are in. */
 export function useEnrichment(listId: string, onDone: () => Promise<unknown>): Enrichment {
-  const [state, setState] = useState<{ available: boolean; job: EnrichmentJob | null }>({ available: false, job: null });
+  const [state, setState] = useState<{ loaded: boolean; available: boolean; job: EnrichmentJob | null; suggested: string[] }>({ loaded: false, available: false, job: null, suggested: [] });
   const done = useRef(onDone);
   useEffect(() => { done.current = onDone; }, [onDone]);
   useEffect(() => {
     let here = true;
-    linkiFetch(`/api/lists/${listId}/enrichment`, { cache: "no-store" }).then(res => res.ok ? res.json() : null).then(data => { if (here && data) setState(data); }).catch(() => {});
+    linkiFetch(`/api/lists/${listId}/enrichment`, { cache: "no-store" }).then(res => res.ok ? res.json() : null).then(data => { if (here && data) setState({ ...data, loaded: true }); }).catch(() => {});
     return () => { here = false; };
   }, [listId]);
   const id = state.job?.id, open = state.job?.status === "queued" || state.job?.status === "running";
@@ -41,7 +42,7 @@ export function useEnrichment(listId: string, onDone: () => Promise<unknown>): E
     }, 2_000);
     return () => clearInterval(timer);
   }, [id, open]);
-  const begin = useCallback((job: EnrichmentJob) => setState(s => ({ ...s, job })), []);
+  const begin = useCallback((job: EnrichmentJob) => setState(s => ({ ...s, job, suggested: s.suggested.filter(id => !job.items.some(i => i.target_id === id)) })), []);
   const again = useCallback(async () => {
     const res = await linkiFetch(`/api/enrichment/${id}`, { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}" });
     if (res.ok) begin((await res.json()).job);

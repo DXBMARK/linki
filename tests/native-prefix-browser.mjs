@@ -56,9 +56,10 @@ try {
   const list = "Private prefix acceptance "+randomBytes(4).toString("hex");
   await page.getByPlaceholder("e.g. Q1 SaaS Founders").fill(list);
   await page.getByRole("button",{name:"Create",exact:true}).click();
-  await page.getByText(list,{exact:true}).waitFor();
-  await page.reload();
-  await page.getByText(list,{exact:true}).waitFor();
+  // A new list opens with its import.
+  await page.waitForURL(new RegExp(prefix + "/lists/[0-9a-f-]+$"));
+  await page.getByRole("button",{name:/CSV file/}).waitFor();
+  await page.goto(base+"/lists");
   await page.getByText(list,{exact:true}).click();
   await page.waitForURL(new RegExp(prefix + "/lists/[0-9a-f-]+$"));
   assert.ok(!(await ctx.cookies(origin+"/outside")).some(c=>c.name==="linki-auth.session-token"),"cookie omitted outside application");

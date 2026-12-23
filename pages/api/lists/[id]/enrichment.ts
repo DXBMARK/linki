@@ -1,6 +1,6 @@
 import type { NextApiRequest, NextApiResponse } from "next";
 import { getDb } from "@/lib/db";
-import { EnrichmentRefused, latestEnrichment, previewEnrichment, startEnrichment } from "@/lib/openenrich/jobs";
+import { EnrichmentRefused, latestEnrichment, previewEnrichment, startEnrichment, suggestEnrichment } from "@/lib/openenrich/jobs";
 import { carryOn, enrichmentConfigured, enrichmentScope } from "@/lib/openenrich/server";
 import { operatorId } from "@/lib/operator";
 
@@ -20,7 +20,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   const db = getDb(), listId = req.query.id as string;
   if (!db.prepare("SELECT 1 FROM lists WHERE id = ?").get(listId)) return res.status(404).json({ error: "List not found." });
   const available = enrichmentConfigured();
-  if (req.method === "GET") return res.json({ available, job: latestEnrichment(db, listId, userId) });
+  if (req.method === "GET") return res.json({ available, job: latestEnrichment(db, listId, userId), suggested: available ? suggestEnrichment(db, listId, enrichmentScope()) : [] });
   if (!available) return res.status(503).json({ error: "The email finder is not connected on this server." });
   const { action, contacts, request_key: requestKey } = (req.body ?? {}) as Record<string, unknown>;
   const chosen = chosenFrom(contacts), scope = enrichmentScope();

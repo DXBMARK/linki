@@ -603,9 +603,9 @@ export default function ContactDetailPage({
                       Email invalid
                     </span>
                   ) : (
-                    <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-xs font-medium bg-success/15 text-success">
-                      <RiCheckboxCircleLine size={11} />
-                      {target.email_status === "verified" ? "Email verified" : "Email found"}
+                    <span className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-xs font-medium ${target.email_status === "verified" ? "bg-success/15 text-success" : "bg-warning/15 text-warning"}`}>
+                      {target.email_status === "verified" && <RiCheckboxCircleLine size={11} />}
+                      {target.email_status === "verified" ? "Email verified" : "Email not verified"}
                     </span>
                   )
                 )}
@@ -618,7 +618,7 @@ export default function ContactDetailPage({
             </div>
             <div className="flex flex-wrap items-center gap-1.5">
               {email && (
-                <button data-linki-external="" onClick={() => setShowEmailModal(true)}
+                <button data-linki-external="" data-pilot-off="" onClick={() => setShowEmailModal(true)}
                   className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium bg-primary/10 text-primary border border-primary/20 hover:bg-primary/20 transition-colors">
                   <RiMailLine size={14} /> Send email
                 </button>
@@ -706,7 +706,7 @@ export default function ContactDetailPage({
               ) : null
             } />
             <div>
-              <p className="text-[11px] text-base-content/70 uppercase tracking-wide mb-0.5">Anrede</p>
+              <p className="text-[11px] text-base-content/70 uppercase tracking-wide mb-0.5">Salutation</p>
               <select
                 value={salutation}
                 onChange={(e) => saveSalutation(e.target.value)}

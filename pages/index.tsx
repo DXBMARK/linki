@@ -2,15 +2,17 @@ import { useServerMode } from "@/lib/use-linkedin-automation";
 import { linkiFetch } from "@/lib/app-path";
 import { waitForStatsSync } from "@/lib/stats-sync-client";
 import { numbersInBrowser, useLinkiExtension } from "@/lib/use-browser-import";
+import ListActions from "@/components/lists/ListActions";
 import Head from "next/head";
 import Link from "next/link";
-import { useCallback, useEffect, useState, useRef } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { FiUserPlus, FiMessageSquare, FiEye, FiRepeat, FiUsers, FiRefreshCw } from "react-icons/fi";
-import { RiMailSendLine, RiReplyLine, RiRobot2Line, RiLinkedinBoxLine, RiFilterLine } from "react-icons/ri";
+import { RiAddLine, RiMailSendLine, RiReplyLine, RiRobot2Line, RiLinkedinBoxLine, RiFilterLine } from "react-icons/ri";
 
 interface DashboardStats {
   totals: {
     total_targets: number;
+    profiles_visited: number;
     connections_requested: number;
     connected: number;
     messages_sent: number;
@@ -48,32 +50,6 @@ interface AccountRow {
   li_profile: string | null;
   li_stats_source: string | null;
   li_views_period: string | null;
-}
-
-// ── Animated counter ──────────────────────────────────────────────────────────
-
-function Counter({ value, duration = 800 }: { value: number; duration?: number }) {
-  const [display, setDisplay] = useState(0);
-  const raf = useRef<number>(0);
-  const start = useRef<number>(0);
-  const from = useRef<number>(0);
-
-  useEffect(() => {
-    from.current = display;
-    start.current = 0;
-    cancelAnimationFrame(raf.current);
-    function step(ts: number) {
-      if (!start.current) start.current = ts;
-      const p = Math.min((ts - start.current) / duration, 1);
-      const ease = 1 - Math.pow(1 - p, 3);
-      setDisplay(Math.round(from.current + (value - from.current) * ease));
-      if (p < 1) raf.current = requestAnimationFrame(step);
-    }
-    raf.current = requestAnimationFrame(step);
-    return () => cancelAnimationFrame(raf.current);
-  }, [value]); // eslint-disable-line
-
-  return <>{display.toLocaleString()}</>;
 }
 
 // ── Channel section header ─────────────────────────────────────────────────────
@@ -124,7 +100,7 @@ function KpiCard({
         )}
       </div>
       <div className="tabular-nums font-semibold text-2xl text-base-content leading-none mb-1.5">
-        <Counter value={value} />
+        {value.toLocaleString()}
       </div>
       <div className="text-xs text-base-content/70">{label}</div>
       {sub && <div className="text-xs mt-1" style={{ color }}>{sub}</div>}
@@ -160,7 +136,7 @@ function FunnelRow({
         />
       </div>
       <span className="text-sm font-semibold tabular-nums text-base-content w-10 text-right">
-        <Counter value={value} />
+        {value.toLocaleString()}
       </span>
     </div>
   );
@@ -366,7 +342,7 @@ function LinkedInCard({ account, onSynced }: { account: AccountRow | null; onSyn
         {items.map(s => (
           <div key={s.label} className="flex flex-col gap-1.5 bg-base-300/30 rounded-lg p-3">
             {s.value !== null
-              ? <span className="text-xl font-semibold tabular-nums" style={{ color: s.color }}><Counter value={s.value} /></span>
+              ? <span className="text-xl font-semibold tabular-nums" style={{ color: s.color }}>{s.value.toLocaleString()}</span>
               : <span className="text-xl font-semibold text-base-content/70" title="Not read yet">Unknown</span>
             }
             <span className="text-[11px] text-base-content/70">{s.label}{s.sub ? `, ${s.sub.toLowerCase()}` : ""}</span>
@@ -440,6 +416,38 @@ function AiUsagePanel({ data, days }: { data: AgentStats["daily"]; days: number 
   );
 }
 
+// ── Lists, with the next step of each ─────────────────────────────────────────
+
+interface ListRow { id: string; name: string; target_count: number; email_count: number }
+
+function ListsPanel({ lists }: { lists: ListRow[] }) {
+  return (
+    <section aria-labelledby="your-lists" className="bg-base-200 border border-base-300/50 rounded-xl overflow-hidden">
+      <div className="flex items-center justify-between gap-3 px-4 py-3 border-b border-base-300/50">
+        <h2 id="your-lists" className="text-sm font-medium">Your lists</h2>
+        <Link prefetch={false} href="/lists?do=new" className="btn btn-primary btn-sm"><RiAddLine size={15} /> New list</Link>
+      </div>
+      {lists.length === 0
+        ? <p className="px-4 py-8 text-sm text-base-content/70">No lists yet. A new list opens its import straight away: a Sales Navigator list or a CSV file.</p>
+        : <div className="overflow-x-auto">
+          <table className="table w-full text-sm">
+            <thead><tr className="text-xs text-base-content/70"><th>List</th><th>Leads</th><th className="hidden sm:table-cell">With email</th><th aria-label="Actions" /></tr></thead>
+            <tbody>
+              {lists.map(l => (
+                <tr key={l.id} className="border-base-300/50">
+                  <td className="font-medium"><Link prefetch={false} href={`/lists/${l.id}`} className="hover:underline">{l.name}</Link></td>
+                  <td className="tabular-nums">{l.target_count.toLocaleString()}</td>
+                  <td className="tabular-nums hidden sm:table-cell">{l.email_count.toLocaleString()}</td>
+                  <td><ListActions id={l.id} name={l.name} leads={l.target_count} /></td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>}
+    </section>
+  );
+}
+
 // ── Filter bar ────────────────────────────────────────────────────────────────
 
 function FilterBar({
@@ -500,6 +508,11 @@ export default function Dashboard() {
   const [account, setAccount] = useState<AccountRow | null>(null);
   const [listId, setListId] = useState("");
   const [workflowId, setWorkflowId] = useState("");
+  const [lists, setLists] = useState<ListRow[] | null>(null);
+
+  useEffect(() => {
+    linkiFetch("/api/lists", { cache: "no-store" }).then(r => { if (!r.ok) throw new Error(); return r.json(); }).then(setLists).catch(() => setError(true));
+  }, []);
 
   const loadAccount = useCallback(async () => {
     const res = await linkiFetch("/api/accounts", { cache: "no-store" });
@@ -536,7 +549,7 @@ export default function Dashboard() {
 
   if (error) return <div className="text-error text-sm">Failed to load dashboard.</div>;
 
-  if (!stats) {
+  if (!stats || !lists) {
     return (
       <div className="flex items-center gap-2 text-base-content/70 text-sm py-10">
         <span className="loading loading-spinner loading-xs" />
@@ -553,6 +566,8 @@ export default function Dashboard() {
   const emailReplyRate = totals.emails_sent > 0
     ? Math.round((totals.email_replies / totals.emails_sent) * 100) : 0;
   const maxFunnelValue = totals.total_targets;
+  // A page of zeros says nothing. The outreach numbers appear once there is something to count, or when a filter asks for them.
+  const outreach = Boolean(listId || workflowId) || [totals.active_runs, totals.profiles_visited, totals.connections_requested, totals.messages_sent, totals.inmails_sent, totals.replies_received, totals.emails_sent, totals.email_replies].some(n => n > 0);
 
   return (
     <>
@@ -567,10 +582,10 @@ export default function Dashboard() {
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <h1 className="text-xl font-semibold text-base-content">Dashboard</h1>
-          <p className="text-base-content/70 text-sm mt-0.5">Current local records and historical outreach activity. Not a live LinkedIn feed.</p>
+          <p className="text-base-content/70 text-sm mt-0.5">Your lists and what to do next. Numbers come from Linki, not live from LinkedIn.</p>
         </div>
 
-        <div className="flex flex-wrap items-center gap-3" data-tour="dashboard-filters">
+        {outreach && <div className="flex flex-wrap items-center gap-3" data-tour="dashboard-filters">
           {/* Filters */}
           <FilterBar
             lists={stats.lists}
@@ -599,9 +614,17 @@ export default function Dashboard() {
               </span>
             ))}
           </div>
-        </div>
+        </div>}
       </div>
 
+      <div className="grid gap-4 grid-cols-1 xl:grid-cols-[minmax(0,1fr)_320px] items-start">
+        <ListsPanel lists={lists} />
+        <LinkedInCard account={account} onSynced={loadAccount} />
+      </div>
+
+      {!outreach && <p className="text-sm text-base-content/70">No outreach yet. Its numbers appear here after the first campaign step. <Link prefetch={false} href="/workflows" className="link link-primary">Open Campaigns</Link></p>}
+
+      {outreach && <>
       {/* ── KPI rows — LinkedIn then Email ── */}
       <div className="space-y-3">
         {/* LinkedIn */}
@@ -614,7 +637,7 @@ export default function Dashboard() {
           <div className="grid grid-cols-2 md:grid-cols-5 gap-3">
             <KpiCard
               label="Profiles visited"
-              value={totals.connections_requested}
+              value={totals.profiles_visited}
               color="#1d4ed8"
               icon={<FiEye size={13} />}
             />
@@ -688,7 +711,7 @@ export default function Dashboard() {
       {/* ── Second row: funnel left, chart right ── */}
       <div className="grid gap-4 grid-cols-1 lg:grid-cols-[260px_minmax(0,1fr)]">
 
-        {/* Left: funnel + LinkedIn + AI */}
+        {/* Left: funnel + AI */}
         <div className="space-y-3">
           {/* Funnel */}
           <div className="bg-base-200 border border-base-300/50 rounded-xl overflow-hidden" data-tour="dashboard-funnel">
@@ -704,9 +727,6 @@ export default function Dashboard() {
             </div>
           </div>
 
-          {/* LinkedIn account card */}
-          <LinkedInCard account={account} onSynced={loadAccount} />
-
           {/* AI usage mini */}
           {hasPremium && agentStats && <AiUsagePanel data={agentStats.daily} days={days} />}
         </div>
@@ -714,6 +734,7 @@ export default function Dashboard() {
         {/* Right: activity chart */}
         <ActivityChart data={stats.activity} days={days} onDaysChange={setDays} />
       </div>
+      </>}
     </div>
     </>
   );

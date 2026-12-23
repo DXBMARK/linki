@@ -48,6 +48,14 @@ export default function Setup() {
     linkiFetch("/api/linkedin/connect", { cache: "no-store" }).then(async res => { if (res.ok) setOfficial(await res.json()); }).catch(() => {});
   }, [load]);
 
+  // Whoever turns the extension on in another tab comes back to a page that knows it.
+  useEffect(() => {
+    if (extension !== null || !state?.reading) return;
+    const back = () => { if (document.visibilityState === "visible") ask(); };
+    document.addEventListener("visibilitychange", back);
+    return () => document.removeEventListener("visibilitychange", back);
+  }, [extension, state?.reading, ask]);
+
   async function look(accountId: string) {
     setProblem(null); setSeen(null); setLooking({ accountId, step: null });
     try {
@@ -91,9 +99,9 @@ export default function Setup() {
                 <ol className="list-decimal pl-5 space-y-1">
                   <li>Open the Extensions page of Chrome from the menu: Extensions, then Manage Extensions.</li>
                   <li>If Linki is listed, turn it on. If it is not, install it with the link from your Linki contact.</li>
-                  <li>Reload this page.</li>
+                  <li>Come back to this tab. Linki looks again by itself.</li>
                 </ol>
-                <button type="button" className="btn btn-sm" onClick={ask}>Check again</button>
+                <button type="button" className="btn btn-sm" onClick={ask}>Look again</button>
               </>
               : !extension.current ? <>
                 <p>Version {extension.version} is too old for this version of Linki. Update the extension on the Extensions page of Chrome, then reload this page.</p>
@@ -134,7 +142,7 @@ export default function Setup() {
             {!state.finder.configured ? <p>OpenEnrich is not connected on this server.</p>
               : !state.finder.reachable ? <><p>The email finder does not answer. Lists and imports still work.</p><button type="button" className="btn btn-sm" onClick={() => load().catch(() => setFailed(true))}>Check again</button></>
               : state.finder.approved === 0 ? <p>Connected, but the three contacts for this pilot are not approved yet. Ask your Linki contact.</p>
-              : <p>Connected. Select contacts in a list, then choose Enrich selected.{state.finder.approved ? ` This pilot covers ${state.finder.approved} approved contacts.` : ""}</p>}
+              : <p>Connected. Open a list and choose Find emails.{state.finder.approved ? ` This pilot covers ${state.finder.approved} approved contacts.` : ""}</p>}
           </Item>
           {problem && <li role="alert" className="p-4 text-sm bg-error/10">{problem}</li>}
         </ul>

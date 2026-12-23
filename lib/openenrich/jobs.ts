@@ -72,6 +72,15 @@ export function previewEnrichment(db: DB, listId: string, chosen: { id: string; 
   });
 }
 
+/** Whom to look up when nobody was picked: allowed, without an address and never looked up before. */
+export function suggestEnrichment(db: DB, listId: string, scope: Scope): string[] {
+  const rows = db.prepare(
+    `SELECT t.id FROM targets t JOIN list_targets lt ON lt.target_id = t.id
+     WHERE lt.list_id = ? AND COALESCE(t.email, '') = '' AND NOT EXISTS (SELECT 1 FROM enrichment_items i WHERE i.target_id = t.id)
+     ORDER BY t.created_at DESC, t.id`).all(listId) as { id: string }[];
+  return rows.map(r => r.id).filter(id => !scope.approved || scope.approved.includes(id)).slice(0, scope.max);
+}
+
 /** Records the job. The same request key returns the same job, so a repeated click starts nothing new. */
 export function startEnrichment(db: DB, input: { listId: string; userId: string; requestKey: string; chosen: { id: string; domain?: string }[]; scope: Scope }): EnrichmentJob {
   return db.transaction(() => {

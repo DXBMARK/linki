@@ -1,4 +1,4 @@
-import { ReactNode, useCallback, useEffect } from "react";
+import { ReactNode, useEffect } from "react";
 import { useRouter } from "next/router";
 import { useServerMode } from "@/lib/use-linkedin-automation";
 import Sidebar from "./Sidebar";
@@ -12,7 +12,6 @@ export default function Layout({ children }: { children: ReactNode }) {
   const pilot = mode?.pilot === true;
   // Read by the styles: anything marked data-pilot-off disappears.
   useEffect(() => { document.documentElement.toggleAttribute("data-linki-pilot", pilot); }, [pilot]);
-  const handleCollapse = useCallback((_c: boolean) => {}, []);
 
   if (NO_LAYOUT_PATHS.includes(router.pathname)) {
     return <>{children}</>;
@@ -27,8 +26,8 @@ export default function Layout({ children }: { children: ReactNode }) {
     <div className="h-screen overflow-hidden bg-base-100 flex">
       {/* The tours describe campaigns and Apollo, which the pilot does not have. */}
       {mode && !pilot && <TourGate />}
-      <Sidebar onCollapse={handleCollapse} />
-      <main className="ml-13 flex-1 min-w-0 p-6 overflow-y-auto transition-[margin] duration-200">{children}</main>
+      <Sidebar />
+      <main className="ml-13 lg:ml-52 flex-1 min-w-0 p-6 overflow-y-auto">{children}</main>
     </div>
   );
 }

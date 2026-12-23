@@ -4,397 +4,136 @@ import Image from "next/image";
 import { useRouter } from "next/router";
 import { signOut } from "next-auth/react";
 import { useEffect, useRef, useState } from "react";
+import type { IconType } from "react-icons";
 import {
-  RiLayoutGridLine,
-  RiFlowChart,
-  RiFileList3Line,
-  RiLogoutBoxLine,
-  RiUserSettingsLine,
-  RiArrowUpCircleLine,
-  RiBuildingLine,
-  RiContactsLine,
-  RiInboxLine,
-  RiMailCheckLine,
-  RiCheckboxCircleLine,
-  RiQuestionLine,
-  RiCompassLine,
-  RiPlayCircleLine,
-  RiPhoneLine,
-  RiApps2Line,
-  RiFileTextLine,
-  RiBarChartBoxLine,
-  RiEmotionHappyLine,
-  RiListCheck2,
+  RiArrowUpCircleLine, RiBarChartBoxLine, RiBuildingLine, RiCheckboxCircleLine, RiCompassLine, RiContactsLine,
+  RiEmotionHappyLine, RiFileList3Line, RiFileTextLine, RiFlowChart, RiInboxLine, RiLayoutGridLine, RiListCheck2,
+  RiLogoutBoxLine, RiMailCheckLine, RiMenuLine, RiPhoneLine, RiPlayCircleLine, RiQuestionLine, RiUserSettingsLine,
 } from "react-icons/ri";
 import { pathToTourPage, replayPageTour } from "@/lib/tour";
 
 const LEARNING_PLAYLIST_URL = "https://www.youtube.com/playlist?list=PLBf6xNJOmsIQ";
 
-const mainNav = [
-  { href: "/", label: "Dashboard", icon: RiLayoutGridLine, color: "#1d4ed8", tour: "nav-dashboard" },
-  { href: "/lists", label: "Lists", icon: RiFileList3Line, color: "#166534", tour: "nav-lists" },
-  { href: "/contacts", label: "Contacts", icon: RiContactsLine, color: "#047857", tour: "nav-contacts" },
-  { href: "/companies", label: "Companies", icon: RiBuildingLine, color: "#6d28d9", tour: "nav-companies" },
-  { href: "/workflows", label: "Campaigns", icon: RiFlowChart, color: "#92400e", tour: "nav-workflows" },
-  { href: "/inbox", label: "Inbox", icon: RiInboxLine, color: "#0369a1", tour: "nav-inbox" },
-  { href: "/email-health", label: "Email Health", icon: RiMailCheckLine, color: "#92400e", tour: "nav-email-health" },
-  { href: "/setup", label: "Setup", icon: RiListCheck2, color: "#1d4ed8", tour: "nav-setup" },
+interface NavItem { href: string; label: string; icon: IconType; tour: string; sub?: boolean }
+const LEADS: NavItem[] = [
+  { href: "/", label: "Dashboard", icon: RiLayoutGridLine, tour: "nav-dashboard" },
+  { href: "/lists", label: "Lists", icon: RiFileList3Line, tour: "nav-lists" },
+  { href: "/contacts", label: "Contacts", icon: RiContactsLine, tour: "nav-contacts" },
+  { href: "/companies", label: "Companies", icon: RiBuildingLine, tour: "nav-companies" },
+];
+const OUTREACH: NavItem[] = [
+  { href: "/workflows", label: "Campaigns", icon: RiFlowChart, tour: "nav-workflows" },
+  { href: "/inbox", label: "Inbox", icon: RiInboxLine, tour: "nav-inbox" },
+  { href: "/email-health", label: "Email Health", icon: RiMailCheckLine, tour: "nav-email-health" },
+  { href: "/dialer", label: "Calls", icon: RiPhoneLine, tour: "nav-dialer" },
+];
+// Shown under Calls while one of its pages is open.
+const CALLS: NavItem[] = [
+  { href: "/dialer/scripts", label: "Scripts", icon: RiFileTextLine, tour: "nav-dialer-scripts", sub: true },
+  { href: "/dialer/analytics", label: "Call analytics", icon: RiBarChartBoxLine, tour: "nav-dialer-analytics", sub: true },
+  { href: "/dialer/settings", label: "Call settings", icon: RiEmotionHappyLine, tour: "nav-dialer-settings", sub: true },
+];
+// Only exists in the commercial build (ee/).
+const TODOS: NavItem = { href: "/todos", label: "Todos", icon: RiCheckboxCircleLine, tour: "nav-todos" };
+const MANAGE: NavItem[] = [
+  { href: "/setup", label: "Setup", icon: RiListCheck2, tour: "nav-setup" },
+  { href: "/settings", label: "Settings", icon: RiUserSettingsLine, tour: "nav-settings" },
 ];
 
-// Nav items that only exist in the commercial build (ee/). Filtered out when premium absent.
-const premiumNav = [
-  { href: "/todos", label: "Todos", icon: RiCheckboxCircleLine, color: "#be185d", tour: "nav-todos" },
-];
+const ROW = "flex items-center gap-2.5 w-full h-9 px-3 rounded-lg text-sm text-left transition-colors";
+const QUIET = "text-base-content/70 hover:text-base-content hover:bg-base-300/50";
 
-// Second tab: everything for cold calling.
-const dialerNav = [
-  { href: "/dialer", label: "Dialer", icon: RiPhoneLine, color: "#047857", tour: "nav-dialer" },
-  { href: "/dialer/scripts", label: "Scripts", icon: RiFileTextLine, color: "#92400e", tour: "nav-dialer-scripts" },
-  { href: "/dialer/analytics", label: "Analytics", icon: RiBarChartBoxLine, color: "#1d4ed8", tour: "nav-dialer-analytics" },
-  { href: "/dialer/settings", label: "Settings", icon: RiEmotionHappyLine, color: "#be185d", tour: "nav-dialer-settings" },
-];
-
-type TabKey = "workspace" | "dialer";
-const TABS: { key: TabKey; title: string; hint: string; icon: typeof RiApps2Line; color: string }[] = [
-  { key: "workspace", title: "Workspace", hint: "Leads, campaigns & inbox", icon: RiApps2Line, color: "#1d4ed8" },
-  { key: "dialer", title: "Dialer", hint: "Calls, scripts & stats", icon: RiPhoneLine, color: "#047857" },
-];
-
-export const SIDEBAR_WIDTH_EXPANDED = 52;
-export const SIDEBAR_WIDTH_COLLAPSED = 52;
-
-export default function Sidebar({ onCollapse }: { onCollapse?: (collapsed: boolean) => void }) {
+/** Names are always readable on a wide screen. On a narrow one the bar shows icons, and its menu button opens it. */
+export default function Sidebar() {
   const router = useRouter();
-  const [updateAvailable, setUpdateAvailable] = useState(false);
-  const [latestVersion, setLatestVersion] = useState<string | null>(null);
-  const [currentVersion, setCurrentVersion] = useState<string | null>(null);
-  const [hovered, setHovered] = useState(false);
+  const [update, setUpdate] = useState<{ current: string | null; latest: string | null }>({ current: null, latest: null });
+  const [open, setOpen] = useState(false);
   const [helpOpen, setHelpOpen] = useState(false);
+  const [hasPremium, setHasPremium] = useState(false);
+  const aside = useRef<HTMLElement>(null);
   const helpRef = useRef<HTMLDivElement>(null);
   const tourPage = pathToTourPage(router.pathname);
-  // Open-core: hide premium-only nav (Todos) in the public build.
-  const [hasPremium, setHasPremium] = useState(false);
-  const routeTab: TabKey = router.pathname.startsWith("/dialer") ? "dialer" : "workspace";
-  const [tab, setTab] = useState<TabKey>(routeTab);
-  const [previousRouteTab, setPreviousRouteTab] = useState<TabKey>(routeTab);
-  const [tabHover, setTabHover] = useState<TabKey | null>(null);
-  // Adjust selection before committing a render when navigation changes groups.
-  if (previousRouteTab !== routeTab) {
-    setPreviousRouteTab(routeTab);
-    setTab(routeTab);
-  }
-  const nav = tab === "dialer" ? dialerNav : hasPremium ? [...mainNav, ...premiumNav] : mainNav;
-  const tabs = TABS;
 
   useEffect(() => {
-    if (!helpOpen) return;
-    function onClick(e: MouseEvent) {
-      if (helpRef.current && !helpRef.current.contains(e.target as Node)) setHelpOpen(false);
-    }
-    document.addEventListener("mousedown", onClick);
-    return () => document.removeEventListener("mousedown", onClick);
-  }, [helpOpen]);
+    if (!helpOpen && !open) return;
+    const outside = (event: MouseEvent) => {
+      if (!helpRef.current?.contains(event.target as Node)) setHelpOpen(false);
+      if (!aside.current?.contains(event.target as Node)) setOpen(false);
+    };
+    const escape = (event: KeyboardEvent) => { if (event.key === "Escape") { setHelpOpen(false); setOpen(false); } };
+    document.addEventListener("mousedown", outside);
+    document.addEventListener("keydown", escape);
+    return () => { document.removeEventListener("mousedown", outside); document.removeEventListener("keydown", escape); };
+  }, [helpOpen, open]);
 
   useEffect(() => {
-    onCollapse?.(false);
-  }, [onCollapse]);
-
-  useEffect(() => {
-    linkiFetch("/api/premium-status").then((r) => r.ok ? r.json() : null)
-      .then((d) => { if (d) setHasPremium(!!d.hasPremium); }).catch(() => {});
+    linkiFetch("/api/premium-status").then(r => r.ok ? r.json() : null).then(d => { if (d) setHasPremium(!!d.hasPremium); }).catch(() => {});
+    linkiFetch("/api/system/update").then(r => r.ok ? r.json() : null)
+      .then(d => { if (d) setUpdate({ current: d.current ?? null, latest: d.updateAvailable ? d.latest : null }); }).catch(() => {});
   }, []);
 
-  useEffect(() => {
-    linkiFetch("/api/system/update")
-      .then((r) => r.json())
-      .then((d) => {
-        setCurrentVersion(d.current ?? null);
-        if (d.updateAvailable) {
-          setUpdateAvailable(true);
-          setLatestVersion(d.latest);
-        }
-      })
-      .catch(() => {});
-  }, []);
-
-  function isActive(href: string) {
-    if (href === "/") return router.pathname === "/";
-    if (href === "/dialer") return router.pathname === "/dialer";
-    if (href === "/settings") {
-      return ["/settings", "/accounts"].some((p) => router.pathname.startsWith(p));
-    }
-    return router.pathname.startsWith(href);
-  }
+  const isActive = (href: string) => href === "/" || href === "/dialer" ? router.pathname === href : router.pathname.startsWith(href);
+  const label = open ? "truncate" : "truncate hidden lg:inline";
+  const item = ({ href, label: name, icon: Icon, tour, sub }: NavItem) => {
+    const active = isActive(href);
+    return (
+      <Link
+        prefetch={false} key={href} href={href} data-tour={tour} title={name} aria-label={name}
+        aria-current={active ? "page" : undefined} onClick={() => setOpen(false)}
+        className={`${ROW} ${sub ? "lg:pl-8" : ""} ${active ? "bg-primary/10 text-primary font-medium" : QUIET}`}
+      >
+        <Icon size={16} className="shrink-0" />
+        <span className={label}>{name}</span>
+      </Link>
+    );
+  };
+  const heading = (text: string) => <p className={`px-3 pt-4 pb-1 text-xs font-medium text-base-content/70 ${open ? "" : "hidden lg:block"}`}>{text}</p>;
 
   return (
-    <aside
-      className="fixed top-0 left-0 h-screen w-13 z-20 flex"
-      onMouseEnter={() => setHovered(true)}
-      onMouseLeave={() => setHovered(false)}
-    >
-      {/* Icon rail — always visible */}
-      <div className="w-13 shrink-0 bg-base-200 border-r border-base-300/40 flex flex-col h-full">
-        {/* Logo */}
-        <div className="shrink-0 h-13 flex items-center justify-center border-b border-base-300/40">
-          <Image src={linkiPath("/logo_linki.png")} alt="Linki" width={22} height={22} className="rounded-md opacity-80" />
-        </div>
-
-        {/* Section tabs — icon only, styled tooltip on hover */}
-        {tabs.length > 0 && (
-          <div className="shrink-0 px-1.5 pt-3 pb-1 flex flex-col gap-1" onMouseLeave={() => setTabHover(null)}>
-            {tabs.map((t) => {
-              const on = tab === t.key;
-              return (
-                <div key={t.key} className="relative" onMouseEnter={() => setTabHover(t.key)}>
-                  <button
-                    onClick={() => setTab(t.key)}
-                    aria-label={t.title}
-                    className={`relative w-full h-9 rounded-xl flex items-center justify-center border transition-all ${
-                      on ? "border-transparent" : "border-transparent text-base-content/70 hover:text-base-content hover:bg-base-300/40"
-                    }`}
-                    style={on ? { background: `${t.color}1f`, color: t.color, boxShadow: `inset 0 0 0 1px ${t.color}40` } : undefined}
-                  >
-                    <t.icon size={16} />
-                  </button>
-                  {tabHover === t.key && (
-                    <div className="absolute left-[calc(100%+10px)] top-1/2 -translate-y-1/2 z-40 pointer-events-none dialer-pop">
-                      <div className="flex items-center gap-2.5 pl-2.5 pr-3.5 py-2 rounded-xl bg-base-100 border border-base-300/70 shadow-2xl whitespace-nowrap">
-                        <span className="w-6 h-6 rounded-lg flex items-center justify-center" style={{ background: `${t.color}22`, color: t.color }}><t.icon size={13} /></span>
-                        <span className="flex flex-col leading-tight">
-                          <span className="text-xs font-semibold text-base-content">{t.title}</span>
-                          <span className="text-[11px] text-base-content/70">{t.hint}</span>
-                        </span>
-                      </div>
-                    </div>
-                  )}
-                </div>
-              );
-            })}
-            <div className="mt-2 mx-1.5 border-t border-base-300/40" />
-          </div>
-        )}
-
-        {/* Main nav icons */}
-        <nav className="flex-1 py-2 flex flex-col gap-0.5 px-1.5 overflow-hidden">
-          {nav.map((item) => {
-            const active = isActive(item.href);
-            return (
-              <Link
-                prefetch={false}
-                key={item.href}
-                href={item.href}
-                aria-label={item.label}
-                aria-current={active ? "page" : undefined}
-                data-tour={item.tour}
-                title={!hovered ? item.label : undefined}
-                className={`flex items-center justify-center h-9 rounded-lg transition-colors ${
-                  active
-                    ? "text-base-content"
-                    : "text-base-content/70 hover:text-base-content hover:bg-base-300/40"
-                }`}
-              >
-                <span
-                  className="w-6 h-6 rounded-md flex items-center justify-center"
-                  style={{ background: active ? `${item.color}22` : "transparent" }}
-                >
-                  <item.icon size={14} style={{ color: active ? item.color : "currentColor" }} />
-                </span>
-              </Link>
-            );
-          })}
-        </nav>
-
-        {/* Update dot */}
-        {updateAvailable && (
-          <div className="flex justify-center mb-2" title={`v${latestVersion} available`}>
-            <RiArrowUpCircleLine size={15} className="text-warning" />
-          </div>
-        )}
-
-        {/* Bottom icons */}
-        <div className="pb-3 border-t border-base-300/40 pt-3 flex flex-col gap-0.5 px-1.5">
-          <div className="relative" ref={helpRef}>
-            <button
-              onClick={() => setHelpOpen((v) => !v)}
-              aria-label="Help"
-              aria-expanded={helpOpen}
-              title={!hovered ? "Help" : undefined}
-              className={`flex items-center justify-center h-9 rounded-lg transition-colors w-full ${
-                helpOpen ? "text-base-content bg-base-300/40" : "text-base-content/70 hover:text-base-content hover:bg-base-300/40"
-              }`}
-            >
-              <span className="w-6 h-6 rounded-md flex items-center justify-center">
-                <RiQuestionLine size={14} />
-              </span>
-            </button>
-            {helpOpen && (
-              <div
-                className="absolute left-11 bottom-0 w-48 bg-base-200 border border-base-300/50 rounded-xl shadow-xl py-1.5 flex flex-col z-30"
-              >
-                {tourPage && (
-                  <button
-                    data-pilot-off=""
-                    onClick={() => { replayPageTour(tourPage); setHelpOpen(false); }}
-                    className="flex items-center gap-2.5 px-3 py-2 text-sm text-base-content/70 hover:text-base-content hover:bg-base-300/40 transition-colors text-left"
-                  >
-                    <RiCompassLine size={14} className="text-base-content/70 shrink-0" />
-                    Replay this page&apos;s tour
-                  </button>
-                )}
-                <a
-                  href={LEARNING_PLAYLIST_URL}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  onClick={() => setHelpOpen(false)}
-                  className="flex items-center gap-2.5 px-3 py-2 text-sm text-base-content/70 hover:text-base-content hover:bg-base-300/40 transition-colors"
-                >
-                  <RiPlayCircleLine size={14} className="text-base-content/70 shrink-0" />
-                  Learning resources
-                </a>
-              </div>
-            )}
-          </div>
-          {(() => {
-            const active = isActive("/settings");
-            return (
-              <Link
-                prefetch={false}
-                href="/settings"
-                aria-label="Settings"
-                data-tour="nav-settings"
-                title={!hovered ? "Settings" : undefined}
-                className={`flex items-center justify-center h-9 rounded-lg transition-colors ${
-                  active
-                    ? "text-base-content"
-                    : "text-base-content/70 hover:text-base-content hover:bg-base-300/40"
-                }`}
-              >
-                <span
-                  className="w-6 h-6 rounded-md flex items-center justify-center"
-                  style={{ background: active ? "#47556922" : "transparent" }}
-                >
-                  <RiUserSettingsLine size={14} style={{ color: active ? "#475569" : "currentColor" }} />
-                </span>
-              </Link>
-            );
-          })()}
-          <button
-            onClick={() => signOut({ callbackUrl: linkiPath("/login") })}
-            aria-label="Sign out"
-            title={!hovered ? "Sign out" : undefined}
-            className="flex items-center justify-center h-9 rounded-lg text-base-content/70 hover:text-error hover:bg-error/5 transition-colors"
-          >
-            <span className="w-6 h-6 rounded-md flex items-center justify-center">
-              <RiLogoutBoxLine size={14} />
-            </span>
-          </button>
-        </div>
+    <aside ref={aside} className={`fixed inset-y-0 left-0 z-20 flex flex-col bg-base-200 border-r border-base-300 lg:w-52 ${open ? "w-52 shadow-xl" : "w-13"}`}>
+      <div className="shrink-0 h-13 flex items-center gap-2.5 px-3.5 border-b border-base-300">
+        <Image src={linkiPath("/logo_linki.png")} alt="" width={22} height={22} className="rounded-md" />
+        <span className={`font-semibold text-sm ${label}`}>Linki</span>
       </div>
 
-      {/* Hover label panel — overlay, slides in */}
-      <div
-        inert={!hovered}
-        className={`absolute left-13 top-0 h-full w-44 bg-base-200 border-r border-base-300/40 shadow-xl flex flex-col transition-all duration-150 ${
-          hovered && !tabHover ? "opacity-100 translate-x-0 pointer-events-auto" : "opacity-0 -translate-x-2 pointer-events-none"
-        }`}
-        style={{ borderRadius: "0 12px 12px 0" }}
-      >
-        {/* Logo area */}
-        <div className="shrink-0 h-13 flex items-center px-4 border-b border-base-300/40">
-          <span className="text-base-content font-semibold text-sm tracking-wide">Linki</span>
-        </div>
+      <nav aria-label="Main" className="flex-1 min-h-0 overflow-y-auto px-1.5 py-2 flex flex-col gap-0.5">
+        <button type="button" className={`${ROW} ${QUIET} lg:hidden`} aria-label="Menu" aria-expanded={open} onClick={() => setOpen(v => !v)}>
+          <RiMenuLine size={16} className="shrink-0" /><span className={label}>Close menu</span>
+        </button>
+        {heading("Leads")}
+        {LEADS.map(item)}
+        {heading("Outreach")}
+        {[...OUTREACH, ...(router.pathname.startsWith("/dialer") ? CALLS : []), ...(hasPremium ? [TODOS] : [])].map(item)}
+      </nav>
 
-        {/* Nav labels */}
-        {tabs.length > 0 && (
-          <p className="px-5 pt-3 text-[11px] uppercase tracking-wider text-base-content/70">{TABS.find((t) => t.key === tab)?.title}</p>
-        )}
-        <nav className="flex-1 py-2 flex flex-col gap-0.5 px-2 overflow-hidden">
-          {nav.map((item) => {
-            const active = isActive(item.href);
-            return (
-              <Link
-                prefetch={false}
-                key={item.href}
-                href={item.href}
-                className={`relative flex items-center gap-2.5 px-3 h-9 rounded-lg text-sm transition-colors ${
-                  active
-                    ? "bg-base-300 text-base-content"
-                    : "text-base-content/70 hover:text-base-content/80 hover:bg-base-300/40"
-                }`}
-              >
-                {active && (
-                  <span
-                    className="absolute left-0 top-1/2 -translate-y-1/2 w-0.5 h-5 rounded-r-full"
-                    style={{ background: item.color }}
-                  />
-                )}
-                {item.label}
-              </Link>
-            );
-          })}
-        </nav>
-
-        {/* Update banner */}
-        {updateAvailable && (
-          <div className="mx-2 mb-2 px-3 py-2 rounded-lg bg-warning/10 border border-warning/20">
-            <div className="flex items-center gap-1.5 text-warning text-xs font-medium mb-0.5">
-              <RiArrowUpCircleLine size={13} />
-              Update available
-            </div>
-            <p className="text-warning text-[11px] leading-snug">
-              v{latestVersion} is out.
-            </p>
-          </div>
-        )}
-
-        {/* Settings + signout labels */}
-        <div className="pb-3 border-t border-base-300/40 pt-3 flex flex-col gap-0.5 px-2">
-          {(() => {
-            const active = isActive("/settings");
-            return (
-              <Link
-                prefetch={false}
-                href="/settings"
-                className={`relative flex items-center gap-2.5 px-3 h-9 rounded-lg text-sm transition-colors ${
-                  active
-                    ? "bg-base-300 text-base-content"
-                    : "text-base-content/70 hover:text-base-content/80 hover:bg-base-300/40"
-                }`}
-              >
-                {active && (
-                  <span
-                    className="absolute left-0 top-1/2 -translate-y-1/2 w-0.5 h-5 rounded-r-full"
-                    style={{ background: "#475569" }}
-                  />
-                )}
-                Settings
-              </Link>
-            );
-          })()}
-          <button
-            onClick={() => signOut({ callbackUrl: linkiPath("/login") })}
-            className="flex items-center gap-2.5 px-3 h-9 rounded-lg text-sm text-base-content/70 hover:text-error hover:bg-error/5 transition-colors w-full text-left"
-          >
-            Sign out
+      <div className="shrink-0 px-1.5 py-2 border-t border-base-300 flex flex-col gap-0.5">
+        {MANAGE.map(item)}
+        <div className="relative" ref={helpRef}>
+          <button type="button" className={`${ROW} ${QUIET}`} aria-label="Help" title="Help" aria-expanded={helpOpen} onClick={() => setHelpOpen(v => !v)}>
+            <RiQuestionLine size={16} className="shrink-0" /><span className={label}>Help</span>
           </button>
-        </div>
-
-        {/* Version + branding */}
-        <div className="px-4 py-3 border-t border-base-300/40">
-          {currentVersion && (
-            <p className="text-[11px] text-base-content/70 mb-0.5">v{currentVersion}</p>
+          {helpOpen && (
+            <div className="absolute left-full bottom-0 ml-2 w-52 bg-base-200 border border-base-300 rounded-xl shadow-xl p-1.5 z-30">
+              {tourPage && (
+                <button type="button" data-pilot-off="" className={`${ROW} ${QUIET}`} onClick={() => { replayPageTour(tourPage); setHelpOpen(false); }}>
+                  <RiCompassLine size={16} className="shrink-0" /> Replay this page&apos;s tour
+                </button>
+              )}
+              <a href={LEARNING_PLAYLIST_URL} target="_blank" rel="noopener noreferrer" className={`${ROW} ${QUIET}`} onClick={() => setHelpOpen(false)}>
+                <RiPlayCircleLine size={16} className="shrink-0" /> Learning resources
+              </a>
+            </div>
           )}
-          <a
-            href="https://opsily.com?utm_source=linki&utm_medium=app&utm_campaign=sidebar"
-            target="_blank"
-            rel="noopener noreferrer"
-            className="text-[11px] text-base-content/70 hover:text-base-content transition-colors"
-          >
-            Built by opsily.com
-          </a>
+        </div>
+        <button type="button" className={`${ROW} text-base-content/70 hover:text-error hover:bg-error/5`} aria-label="Sign out" title="Sign out" onClick={() => signOut({ callbackUrl: linkiPath("/login") })}>
+          <RiLogoutBoxLine size={16} className="shrink-0" /><span className={label}>Sign out</span>
+        </button>
+        <div className={`px-3 pt-2 text-xs text-base-content/70 ${open ? "" : "hidden lg:block"}`}>
+          {update.latest && <p className="flex items-center gap-1 text-warning"><RiArrowUpCircleLine size={14} /> v{update.latest} is out</p>}
+          {update.current && <p>v{update.current}</p>}
+          <a href="https://opsily.com?utm_source=linki&utm_medium=app&utm_campaign=sidebar" target="_blank" rel="noopener noreferrer" className="hover:text-base-content">Built by opsily.com</a>
         </div>
       </div>
     </aside>
   );
 }
-

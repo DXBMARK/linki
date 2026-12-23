@@ -77,11 +77,13 @@ try {
 
   await page.goto(base + "/setup"); await page.getByText("This pilot covers 3 approved contacts.").waitFor();
   await page.goto(base + "/lists/uk");
-  const choose = async names => { for (const name of names) await page.getByRole("checkbox", { name: `Select ${name}` }).check(); await page.getByRole("button", { name: "Enrich selected" }).click(); };
+  const choose = async names => { for (const name of names) await page.getByRole("checkbox", { name: `Select ${name}` }).check(); await page.getByRole("button", { name: `Find emails for ${names.length}`, exact: true }).click(); };
   await choose(["Lee Fourth"]); await page.getByText("Not one of the contacts approved for this pilot.").waitFor();
-  assert.ok(await page.getByRole("button", { name: /^Find/ }).isDisabled(), "a contact outside the pilot cannot be started"); await page.getByRole("dialog").getByRole("button", { name: "Cancel" }).click();
-  await page.getByRole("checkbox", { name: "Select Lee Fourth" }).uncheck();
-  await choose(["Ada Byrne", "Zoë O'Neil", "Omar Haddad"]);
+  assert.ok(await page.getByRole("dialog").getByRole("button", { name: /^Find/ }).isDisabled(), "a contact outside the pilot cannot be started"); await page.getByRole("dialog").getByRole("button", { name: "Cancel" }).click();
+  // From the dashboard in one step: whoever may be looked up is already chosen, and a reload does not open it again.
+  await page.goto(base + "/lists/uk"); await page.goto(base + "/"); await page.getByRole("link", { name: /^Find emails for/ }).click();
+  await page.getByRole("dialog").getByText("Ada Byrne").waitFor(); assert.equal(await page.getByRole("dialog").getByText("Lee Fourth").count(), 0);
+  await page.waitForURL(url => url.pathname.endsWith("/lists/uk") && url.search === "");
   const websites = page.getByRole("dialog").getByLabel("Company website"); await websites.nth(2).waitFor(); assert.equal(await websites.count(), 3);
   assert.equal(await page.getByText("Enter the company's website.").count(), 3);
   for (let i = 0; i < 3; i++) await websites.nth(i).fill(i ? "acme.co.uk" : "https://www.old-name.co.uk/team");
@@ -103,6 +105,8 @@ try {
   assert.match(shown[0], /Ada Byrne.*Verified ada\.byrne@acme\.co\.uk/); assert.match(shown[1], /Zoë O'Neil.*Candidate, not verified zoneil@acme\.co\.uk/); assert.match(shown[2], /Omar Haddad.*Needs review The website acme\.co\.uk does not name Northwind Capital/);
   await page.reload(); assert.deepEqual(await seen(), shown, "the same after a reload");
   await shot("results");
+  await page.getByRole("button", { name: "Find emails", exact: true }).click(); await page.getByText("Nobody in this list is waiting for a lookup.").waitFor();
+  assert.equal(await page.getByRole("dialog").count(), 0, "the pilot contacts are not looked up again by accident");
   console.log("ok three outcomes, kept after a reload");
 
   const id = db.prepare("SELECT id FROM enrichment_jobs").get().id;

@@ -2,6 +2,7 @@ import { linkiFetch, linkiPath, managementOnlyUi } from "@/lib/app-path";
 import { useLinkedInAutomation } from "@/lib/use-linkedin-automation";
 import { LinkedInSessionModal } from "@/components/settings/LinkedInSessionModal";
 import Head from "next/head";
+import Link from "next/link";
 import { useState, useEffect, useSyncExternalStore, useRef } from "react";
 import { useRouter } from "next/router";
 import { GetServerSideProps } from "next";
@@ -356,7 +357,7 @@ function LinkedInTab({ initialAccounts }: { initialAccounts: LiAccount[] }) {
       {router.query.linkedin === "denied" && <p role="alert" className="text-warning text-sm mb-3">LinkedIn sign-in was canceled or denied.</p>}
       {router.query.linkedin === "failed" && <p role="alert" className="text-error text-sm mb-3">LinkedIn sign-in could not be verified. No session was marked authenticated. {typeof router.query.reason === "string" && /^[a-z_]{1,40}$/.test(router.query.reason) && <span>Reason: {router.query.reason}</span>}</p>}
       <div className="flex flex-wrap items-center justify-between gap-2 mb-4">
-        <p className="text-sm text-base-content/70">LinkedIn accounts · connect a session for Sales Navigator, sync and campaigns</p>
+        <p className="text-sm text-base-content/70">LinkedIn accounts and their daily limits. <Link href="/setup" className="link link-primary">Setup</Link> shows whether this browser can read LinkedIn.</p>
         <button
           className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-sm font-medium bg-primary text-primary-content hover:bg-primary/90 transition-colors"
           onClick={openCreate}
@@ -389,7 +390,7 @@ function LinkedInTab({ initialAccounts }: { initialAccounts: LiAccount[] }) {
                     <span className="w-1.5 h-1.5 rounded-full bg-warning animate-pulse" /> In use
                   </span>
                 ) : null}
-                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-xs font-medium bg-base-300 text-base-content/70">
+                <span data-pilot-off="" className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-xs font-medium bg-base-300 text-base-content/70">
                   {a.is_authenticated ? "Session saved" : "No session"}
                 </span>
                 {officialStatus?.receipts.some(r => r.account_id === a.id) && <span className="text-xs text-success" title="Historical sign-in receipt; no active API access established">Official sign-in recorded</span>}

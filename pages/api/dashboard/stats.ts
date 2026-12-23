@@ -34,6 +34,7 @@ export default function handler(req: NextApiRequest, res: NextApiResponse) {
       const totals = db.prepare(`
         SELECT
           (SELECT COUNT(*) FROM targets WHERE ${ACTIVE}) AS total_targets,
+          (SELECT COUNT(DISTINCT target_id) FROM logs WHERE message LIKE 'Visited%') AS profiles_visited,
           (SELECT COUNT(*) FROM targets WHERE ${ACTIVE} AND connection_requested_at IS NOT NULL) AS connections_requested,
           (SELECT COUNT(*) FROM targets WHERE ${ACTIVE} AND connected_at IS NOT NULL) AS connected,
           (SELECT COUNT(*) FROM targets WHERE ${ACTIVE} AND message_sent_at IS NOT NULL) AS messages_sent,
@@ -88,6 +89,10 @@ export default function handler(req: NextApiRequest, res: NextApiResponse) {
 
         (SELECT COUNT(DISTINCT target_id) FROM logs
           WHERE run_id IN (${runsSubquery})
+            AND message LIKE 'Visited%') AS profiles_visited,
+
+        (SELECT COUNT(DISTINCT target_id) FROM logs
+          WHERE run_id IN (${runsSubquery})
             AND message LIKE 'Connection request sent%') AS connections_requested,
 
         (SELECT COUNT(DISTINCT l.target_id) FROM logs l
@@ -125,6 +130,7 @@ export default function handler(req: NextApiRequest, res: NextApiResponse) {
             AND t.email_replied_at IS NOT NULL) AS email_replies
     `).get(
       runsArg,  // SCOPED_TARGETS
+      runsArg,  // profiles_visited
       runsArg,  // connections_requested
       runsArg,  // connected
       runsArg,  // messages_sent

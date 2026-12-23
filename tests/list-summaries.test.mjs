@@ -9,6 +9,8 @@ test('list summary counts membership once and chooses one deterministic active c
     db.exec(`
       CREATE TABLE lists(id TEXT PRIMARY KEY,name TEXT,created_at TEXT);
       CREATE TABLE list_targets(list_id TEXT,target_id TEXT,PRIMARY KEY(list_id,target_id));
+      CREATE TABLE targets(id TEXT PRIMARY KEY,email TEXT);
+      INSERT INTO targets VALUES ('one','one@example.invalid'),('two',''),('three',NULL);
       CREATE TABLE workflows(id TEXT PRIMARY KEY,name TEXT);
       CREATE TABLE runs(id TEXT PRIMARY KEY,list_id TEXT,workflow_id TEXT,status TEXT,created_at TEXT);
       INSERT INTO lists VALUES ('a','A','2026-12-18'),('b','B','2026-12-17');
@@ -20,6 +22,8 @@ test('list summary counts membership once and chooses one deterministic active c
     assert.equal(oldCount,6);
     const [a,b]=getListSummaries(db);
     assert.equal(a.target_count,2);
+    assert.equal(a.email_count,1);
+    assert.equal(b.email_count,0);
     assert.equal(a.active_run_id,'r3');
     assert.equal(a.active_workflow_name,'Running');
     assert.equal(b.target_count,0);

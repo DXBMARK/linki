@@ -24,10 +24,10 @@ function listen(onMessage: (message: Incoming) => void): () => void {
 }
 const tell = (message: object) => window.postMessage({ from: "linki-page", ...message }, window.location.origin);
 
-/** The Linki extension in this browser: undefined while asking, null when it does not answer. `ask` asks again. */
+/** The Linki extension in this browser: undefined while asking, null when it does not answer.
+ * Chrome adds the extension to a page only while the page loads, so `ask` loads the page again. */
 export function useLinkiExtension(): { extension: LinkiExtension | null | undefined; ask: () => void } {
   const [extension, setExtension] = useState<LinkiExtension | null | undefined>(undefined);
-  const [round, setRound] = useState(0);
   useEffect(() => {
     const stop = listen(message => {
       if (message.type === "ready" && typeof message.version === "string") setExtension({ version: message.version, current: message.protocol === EXTENSION_PROTOCOL });
@@ -35,8 +35,8 @@ export function useLinkiExtension(): { extension: LinkiExtension | null | undefi
     tell({ type: "ping" });
     const silent = setTimeout(() => setExtension(known => known ?? null), 1_500);
     return () => { stop(); clearTimeout(silent); };
-  }, [round]);
-  const ask = useCallback(() => { setExtension(undefined); setRound(n => n + 1); }, []);
+  }, []);
+  const ask = useCallback(() => window.location.reload(), []);
   return { extension, ask };
 }
 

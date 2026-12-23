@@ -5,6 +5,7 @@ export function getListSummaries(db: Database.Database) {
   return db.prepare(`
     SELECT l.*,
            (SELECT COUNT(*) FROM list_targets lt WHERE lt.list_id = l.id) AS target_count,
+           (SELECT COUNT(*) FROM list_targets lt JOIN targets t ON t.id = lt.target_id WHERE lt.list_id = l.id AND t.email <> '') AS email_count,
            ar.id AS active_run_id, ar.status AS active_run_status,
            w.name AS active_workflow_name
     FROM lists l
