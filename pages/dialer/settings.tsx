@@ -19,7 +19,7 @@ export default function DialerSettingsPage() {
       <Head><title>Dialer settings — Linki</title></Head>
       <div className="max-w-3xl">
         <h1 className="text-base font-semibold text-base-content tracking-tight">Dialer settings</h1>
-        <p className="text-xs text-base-content/40 mt-1 mb-6">Pick who cheers you on during calls.</p>
+        <p className="text-xs text-base-content/70 mt-1 mb-6">Pick who cheers you on during calls.</p>
         <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
           {CHARACTERS.map((c) => (
             <button
@@ -29,7 +29,7 @@ export default function DialerSettingsPage() {
             >
               <Dialy size={110} character={c.key} mood={sel === c.key ? "cheer" : "idle"} />
               <span className="text-sm font-medium text-base-content">{c.name}</span>
-              <span className="text-[11px] text-base-content/40">{c.tagline}</span>
+              <span className="text-[11px] text-base-content/70">{c.tagline}</span>
             </button>
           ))}
         </div>

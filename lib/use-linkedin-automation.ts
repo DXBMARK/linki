@@ -4,15 +4,28 @@ import { linkiFetch } from "@/lib/app-path";
 /** enabled: this server allows LinkedIn reading. pilot: only what the client pilot covers. */
 export interface ServerMode { enabled: boolean; pilot: boolean }
 
+let known: ServerMode | null = null;
+let asking: Promise<ServerMode | null> | null = null;
+/** Asked once per page load; an answer that failed is asked for again. */
+function askServer(): Promise<ServerMode | null> {
+  asking ??= linkiFetch("/api/linkedin/automation", { cache: "no-store" })
+    .then(async res => {
+      if (!res.ok) return null;
+      const { enabled, pilot } = await res.json();
+      return (known = { enabled: enabled === true, pilot: pilot === true });
+    })
+    .catch(() => null)
+    .finally(() => { asking = null; });
+  return asking;
+}
+
 /** What this server allows. Null until it answers. */
 export function useServerMode(): ServerMode | null {
   const [mode, setMode] = useState<ServerMode | null>(null);
   useEffect(() => {
-    const controller = new AbortController();
-    void linkiFetch("/api/linkedin/automation", { cache: "no-store", signal: controller.signal })
-      .then(async res => { if (res.ok) { const { enabled, pilot } = await res.json(); setMode({ enabled: enabled === true, pilot: pilot === true }); } })
-      .catch(() => {});
-    return () => controller.abort();
+    let shown = true;
+    void (known ? Promise.resolve(known) : askServer()).then(answer => { if (shown && answer) setMode(answer); });
+    return () => { shown = false; };
   }, []);
   return mode;
 }

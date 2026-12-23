@@ -22,7 +22,7 @@ export const OUTCOMES = [
   { key: "no_answer", label: "No answer", emoji: "📵", cls: "bg-warning/10 text-warning border-warning/25 hover:bg-warning/20" },
   { key: "voicemail", label: "Voicemail", emoji: "📼", cls: "bg-info/10 text-info border-info/25 hover:bg-info/20" },
   { key: "callback", label: "Call back", emoji: "⏰", cls: "bg-primary/10 text-primary border-primary/25 hover:bg-primary/20" },
-  { key: "not_interested", label: "Not interested", emoji: "🙅", cls: "bg-base-300/60 text-base-content/60 border-base-300 hover:bg-base-300" },
+  { key: "not_interested", label: "Not interested", emoji: "🙅", cls: "bg-base-300/60 text-base-content/70 border-base-300 hover:bg-base-300" },
   { key: "wrong_number", label: "Wrong number", emoji: "🔀", cls: "bg-error/10 text-error border-error/25 hover:bg-error/20" },
 ] as const;
 

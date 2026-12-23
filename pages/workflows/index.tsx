@@ -49,13 +49,13 @@ interface WorkflowCard {
 }
 
 const CARD_COLORS = [
-  { bg: "bg-blue-500/10", border: "border-blue-500/20", icon: "text-blue-400" },
-  { bg: "bg-violet-500/10", border: "border-violet-500/20", icon: "text-violet-400" },
-  { bg: "bg-emerald-500/10", border: "border-emerald-500/20", icon: "text-emerald-400" },
-  { bg: "bg-orange-500/10", border: "border-orange-500/20", icon: "text-orange-400" },
-  { bg: "bg-pink-500/10", border: "border-pink-500/20", icon: "text-pink-400" },
+  { bg: "bg-blue-500/10", border: "border-blue-500/20", icon: "text-blue-700" },
+  { bg: "bg-violet-500/10", border: "border-violet-500/20", icon: "text-violet-700" },
+  { bg: "bg-emerald-500/10", border: "border-emerald-500/20", icon: "text-emerald-700" },
+  { bg: "bg-orange-500/10", border: "border-orange-500/20", icon: "text-orange-700" },
+  { bg: "bg-pink-500/10", border: "border-pink-500/20", icon: "text-pink-700" },
   { bg: "bg-cyan-500/10", border: "border-cyan-500/20", icon: "text-cyan-400" },
-  { bg: "bg-amber-500/10", border: "border-amber-500/20", icon: "text-amber-400" },
+  { bg: "bg-amber-500/10", border: "border-amber-500/20", icon: "text-amber-700" },
   { bg: "bg-rose-500/10", border: "border-rose-500/20", icon: "text-rose-400" },
 ];
 
@@ -225,7 +225,7 @@ export default function WorkflowsPage({ initialWorkflows }: { initialWorkflows: 
       <div className="flex items-center justify-between mb-6">
         <div>
           <h1 className="text-xl font-semibold">Campaigns</h1>
-          <p className="text-base-content/50 text-sm mt-0.5">Your outreach sequences</p>
+          <p className="text-base-content/70 text-sm mt-0.5">Your outreach sequences</p>
         </div>
         <button
           data-tour="workflows-new"
@@ -237,14 +237,14 @@ export default function WorkflowsPage({ initialWorkflows }: { initialWorkflows: 
       </div>
 
       {workflows.length === 0 ? (
-        <div className="text-center py-20 border border-dashed border-base-300/60 rounded-xl text-base-content/30 text-sm">
+        <div className="text-center py-20 border border-dashed border-base-300/60 rounded-xl text-base-content/70 text-sm">
           No campaigns yet. Create one to start your outreach.
         </div>
       ) : (
         <>
         {/* Active campaigns */}
         {activeWorkflows.length === 0 ? (
-          <div className="text-center py-12 border border-dashed border-base-300/60 rounded-xl text-base-content/30 text-sm mb-4">
+          <div className="text-center py-12 border border-dashed border-base-300/60 rounded-xl text-base-content/70 text-sm mb-4">
             No active campaigns. Create one or restore from the archive below.
           </div>
         ) : (
@@ -302,8 +302,8 @@ export default function WorkflowsPage({ initialWorkflows }: { initialWorkflows: 
                           const StepIcon = STEP_ICON[type] ?? RiEyeLine;
                           return (
                             <span key={i} className="flex items-center gap-1">
-                              {i > 0 && <RiArrowRightLine size={9} className="text-base-content/25" />}
-                              <span className="inline-flex items-center gap-1 text-xs text-base-content/40">
+                              {i > 0 && <RiArrowRightLine size={9} className="text-base-content/70" />}
+                              <span className="inline-flex items-center gap-1 text-xs text-base-content/70">
                                 <StepIcon size={11} />
                                 {STEP_LABEL[type] ?? type}
                               </span>
@@ -313,7 +313,7 @@ export default function WorkflowsPage({ initialWorkflows }: { initialWorkflows: 
                       </div>
                     )}
                     {actionSteps.length === 0 && (
-                      <p className="text-xs text-base-content/30">No steps configured</p>
+                      <p className="text-xs text-base-content/70">No steps configured</p>
                     )}
                   </div>
                 </div>
@@ -321,7 +321,7 @@ export default function WorkflowsPage({ initialWorkflows }: { initialWorkflows: 
                 {/* Progress */}
                 {w.total_prospects > 0 ? (
                   <div className="flex flex-col gap-1.5">
-                    <div className="flex items-center justify-between text-xs text-base-content/50">
+                    <div className="flex items-center justify-between text-xs text-base-content/70">
                       <span>{w.completed_prospects} / {w.total_prospects} prospects done</span>
                       <span>{progress}%</span>
                     </div>
@@ -329,14 +329,14 @@ export default function WorkflowsPage({ initialWorkflows }: { initialWorkflows: 
                       <div className="h-full rounded-full bg-primary transition-all" style={{ width: `${progress}%` }} />
                     </div>
                     {(w.connections_sent > 0 || acceptanceRate !== null) && (
-                      <div className="flex items-center gap-3 text-xs text-base-content/35 mt-0.5">
+                      <div className="flex items-center gap-3 text-xs text-base-content/70 mt-0.5">
                         {w.connections_sent > 0 && <span>{w.connections_sent} connected</span>}
                         {acceptanceRate !== null && <span className="text-success">{acceptanceRate}% accepted</span>}
                       </div>
                     )}
                   </div>
                 ) : (
-                  <p className="text-xs text-base-content/30">No prospects enrolled yet</p>
+                  <p className="text-xs text-base-content/70">No prospects enrolled yet</p>
                 )}
 
                 {/* Footer */}
@@ -344,7 +344,7 @@ export default function WorkflowsPage({ initialWorkflows }: { initialWorkflows: 
                   className="flex items-center justify-between pt-1 border-t border-base-300/30"
                   onClick={(e) => e.stopPropagation()}
                 >
-                  <span className="text-xs text-base-content/30">
+                  <span className="text-xs text-base-content/70">
                     {w.action_step_count} step{w.action_step_count !== 1 ? "s" : ""}
                   </span>
                   <div className="flex items-center gap-1.5">
@@ -366,19 +366,19 @@ export default function WorkflowsPage({ initialWorkflows }: { initialWorkflows: 
                     )}
                     <button
                       title="Duplicate workflow"
-                      className="inline-flex items-center p-1.5 rounded-md text-xs bg-base-300/60 text-base-content/50 border border-base-300/50 hover:bg-base-300 hover:text-base-content transition-colors"
+                      className="inline-flex items-center p-1.5 rounded-md text-xs bg-base-300/60 text-base-content/70 border border-base-300/50 hover:bg-base-300 hover:text-base-content transition-colors"
                       onClick={() => duplicateWorkflow(w.id, w.name)}
                     >
                       <RiFileCopyLine size={12} />
                     </button>
                     <button
                       title="Archive"
-                      className="inline-flex items-center p-1.5 rounded-md text-xs bg-base-300/60 text-base-content/50 border border-base-300/50 hover:bg-base-300 hover:text-base-content transition-colors"
+                      className="inline-flex items-center p-1.5 rounded-md text-xs bg-base-300/60 text-base-content/70 border border-base-300/50 hover:bg-base-300 hover:text-base-content transition-colors"
                       onClick={() => toggleArchive(w.id, true)}
                     >
                       <RiArchiveLine size={12} />
                     </button>
-                    <button
+                    <button aria-label="Delete"
                       className="inline-flex items-center p-1.5 rounded-md text-xs bg-error/10 text-error border border-error/20 hover:bg-error/20 transition-colors"
                       onClick={() => setDeleteId(w.id)}
                     >
@@ -396,7 +396,7 @@ export default function WorkflowsPage({ initialWorkflows }: { initialWorkflows: 
         {archivedWorkflows.length > 0 && (
           <div className="mt-2">
             <button
-              className="flex items-center gap-2 text-xs text-base-content/40 hover:text-base-content/60 transition-colors mb-3 group"
+              className="flex items-center gap-2 text-xs text-base-content/70 hover:text-base-content transition-colors mb-3 group"
               onClick={() => setArchivedOpen((v) => !v)}
             >
               <RiArrowDownSLine
@@ -415,24 +415,24 @@ export default function WorkflowsPage({ initialWorkflows }: { initialWorkflows: 
                   return (
                     <div
                       key={w.id}
-                      className="bg-base-200/50 border border-base-300/30 rounded-xl p-4 opacity-60 hover:opacity-80 transition-opacity flex items-center gap-3"
+                      className="bg-base-200/50 border border-base-300/30 rounded-xl p-4 border-dashed flex items-center gap-3"
                     >
                       <div className={`w-8 h-8 rounded-lg flex items-center justify-center shrink-0 border ${style.bg} ${style.border}`}>
                         <Icon size={15} className={style.icon} />
                       </div>
                       <div className="flex-1 min-w-0">
                         <p className="text-sm font-medium truncate">{w.name}</p>
-                        <p className="text-xs text-base-content/30">{w.action_step_count} steps · {w.total_prospects} prospects</p>
+                        <p className="text-xs text-base-content/70">{w.action_step_count} steps · {w.total_prospects} prospects</p>
                       </div>
                       <div className="flex items-center gap-1 shrink-0">
                         <button
                           title="Restore"
-                          className="inline-flex items-center p-1.5 rounded-md text-xs bg-base-300/60 text-base-content/50 border border-base-300/50 hover:bg-base-300 hover:text-base-content transition-colors"
+                          className="inline-flex items-center p-1.5 rounded-md text-xs bg-base-300/60 text-base-content/70 border border-base-300/50 hover:bg-base-300 hover:text-base-content transition-colors"
                           onClick={() => toggleArchive(w.id, false)}
                         >
                           <RiInboxUnarchiveLine size={12} />
                         </button>
-                        <button
+                        <button aria-label="Delete"
                           className="inline-flex items-center p-1.5 rounded-md text-xs bg-error/10 text-error border border-error/20 hover:bg-error/20 transition-colors"
                           onClick={() => setDeleteId(w.id)}
                         >
@@ -456,7 +456,7 @@ export default function WorkflowsPage({ initialWorkflows }: { initialWorkflows: 
             <h3 className="font-semibold text-base mb-4">New Campaign</h3>
             <form onSubmit={createWorkflow} className="flex flex-col gap-3">
               <div>
-                <label className="label text-xs text-base-content/50 pb-1">Campaign name</label>
+                <label className="label text-xs text-base-content/70 pb-1">Campaign name</label>
                 <input
                   className="input input-bordered input-sm w-full bg-base-300/50"
                   placeholder="e.g. SaaS Founders Q1"
@@ -467,7 +467,7 @@ export default function WorkflowsPage({ initialWorkflows }: { initialWorkflows: 
                 />
               </div>
               <div>
-                <label className="label text-xs text-base-content/50 pb-1">Description (optional)</label>
+                <label className="label text-xs text-base-content/70 pb-1">Description (optional)</label>
                 <input
                   className="input input-bordered input-sm w-full bg-base-300/50"
                   placeholder="e.g. Visit → Connect → Message after 2 days"
@@ -476,7 +476,7 @@ export default function WorkflowsPage({ initialWorkflows }: { initialWorkflows: 
                 />
               </div>
               <div className="modal-action mt-2">
-                <button type="button" className="px-4 py-1.5 rounded-lg text-sm text-base-content/60 hover:text-base-content hover:bg-base-300 transition-colors" onClick={() => setShowModal(false)}>
+                <button type="button" className="px-4 py-1.5 rounded-lg text-sm text-base-content/70 hover:text-base-content hover:bg-base-300 transition-colors" onClick={() => setShowModal(false)}>
                   Cancel
                 </button>
                 <button type="submit" className="inline-flex items-center gap-1.5 px-4 py-1.5 rounded-lg text-sm font-medium bg-primary text-primary-content hover:bg-primary/90 transition-colors disabled:opacity-50" disabled={loading}>
@@ -494,11 +494,11 @@ export default function WorkflowsPage({ initialWorkflows }: { initialWorkflows: 
         <div className="modal modal-open">
           <div className="modal-box bg-base-200 border border-base-300/50 max-w-sm">
             <h3 className="font-semibold text-base mb-2">Delete campaign?</h3>
-            <p className="text-sm text-base-content/60 mb-4">
+            <p className="text-sm text-base-content/70 mb-4">
               This will permanently delete the campaign and all its history. Cannot be undone.
             </p>
             <div className="modal-action">
-              <button className="px-4 py-1.5 rounded-lg text-sm text-base-content/60 hover:text-base-content hover:bg-base-300 transition-colors" onClick={() => setDeleteId(null)}>Cancel</button>
+              <button className="px-4 py-1.5 rounded-lg text-sm text-base-content/70 hover:text-base-content hover:bg-base-300 transition-colors" onClick={() => setDeleteId(null)}>Cancel</button>
               <button className="px-4 py-1.5 rounded-lg text-sm font-medium bg-error/15 text-error border border-error/25 hover:bg-error/25 transition-colors" onClick={() => deleteWorkflow(deleteId)}>Delete</button>
             </div>
           </div>

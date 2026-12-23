@@ -65,7 +65,7 @@ function Field({ label, value }: { label: string; value: React.ReactNode }) {
   if (!value) return null;
   return (
     <div>
-      <p className="text-[11px] text-base-content/40 uppercase tracking-wide mb-0.5">{label}</p>
+      <p className="text-[11px] text-base-content/70 uppercase tracking-wide mb-0.5">{label}</p>
       <div className="text-sm text-base-content/80">{value}</div>
     </div>
   );
@@ -81,10 +81,10 @@ export default function CompanyDetailPage({ company }: { company: Company }) {
       <div className="max-w-2xl">
         {/* Back */}
         <div className="flex items-center gap-3 mb-6">
-          <Link href="/companies" className="inline-flex items-center justify-center w-8 h-8 rounded-lg text-base-content/50 hover:text-base-content hover:bg-base-300/50 transition-colors">
+          <Link href="/companies" aria-label="Back to companies" className="inline-flex items-center justify-center w-8 h-8 rounded-lg text-base-content/70 hover:text-base-content hover:bg-base-300/50 transition-colors">
             <RiArrowLeftLine size={16} />
           </Link>
-          <span className="text-base-content/40 text-sm">Companies</span>
+          <span className="text-base-content/70 text-sm">Companies</span>
         </div>
 
         {/* Header */}
@@ -92,14 +92,14 @@ export default function CompanyDetailPage({ company }: { company: Company }) {
           <div className="flex items-start justify-between gap-4">
             <div className="flex items-start gap-3 flex-1">
               <div className="w-10 h-10 rounded-lg bg-base-300 flex items-center justify-center shrink-0 mt-0.5">
-                <RiBuildingLine size={16} className="text-base-content/40" />
+                <RiBuildingLine size={16} className="text-base-content/70" />
               </div>
               <div>
                 <h1 className="text-xl font-semibold">{company.name}</h1>
                 <div className="flex flex-wrap gap-x-3 gap-y-0.5 mt-1">
-                  {company.industry && <span className="text-sm text-base-content/50">{company.industry}</span>}
+                  {company.industry && <span className="text-sm text-base-content/70">{company.industry}</span>}
                   {company.location && (
-                    <span className="text-sm text-base-content/40 flex items-center gap-1">
+                    <span className="text-sm text-base-content/70 flex items-center gap-1">
                       <RiMapPinLine size={12} /> {company.location}
                     </span>
                   )}
@@ -107,26 +107,26 @@ export default function CompanyDetailPage({ company }: { company: Company }) {
                 <div className="flex flex-wrap gap-1.5 mt-2">
                   {company.domain && (
                     <a href={`https://${company.domain}`} target="_blank" rel="noopener noreferrer"
-                      className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md text-xs bg-base-300 text-base-content/60 hover:text-base-content hover:bg-base-300/80 transition-colors">
+                      className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md text-xs bg-base-300 text-base-content/70 hover:text-base-content hover:bg-base-300/80 transition-colors">
                       <RiGlobalLine size={12} /> {company.domain}
                     </a>
                   )}
                   {company.linkedin_url && (
                     <a href={company.linkedin_url} target="_blank" rel="noopener noreferrer"
-                      className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md text-xs bg-base-300 text-base-content/60 hover:text-base-content hover:bg-base-300/80 transition-colors">
+                      className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md text-xs bg-base-300 text-base-content/70 hover:text-base-content hover:bg-base-300/80 transition-colors">
                       <RiLinkedinBoxLine size={12} /> LinkedIn
                     </a>
                   )}
                   {company.website && company.website !== `https://${company.domain}` && (
                     <a href={company.website} target="_blank" rel="noopener noreferrer"
-                      className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md text-xs bg-base-300 text-base-content/60 hover:text-base-content hover:bg-base-300/80 transition-colors">
+                      className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md text-xs bg-base-300 text-base-content/70 hover:text-base-content hover:bg-base-300/80 transition-colors">
                       <RiExternalLinkLine size={12} /> Website
                     </a>
                   )}
                 </div>
               </div>
             </div>
-            <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md text-xs font-medium bg-base-300 text-base-content/50 shrink-0">
+            <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md text-xs font-medium bg-base-300 text-base-content/70 shrink-0">
               <RiUserLine size={11} /> {company.contacts.length} contacts
             </span>
           </div>
@@ -143,7 +143,7 @@ export default function CompanyDetailPage({ company }: { company: Company }) {
         {/* Description */}
         {company.description && (
           <div className="bg-base-200 border border-base-300/50 rounded-xl p-5 mb-4">
-            <p className="text-[11px] text-base-content/40 uppercase tracking-wide mb-2">About</p>
+            <p className="text-[11px] text-base-content/70 uppercase tracking-wide mb-2">About</p>
             <p className="text-sm text-base-content/70 leading-relaxed whitespace-pre-line">{company.description}</p>
           </div>
         )}
@@ -152,35 +152,35 @@ export default function CompanyDetailPage({ company }: { company: Company }) {
         {(company.employee_count || company.founded_year || company.annual_revenue || company.phone ||
           company.city || company.country || company.technology_names || company.keywords) && (
           <div className="bg-base-200 border border-base-300/50 rounded-xl p-5 mb-4">
-            <p className="text-[11px] text-base-content/40 uppercase tracking-wide mb-3">Details</p>
+            <p className="text-[11px] text-base-content/70 uppercase tracking-wide mb-3">Details</p>
             <div className="grid grid-cols-2 gap-x-6 gap-y-3">
               {company.employee_count && (
                 <div className="flex items-center gap-2 text-sm text-base-content/70">
-                  <RiGroupLine size={13} className="text-base-content/30 shrink-0" />
+                  <RiGroupLine size={13} className="text-base-content/70 shrink-0" />
                   <span>{company.employee_count.toLocaleString()} employees</span>
                 </div>
               )}
               {company.founded_year && (
                 <div className="flex items-center gap-2 text-sm text-base-content/70">
-                  <RiCalendarLine size={13} className="text-base-content/30 shrink-0" />
+                  <RiCalendarLine size={13} className="text-base-content/70 shrink-0" />
                   <span>Founded {company.founded_year}</span>
                 </div>
               )}
               {company.annual_revenue && (
                 <div className="flex items-center gap-2 text-sm text-base-content/70">
-                  <RiMoneyDollarCircleLine size={13} className="text-base-content/30 shrink-0" />
+                  <RiMoneyDollarCircleLine size={13} className="text-base-content/70 shrink-0" />
                   <span>{company.annual_revenue}</span>
                 </div>
               )}
               {company.phone && (
                 <div className="flex items-center gap-2 text-sm text-base-content/70">
-                  <RiPhoneLine size={13} className="text-base-content/30 shrink-0" />
+                  <RiPhoneLine size={13} className="text-base-content/70 shrink-0" />
                   <span>{company.phone}</span>
                 </div>
               )}
               {(company.city || company.country) && (
                 <div className="flex items-center gap-2 text-sm text-base-content/70">
-                  <RiMapPinLine size={13} className="text-base-content/30 shrink-0" />
+                  <RiMapPinLine size={13} className="text-base-content/70 shrink-0" />
                   <span>{[company.city, company.country].filter(Boolean).join(", ")}</span>
                 </div>
               )}
@@ -193,12 +193,12 @@ export default function CompanyDetailPage({ company }: { company: Company }) {
                 return (
                   <div className="mt-4">
                     <div className="flex items-center gap-1.5 mb-2">
-                      <RiCodeBoxLine size={12} className="text-base-content/30" />
-                      <p className="text-[11px] text-base-content/40 uppercase tracking-wide">Tech stack</p>
+                      <RiCodeBoxLine size={12} className="text-base-content/70" />
+                      <p className="text-[11px] text-base-content/70 uppercase tracking-wide">Tech stack</p>
                     </div>
                     <div className="flex flex-wrap gap-1.5">
                       {tech.map(t => (
-                        <span key={t} className="inline-flex items-center px-2 py-0.5 rounded-md text-xs bg-base-300 text-base-content/50">{t}</span>
+                        <span key={t} className="inline-flex items-center px-2 py-0.5 rounded-md text-xs bg-base-300 text-base-content/70">{t}</span>
                       ))}
                     </div>
                   </div>
@@ -213,12 +213,12 @@ export default function CompanyDetailPage({ company }: { company: Company }) {
                 return (
                   <div className="mt-4">
                     <div className="flex items-center gap-1.5 mb-2">
-                      <RiPriceTagLine size={12} className="text-base-content/30" />
-                      <p className="text-[11px] text-base-content/40 uppercase tracking-wide">Keywords</p>
+                      <RiPriceTagLine size={12} className="text-base-content/70" />
+                      <p className="text-[11px] text-base-content/70 uppercase tracking-wide">Keywords</p>
                     </div>
                     <div className="flex flex-wrap gap-1.5">
                       {kw.map(k => (
-                        <span key={k} className="inline-flex items-center px-2 py-0.5 rounded-md text-xs bg-base-300 text-base-content/50">{k}</span>
+                        <span key={k} className="inline-flex items-center px-2 py-0.5 rounded-md text-xs bg-base-300 text-base-content/70">{k}</span>
                       ))}
                     </div>
                   </div>
@@ -231,34 +231,34 @@ export default function CompanyDetailPage({ company }: { company: Company }) {
         {/* Notes */}
         {company.notes && (
           <div className="bg-base-200 border border-base-300/50 rounded-xl p-5 mb-4">
-            <p className="text-[11px] text-base-content/40 uppercase tracking-wide mb-2">Notes</p>
+            <p className="text-[11px] text-base-content/70 uppercase tracking-wide mb-2">Notes</p>
             <p className="text-sm text-base-content/70 leading-relaxed whitespace-pre-line">{company.notes}</p>
           </div>
         )}
 
         {/* Contacts */}
         <div className="bg-base-200 border border-base-300/50 rounded-xl p-5">
-          <p className="text-[11px] text-base-content/40 uppercase tracking-wide mb-3">
+          <p className="text-[11px] text-base-content/70 uppercase tracking-wide mb-3">
             Contacts ({company.contacts.length})
           </p>
           {company.contacts.length === 0 ? (
-            <p className="text-sm text-base-content/30">No contacts linked to this company.</p>
+            <p className="text-sm text-base-content/70">No contacts linked to this company.</p>
           ) : (
             <div className="flex flex-col divide-y divide-base-300/30">
               {company.contacts.map((c) => (
                 <div key={c.id} className="flex items-center justify-between gap-3 py-2.5 first:pt-0 last:pb-0">
                   <div className="flex items-center gap-3 min-w-0">
                     <div className="w-7 h-7 rounded-full bg-base-300 flex items-center justify-center shrink-0">
-                      <RiUserLine size={13} className="text-base-content/40" />
+                      <RiUserLine size={13} className="text-base-content/70" />
                     </div>
                     <div className="min-w-0">
                       <Link href={`/contacts/${c.id}`} className="text-sm font-medium hover:text-primary transition-colors truncate block">
                         {c.full_name ?? "—"}
                       </Link>
                       <div className="flex items-center gap-2 mt-0.5">
-                        {c.title && <span className="text-xs text-base-content/40 truncate">{c.title}</span>}
+                        {c.title && <span className="text-xs text-base-content/70 truncate">{c.title}</span>}
                         {c.seniority && (
-                          <span className="text-[10px] px-1.5 py-0.5 rounded bg-base-300 text-base-content/40 capitalize shrink-0">{c.seniority}</span>
+                          <span className="text-[11px] px-1.5 py-0.5 rounded bg-base-300 text-base-content/70 capitalize shrink-0">{c.seniority}</span>
                         )}
                       </div>
                     </div>
@@ -266,15 +266,15 @@ export default function CompanyDetailPage({ company }: { company: Company }) {
                   <div className="flex items-center gap-2 shrink-0">
                     {c.email && (
                       <a href={`mailto:${c.email}`} title={c.email}
-                        className={c.email_status === "invalid" ? "text-error/60 hover:text-error transition-colors" : "text-success/60 hover:text-success transition-colors"}>
+                        className={c.email_status === "invalid" ? "text-error hover:text-error transition-colors" : "text-success hover:text-success transition-colors"}>
                         <RiMailLine size={14} />
                       </a>
                     )}
                     {c.degree === 1 && (
-                      <span className="text-[10px] px-1.5 py-0.5 rounded bg-success/15 text-success">1st</span>
+                      <span className="text-[11px] px-1.5 py-0.5 rounded bg-success/15 text-success">1st</span>
                     )}
                     {c.linkedin_url && (
-                      <a href={c.linkedin_url} target="_blank" rel="noopener noreferrer" className="text-base-content/30 hover:text-base-content/60 transition-colors">
+                      <a href={c.linkedin_url} aria-label="Open on LinkedIn" target="_blank" rel="noopener noreferrer" className="text-base-content/70 hover:text-base-content transition-colors">
                         <RiExternalLinkLine size={13} />
                       </a>
                     )}

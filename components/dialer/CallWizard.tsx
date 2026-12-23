@@ -143,9 +143,9 @@ export default function CallWizard({ row, stats, logOnly = false, onClose, onDon
         <div className="min-w-0 flex-1">
           <div className="flex items-center gap-2">
             <h2 className="text-base font-semibold text-base-content truncate">{name}</h2>
-            {row.call_attempts > 0 && <span className="text-[10px] px-1.5 py-0.5 rounded-md bg-base-300 text-base-content/50">{row.call_attempts}× tried</span>}
+            {row.call_attempts > 0 && <span className="text-[11px] px-1.5 py-0.5 rounded-md bg-base-300 text-base-content/70">{row.call_attempts}× tried</span>}
           </div>
-          <p className="text-xs text-base-content/40 truncate">{[row.title, row.company].filter(Boolean).join(" · ")}</p>
+          <p className="text-xs text-base-content/70 truncate">{[row.title, row.company].filter(Boolean).join(" · ")}</p>
         </div>
 
         {phase === "call" ? (
@@ -155,11 +155,11 @@ export default function CallWizard({ row, stats, logOnly = false, onClose, onDon
               <span className="font-mono text-2xl font-semibold tabular-nums text-base-content">{clock(seconds)}</span>
             </div>
             <button onClick={endCall} className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl text-sm font-semibold bg-error/90 text-error-content hover:bg-error transition-colors">
-              <RiPhoneFill size={15} className="rotate-[135deg]" /> End call <kbd className="text-[9px] opacity-60">↵</kbd>
+              <RiPhoneFill size={15} className="rotate-[135deg]" /> End call <kbd className="text-[11px]">↵</kbd>
             </button>
           </>
         ) : (
-          <button onClick={onClose} className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs text-base-content/50 hover:text-base-content hover:bg-base-300/50 transition-colors">
+          <button onClick={onClose} className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs text-base-content/70 hover:text-base-content hover:bg-base-300/50 transition-colors">
             <RiCloseLine size={15} /> Discard
           </button>
         )}
@@ -170,13 +170,13 @@ export default function CallWizard({ row, stats, logOnly = false, onClose, onDon
           {/* Script */}
           <div className="flex-1 min-w-0 flex flex-col">
             <div className="shrink-0 px-8 py-3 flex items-center gap-3 border-b border-base-300/30">
-              <span className="text-[11px] uppercase tracking-wide text-base-content/40">Script</span>
+              <span className="text-[11px] uppercase tracking-wide text-base-content/70">Script</span>
               {scripts && scripts.length > 0 && (
                 <select value={scriptId} onChange={(e) => pickScript(e.target.value)} className="px-3 py-1.5 bg-base-200 border border-base-300/40 rounded-lg text-xs text-base-content/80 focus:outline-none max-w-xs">
                   {scripts.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
                 </select>
               )}
-              <a href={linkiPath("/dialer/scripts")} target="_blank" rel="noopener noreferrer" className="ml-auto inline-flex items-center gap-1 text-[11px] text-base-content/40 hover:text-primary">
+              <a href={linkiPath("/dialer/scripts")} target="_blank" rel="noopener noreferrer" className="ml-auto inline-flex items-center gap-1 text-[11px] text-base-content/70 hover:text-primary">
                 Manage scripts <RiExternalLinkLine size={11} />
               </a>
             </div>
@@ -186,9 +186,9 @@ export default function CallWizard({ row, stats, logOnly = false, onClose, onDon
                   <ScriptView body={filled} large />
                 ) : (
                   <div className="text-center py-20">
-                    <p className="text-sm text-base-content/50">No script yet.</p>
+                    <p className="text-sm text-base-content/70">No script yet.</p>
                     <a href={linkiPath("/dialer/scripts")} target="_blank" rel="noopener noreferrer" className="inline-block mt-3 px-4 py-2 rounded-xl text-sm bg-primary/10 text-primary border border-primary/20 hover:bg-primary/20">Write your first script</a>
-                    <p className="text-xs text-base-content/30 mt-3">Wing it for now — you&apos;ve got this.</p>
+                    <p className="text-xs text-base-content/70 mt-3">Wing it for now — you&apos;ve got this.</p>
                   </div>
                 )}
               </div>
@@ -205,12 +205,12 @@ export default function CallWizard({ row, stats, logOnly = false, onClose, onDon
                 <div className="flex items-center justify-between">
                   <a href={`tel:${row.phone}`} className="inline-flex items-center gap-2 text-sm font-semibold text-success hover:underline"><RiPhoneLine size={14} /> {row.phone}</a>
                   <span className="flex gap-1">
-                    <button title="Copy number" onClick={() => { navigator.clipboard?.writeText(row.phone); toast.success("Copied"); }} className="w-7 h-7 flex items-center justify-center rounded-lg text-base-content/40 hover:text-base-content hover:bg-base-300/50"><RiFileCopyLine size={13} /></button>
-                    <a title="Open contact" href={`/contacts/${row.id}`} target="_blank" rel="noopener noreferrer" className="w-7 h-7 flex items-center justify-center rounded-lg text-base-content/40 hover:text-base-content hover:bg-base-300/50"><RiExternalLinkLine size={13} /></a>
+                    <button title="Copy number" onClick={() => { navigator.clipboard?.writeText(row.phone); toast.success("Copied"); }} className="w-7 h-7 flex items-center justify-center rounded-lg text-base-content/70 hover:text-base-content hover:bg-base-300/50"><RiFileCopyLine size={13} /></button>
+                    <a title="Open contact" href={`/contacts/${row.id}`} target="_blank" rel="noopener noreferrer" className="w-7 h-7 flex items-center justify-center rounded-lg text-base-content/70 hover:text-base-content hover:bg-base-300/50"><RiExternalLinkLine size={13} /></a>
                   </span>
                 </div>
-                {clk && <p className="text-[11px] text-base-content/40 inline-flex items-center gap-1"><RiTimeLine size={11} /> {clk} their time ({row.timezone})</p>}
-                {!av.noHours && av.open && <p className="text-[11px] text-success/80">Open · closes in {humanSec((av.closesIn ?? 0) * 60)}</p>}
+                {clk && <p className="text-[11px] text-base-content/70 inline-flex items-center gap-1"><RiTimeLine size={11} /> {clk} their time ({row.timezone})</p>}
+                {!av.noHours && av.open && <p className="text-[11px] text-success">Open · closes in {humanSec((av.closesIn ?? 0) * 60)}</p>}
               </div>
               <textarea
                 value={notes}
@@ -229,7 +229,7 @@ export default function CallWizard({ row, stats, logOnly = false, onClose, onDon
             <div key="outcome" className="w-full max-w-2xl flex flex-col items-center dialer-pop">
               <Dialy size={96} mood="celebrate" />
               <h3 className="text-xl font-semibold text-base-content mt-2">{logOnly ? "Log a call" : "Nice work!"}</h3>
-              <p className="text-sm text-base-content/50 mt-1 text-center">
+              <p className="text-sm text-base-content/70 mt-1 text-center">
                 {logOnly ? `How did it go with ${name}?` : <>Call lasted <span className="font-mono text-base-content/80">{humanSec(dur)}</span>. How did it go?</>}
               </p>
               <div className="grid grid-cols-3 gap-2.5 w-full mt-6">
@@ -241,7 +241,7 @@ export default function CallWizard({ row, stats, logOnly = false, onClose, onDon
                   >
                     <span className="text-2xl">{o.emoji}</span>
                     {o.label}
-                    <kbd className="text-[9px] opacity-50">{i + 1}</kbd>
+                    <kbd className="text-[11px]">{i + 1}</kbd>
                   </button>
                 ))}
               </div>
@@ -249,16 +249,16 @@ export default function CallWizard({ row, stats, logOnly = false, onClose, onDon
           ) : (
             <div key="callback" className="w-full max-w-md dialer-pop">
               <h3 className="text-lg font-semibold text-base-content">⏰ Call back when?</h3>
-              <p className="text-sm text-base-content/50 mt-1 mb-4">Pick a date and time — {name} moves to &quot;Waiting&quot; until then.</p>
+              <p className="text-sm text-base-content/70 mt-1 mb-4">Pick a date and time — {name} moves to &quot;Waiting&quot; until then.</p>
               <DateTimePicker value={callbackAt} onChange={setCallbackAt} placeholder="Pick a date & time" defaultOpen clearable={false} />
               <div className="flex items-center justify-between mt-5">
-                <button onClick={() => setPhase("outcome")} className="px-3 py-2 rounded-xl text-sm text-base-content/50 hover:text-base-content hover:bg-base-300/40">← Back</button>
+                <button onClick={() => setPhase("outcome")} className="px-3 py-2 rounded-xl text-sm text-base-content/70 hover:text-base-content hover:bg-base-300/40">← Back</button>
                 <button
                   onClick={() => setShowLog(true)}
                   disabled={!callbackAt}
                   className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl text-sm font-semibold bg-primary/90 text-primary-content hover:bg-primary disabled:opacity-30 disabled:cursor-not-allowed transition-colors"
                 >
-                  <RiCheckLine size={16} /> Continue <kbd className="text-[9px] opacity-60">↵</kbd>
+                  <RiCheckLine size={16} /> Continue <kbd className="text-[11px]">↵</kbd>
                 </button>
               </div>
             </div>

@@ -81,7 +81,7 @@ export default function LoginPage() {
           <Image src={linkiPath("/logo_linki.png")} alt="Linki" width={40} height={40} className="rounded-xl" />
           <div className="text-center">
             <h1 className="text-base-content font-semibold text-lg">Linki</h1>
-            <p className="text-base-content/50 text-sm">
+            <p className="text-base-content/70 text-sm">
               {mode === "signin" ? "Sign in to continue" : "Create your account"}
             </p>
           </div>
@@ -95,7 +95,7 @@ export default function LoginPage() {
             className={`flex-1 py-1.5 text-sm rounded-md transition-colors font-medium ${
               mode === "signin"
                 ? "bg-base-200 text-base-content shadow-sm"
-                : "text-base-content/40 hover:text-base-content/70"
+                : "text-base-content/70 hover:text-base-content"
             }`}
           >
             Sign in
@@ -106,7 +106,7 @@ export default function LoginPage() {
             className={`flex-1 py-1.5 text-sm rounded-md transition-colors font-medium ${
               mode === "signup"
                 ? "bg-base-200 text-base-content shadow-sm"
-                : "text-base-content/40 hover:text-base-content/70"
+                : "text-base-content/70 hover:text-base-content"
             }`}
           >
             Sign up
@@ -120,9 +120,9 @@ export default function LoginPage() {
         >
           {/* Email */}
           <div className="flex flex-col gap-1.5">
-            <label className="text-xs text-base-content/50 font-medium uppercase tracking-wider">Email</label>
+            <label className="text-xs text-base-content/70 font-medium uppercase tracking-wider">Email</label>
             <div className="relative">
-              <RiMailLine size={15} className="absolute left-3 top-1/2 -translate-y-1/2 text-base-content/30" />
+              <RiMailLine size={15} className="absolute left-3 top-1/2 -translate-y-1/2 text-base-content/70" />
               <input
                 type="email"
                 className="input input-sm w-full pl-8 bg-base-300 border-base-300/50 focus:outline-none focus:border-primary/50"
@@ -137,9 +137,9 @@ export default function LoginPage() {
 
           {/* Password */}
           <div className="flex flex-col gap-1.5">
-            <label className="text-xs text-base-content/50 font-medium uppercase tracking-wider">Password</label>
+            <label className="text-xs text-base-content/70 font-medium uppercase tracking-wider">Password</label>
             <div className="relative">
-              <RiLockPasswordLine size={15} className="absolute left-3 top-1/2 -translate-y-1/2 text-base-content/30" />
+              <RiLockPasswordLine size={15} className="absolute left-3 top-1/2 -translate-y-1/2 text-base-content/70" />
               <input
                 type="password"
                 className="input input-sm w-full pl-8 bg-base-300 border-base-300/50 focus:outline-none focus:border-primary/50"
@@ -154,9 +154,9 @@ export default function LoginPage() {
           {/* Invite code — signup only */}
           {mode === "signup" && (
             <div className="flex flex-col gap-1.5">
-              <label className="text-xs text-base-content/50 font-medium uppercase tracking-wider">Invite code</label>
+              <label className="text-xs text-base-content/70 font-medium uppercase tracking-wider">Invite code</label>
               <div className="relative">
-                <RiKeyLine size={15} className="absolute left-3 top-1/2 -translate-y-1/2 text-base-content/30" />
+                <RiKeyLine size={15} className="absolute left-3 top-1/2 -translate-y-1/2 text-base-content/70" />
                 <input
                   type="password"
                   className="input input-sm w-full pl-8 bg-base-300 border-base-300/50 focus:outline-none focus:border-primary/50"

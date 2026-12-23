@@ -31,33 +31,33 @@ import { pathToTourPage, replayPageTour } from "@/lib/tour";
 const LEARNING_PLAYLIST_URL = "https://www.youtube.com/playlist?list=PLBf6xNJOmsIQ";
 
 const mainNav = [
-  { href: "/", label: "Dashboard", icon: RiLayoutGridLine, color: "#5aa2ff", tour: "nav-dashboard" },
-  { href: "/lists", label: "Lists", icon: RiFileList3Line, color: "#32d583", tour: "nav-lists" },
-  { href: "/contacts", label: "Contacts", icon: RiContactsLine, color: "#34d399", tour: "nav-contacts" },
-  { href: "/companies", label: "Companies", icon: RiBuildingLine, color: "#a78bfa", tour: "nav-companies" },
-  { href: "/workflows", label: "Campaigns", icon: RiFlowChart, color: "#f4b740", tour: "nav-workflows" },
-  { href: "/inbox", label: "Inbox", icon: RiInboxLine, color: "#38bdf8", tour: "nav-inbox" },
-  { href: "/email-health", label: "Email Health", icon: RiMailCheckLine, color: "#f4b740", tour: "nav-email-health" },
-  { href: "/setup", label: "Setup", icon: RiListCheck2, color: "#5aa2ff", tour: "nav-setup" },
+  { href: "/", label: "Dashboard", icon: RiLayoutGridLine, color: "#1d4ed8", tour: "nav-dashboard" },
+  { href: "/lists", label: "Lists", icon: RiFileList3Line, color: "#166534", tour: "nav-lists" },
+  { href: "/contacts", label: "Contacts", icon: RiContactsLine, color: "#047857", tour: "nav-contacts" },
+  { href: "/companies", label: "Companies", icon: RiBuildingLine, color: "#6d28d9", tour: "nav-companies" },
+  { href: "/workflows", label: "Campaigns", icon: RiFlowChart, color: "#92400e", tour: "nav-workflows" },
+  { href: "/inbox", label: "Inbox", icon: RiInboxLine, color: "#0369a1", tour: "nav-inbox" },
+  { href: "/email-health", label: "Email Health", icon: RiMailCheckLine, color: "#92400e", tour: "nav-email-health" },
+  { href: "/setup", label: "Setup", icon: RiListCheck2, color: "#1d4ed8", tour: "nav-setup" },
 ];
 
 // Nav items that only exist in the commercial build (ee/). Filtered out when premium absent.
 const premiumNav = [
-  { href: "/todos", label: "Todos", icon: RiCheckboxCircleLine, color: "#fb923c", tour: "nav-todos" },
+  { href: "/todos", label: "Todos", icon: RiCheckboxCircleLine, color: "#be185d", tour: "nav-todos" },
 ];
 
 // Second tab: everything for cold calling.
 const dialerNav = [
-  { href: "/dialer", label: "Dialer", icon: RiPhoneLine, color: "#34d399", tour: "nav-dialer" },
-  { href: "/dialer/scripts", label: "Scripts", icon: RiFileTextLine, color: "#f4b740", tour: "nav-dialer-scripts" },
-  { href: "/dialer/analytics", label: "Analytics", icon: RiBarChartBoxLine, color: "#5aa2ff", tour: "nav-dialer-analytics" },
-  { href: "/dialer/settings", label: "Settings", icon: RiEmotionHappyLine, color: "#f472b6", tour: "nav-dialer-settings" },
+  { href: "/dialer", label: "Dialer", icon: RiPhoneLine, color: "#047857", tour: "nav-dialer" },
+  { href: "/dialer/scripts", label: "Scripts", icon: RiFileTextLine, color: "#92400e", tour: "nav-dialer-scripts" },
+  { href: "/dialer/analytics", label: "Analytics", icon: RiBarChartBoxLine, color: "#1d4ed8", tour: "nav-dialer-analytics" },
+  { href: "/dialer/settings", label: "Settings", icon: RiEmotionHappyLine, color: "#be185d", tour: "nav-dialer-settings" },
 ];
 
 type TabKey = "workspace" | "dialer";
 const TABS: { key: TabKey; title: string; hint: string; icon: typeof RiApps2Line; color: string }[] = [
-  { key: "workspace", title: "Workspace", hint: "Leads, campaigns & inbox", icon: RiApps2Line, color: "#5aa2ff" },
-  { key: "dialer", title: "Dialer", hint: "Calls, scripts & stats", icon: RiPhoneLine, color: "#34d399" },
+  { key: "workspace", title: "Workspace", hint: "Leads, campaigns & inbox", icon: RiApps2Line, color: "#1d4ed8" },
+  { key: "dialer", title: "Dialer", hint: "Calls, scripts & stats", icon: RiPhoneLine, color: "#047857" },
 ];
 
 export const SIDEBAR_WIDTH_EXPANDED = 52;
@@ -150,7 +150,7 @@ export default function Sidebar({ onCollapse }: { onCollapse?: (collapsed: boole
                     onClick={() => setTab(t.key)}
                     aria-label={t.title}
                     className={`relative w-full h-9 rounded-xl flex items-center justify-center border transition-all ${
-                      on ? "border-transparent" : "border-transparent text-base-content/35 hover:text-base-content/70 hover:bg-base-300/40"
+                      on ? "border-transparent" : "border-transparent text-base-content/70 hover:text-base-content hover:bg-base-300/40"
                     }`}
                     style={on ? { background: `${t.color}1f`, color: t.color, boxShadow: `inset 0 0 0 1px ${t.color}40` } : undefined}
                   >
@@ -162,7 +162,7 @@ export default function Sidebar({ onCollapse }: { onCollapse?: (collapsed: boole
                         <span className="w-6 h-6 rounded-lg flex items-center justify-center" style={{ background: `${t.color}22`, color: t.color }}><t.icon size={13} /></span>
                         <span className="flex flex-col leading-tight">
                           <span className="text-xs font-semibold text-base-content">{t.title}</span>
-                          <span className="text-[10px] text-base-content/40">{t.hint}</span>
+                          <span className="text-[11px] text-base-content/70">{t.hint}</span>
                         </span>
                       </div>
                     </div>
@@ -183,12 +183,14 @@ export default function Sidebar({ onCollapse }: { onCollapse?: (collapsed: boole
                 prefetch={false}
                 key={item.href}
                 href={item.href}
+                aria-label={item.label}
+                aria-current={active ? "page" : undefined}
                 data-tour={item.tour}
                 title={!hovered ? item.label : undefined}
                 className={`flex items-center justify-center h-9 rounded-lg transition-colors ${
                   active
                     ? "text-base-content"
-                    : "text-base-content/40 hover:text-base-content/70 hover:bg-base-300/40"
+                    : "text-base-content/70 hover:text-base-content hover:bg-base-300/40"
                 }`}
               >
                 <span
@@ -214,9 +216,11 @@ export default function Sidebar({ onCollapse }: { onCollapse?: (collapsed: boole
           <div className="relative" ref={helpRef}>
             <button
               onClick={() => setHelpOpen((v) => !v)}
+              aria-label="Help"
+              aria-expanded={helpOpen}
               title={!hovered ? "Help" : undefined}
               className={`flex items-center justify-center h-9 rounded-lg transition-colors w-full ${
-                helpOpen ? "text-base-content bg-base-300/40" : "text-base-content/40 hover:text-base-content/70 hover:bg-base-300/40"
+                helpOpen ? "text-base-content bg-base-300/40" : "text-base-content/70 hover:text-base-content hover:bg-base-300/40"
               }`}
             >
               <span className="w-6 h-6 rounded-md flex items-center justify-center">
@@ -229,10 +233,11 @@ export default function Sidebar({ onCollapse }: { onCollapse?: (collapsed: boole
               >
                 {tourPage && (
                   <button
+                    data-pilot-off=""
                     onClick={() => { replayPageTour(tourPage); setHelpOpen(false); }}
                     className="flex items-center gap-2.5 px-3 py-2 text-sm text-base-content/70 hover:text-base-content hover:bg-base-300/40 transition-colors text-left"
                   >
-                    <RiCompassLine size={14} className="text-base-content/40 shrink-0" />
+                    <RiCompassLine size={14} className="text-base-content/70 shrink-0" />
                     Replay this page&apos;s tour
                   </button>
                 )}
@@ -243,7 +248,7 @@ export default function Sidebar({ onCollapse }: { onCollapse?: (collapsed: boole
                   onClick={() => setHelpOpen(false)}
                   className="flex items-center gap-2.5 px-3 py-2 text-sm text-base-content/70 hover:text-base-content hover:bg-base-300/40 transition-colors"
                 >
-                  <RiPlayCircleLine size={14} className="text-base-content/40 shrink-0" />
+                  <RiPlayCircleLine size={14} className="text-base-content/70 shrink-0" />
                   Learning resources
                 </a>
               </div>
@@ -255,27 +260,29 @@ export default function Sidebar({ onCollapse }: { onCollapse?: (collapsed: boole
               <Link
                 prefetch={false}
                 href="/settings"
+                aria-label="Settings"
                 data-tour="nav-settings"
                 title={!hovered ? "Settings" : undefined}
                 className={`flex items-center justify-center h-9 rounded-lg transition-colors ${
                   active
                     ? "text-base-content"
-                    : "text-base-content/40 hover:text-base-content/70 hover:bg-base-300/40"
+                    : "text-base-content/70 hover:text-base-content hover:bg-base-300/40"
                 }`}
               >
                 <span
                   className="w-6 h-6 rounded-md flex items-center justify-center"
-                  style={{ background: active ? "#a0a0a022" : "transparent" }}
+                  style={{ background: active ? "#47556922" : "transparent" }}
                 >
-                  <RiUserSettingsLine size={14} style={{ color: active ? "#a0a0a0" : "currentColor" }} />
+                  <RiUserSettingsLine size={14} style={{ color: active ? "#475569" : "currentColor" }} />
                 </span>
               </Link>
             );
           })()}
           <button
             onClick={() => signOut({ callbackUrl: linkiPath("/login") })}
+            aria-label="Sign out"
             title={!hovered ? "Sign out" : undefined}
-            className="flex items-center justify-center h-9 rounded-lg text-base-content/40 hover:text-error/70 hover:bg-error/5 transition-colors"
+            className="flex items-center justify-center h-9 rounded-lg text-base-content/70 hover:text-error hover:bg-error/5 transition-colors"
           >
             <span className="w-6 h-6 rounded-md flex items-center justify-center">
               <RiLogoutBoxLine size={14} />
@@ -286,6 +293,7 @@ export default function Sidebar({ onCollapse }: { onCollapse?: (collapsed: boole
 
       {/* Hover label panel — overlay, slides in */}
       <div
+        inert={!hovered}
         className={`absolute left-13 top-0 h-full w-44 bg-base-200 border-r border-base-300/40 shadow-xl flex flex-col transition-all duration-150 ${
           hovered && !tabHover ? "opacity-100 translate-x-0 pointer-events-auto" : "opacity-0 -translate-x-2 pointer-events-none"
         }`}
@@ -298,7 +306,7 @@ export default function Sidebar({ onCollapse }: { onCollapse?: (collapsed: boole
 
         {/* Nav labels */}
         {tabs.length > 0 && (
-          <p className="px-5 pt-3 text-[10px] uppercase tracking-wider text-base-content/30">{TABS.find((t) => t.key === tab)?.title}</p>
+          <p className="px-5 pt-3 text-[11px] uppercase tracking-wider text-base-content/70">{TABS.find((t) => t.key === tab)?.title}</p>
         )}
         <nav className="flex-1 py-2 flex flex-col gap-0.5 px-2 overflow-hidden">
           {nav.map((item) => {
@@ -311,7 +319,7 @@ export default function Sidebar({ onCollapse }: { onCollapse?: (collapsed: boole
                 className={`relative flex items-center gap-2.5 px-3 h-9 rounded-lg text-sm transition-colors ${
                   active
                     ? "bg-base-300 text-base-content"
-                    : "text-base-content/50 hover:text-base-content/80 hover:bg-base-300/40"
+                    : "text-base-content/70 hover:text-base-content/80 hover:bg-base-300/40"
                 }`}
               >
                 {active && (
@@ -333,7 +341,7 @@ export default function Sidebar({ onCollapse }: { onCollapse?: (collapsed: boole
               <RiArrowUpCircleLine size={13} />
               Update available
             </div>
-            <p className="text-warning/70 text-[11px] leading-snug">
+            <p className="text-warning text-[11px] leading-snug">
               v{latestVersion} is out.
             </p>
           </div>
@@ -350,13 +358,13 @@ export default function Sidebar({ onCollapse }: { onCollapse?: (collapsed: boole
                 className={`relative flex items-center gap-2.5 px-3 h-9 rounded-lg text-sm transition-colors ${
                   active
                     ? "bg-base-300 text-base-content"
-                    : "text-base-content/50 hover:text-base-content/80 hover:bg-base-300/40"
+                    : "text-base-content/70 hover:text-base-content/80 hover:bg-base-300/40"
                 }`}
               >
                 {active && (
                   <span
                     className="absolute left-0 top-1/2 -translate-y-1/2 w-0.5 h-5 rounded-r-full"
-                    style={{ background: "#a0a0a0" }}
+                    style={{ background: "#475569" }}
                   />
                 )}
                 Settings
@@ -365,7 +373,7 @@ export default function Sidebar({ onCollapse }: { onCollapse?: (collapsed: boole
           })()}
           <button
             onClick={() => signOut({ callbackUrl: linkiPath("/login") })}
-            className="flex items-center gap-2.5 px-3 h-9 rounded-lg text-sm text-base-content/50 hover:text-error/80 hover:bg-error/5 transition-colors w-full text-left"
+            className="flex items-center gap-2.5 px-3 h-9 rounded-lg text-sm text-base-content/70 hover:text-error hover:bg-error/5 transition-colors w-full text-left"
           >
             Sign out
           </button>
@@ -374,13 +382,13 @@ export default function Sidebar({ onCollapse }: { onCollapse?: (collapsed: boole
         {/* Version + branding */}
         <div className="px-4 py-3 border-t border-base-300/40">
           {currentVersion && (
-            <p className="text-[10px] text-base-content/25 mb-0.5">v{currentVersion}</p>
+            <p className="text-[11px] text-base-content/70 mb-0.5">v{currentVersion}</p>
           )}
           <a
             href="https://opsily.com?utm_source=linki&utm_medium=app&utm_campaign=sidebar"
             target="_blank"
             rel="noopener noreferrer"
-            className="text-[10px] text-base-content/25 hover:text-base-content/50 transition-colors"
+            className="text-[11px] text-base-content/70 hover:text-base-content transition-colors"
           >
             Built by opsily.com
           </a>

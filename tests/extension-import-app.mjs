@@ -120,9 +120,9 @@ try {
 
     const stored = () => db.prepare("SELECT li_profile, li_connections connections, li_pending pending, li_profile_views profile_views, li_views_period period, li_stats_source source FROM accounts WHERE id = 'owner'").get();
     await page.goto(base + "/");
-    // A new operator is welcomed with a tour that covers the page.
-    await page.locator(".driver-popover").waitFor();
-    await page.keyboard.press("Escape");
+    await page.getByText("Unknown", { exact: true }).first().waitFor();
+    // The welcome tour describes campaigns and Apollo, so the pilot does not show it.
+    assert.equal(await page.locator(".driver-popover").count(), 0, "no tour in the pilot");
     assert.equal(await page.getByText("Unknown", { exact: true }).count(), 3, "numbers nobody read are unknown, not zero");
     await page.getByRole("button", { name: "Sync", exact: true }).click();
     await page.getByText("1,278", { exact: true }).waitFor({ timeout: 60_000 });

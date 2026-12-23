@@ -9,6 +9,10 @@ on:
       - 'tests/browser-runtime-smoke.cjs'
       - 'lib/linkedin/session.ts'
       - 'lib/linkedin/browser-launch.ts'
+      - 'pages/**'
+      - 'components/**'
+      - 'styles/**'
+      - 'lib/**'
       - 'lib/stats-sync-client.ts'
       - 'lib/stats-sync-jobs.ts'
       - 'pages/index.tsx'
@@ -35,6 +39,7 @@ on:
       - 'tests/session-loop-browser.mjs'
       - 'tests/extension-import-browser.mjs'
       - 'tests/extension-import-app.mjs'
+      - 'tests/light-theme-browser.mjs'
       - 'tests/fixtures/extension-browser.mjs'
       - 'extension/**'
       - 'lib/linkedin/browser-*.ts'
@@ -65,6 +70,10 @@ on:
     branches: [main]
     paths:
       - 'lib/linkedin/browser-launch.ts'
+      - 'pages/**'
+      - 'components/**'
+      - 'styles/**'
+      - 'lib/**'
       - 'lib/stats-sync-client.ts'
       - 'lib/stats-sync-jobs.ts'
       - 'pages/index.tsx'
@@ -91,6 +100,7 @@ on:
       - 'tests/session-loop-browser.mjs'
       - 'tests/extension-import-browser.mjs'
       - 'tests/extension-import-app.mjs'
+      - 'tests/light-theme-browser.mjs'
       - 'tests/fixtures/extension-browser.mjs'
       - 'extension/**'
       - 'lib/linkedin/browser-*.ts'
@@ -199,6 +209,7 @@ jobs:
           desktop=("${flags[@]}" --tmpfs /tmp:rw,noexec,nosuid,nodev,uid=1000,gid=1000,mode=0700,size=512m --shm-size 512m)
           docker run --rm "${desktop[@]}" linki-debian:candidate node tests/extension-import-browser.mjs
           docker run --rm "${desktop[@]}" linki-debian:candidate node tests/extension-import-app.mjs
+          docker run --rm "${desktop[@]}" linki-debian:candidate node tests/light-theme-browser.mjs
           runtime=$(docker run -d "${flags[@]}" --mount "type=volume,source=$state,target=/data" -e LINKI_BASE_PATH=/leadops/linki -e LINKI_DEPLOYMENT_PROFILE=normal -e LINKI_DB_PATH=/data/linki.db -e NEXTAUTH_URL=http://127.0.0.1:3000/leadops/linki/api/auth -e NEXTAUTH_SECRET="$(openssl rand -hex 32)" linki-debian:candidate node node_modules/next/dist/bin/next start --hostname 127.0.0.1)
           ready() {
             for i in $(seq 1 60); do
