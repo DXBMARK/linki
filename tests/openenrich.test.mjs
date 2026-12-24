@@ -6,9 +6,10 @@ import Database from "better-sqlite3";
 import Papa from "papaparse";
 import { PGlite } from "@electric-sql/pglite";
 import { openEnrich, privateAddress, publicWebsite, readFound } from "../lib/openenrich/client.ts";
+import { siteReader } from "../lib/openenrich/site.ts";
 import { attribution, companyDomain, judge, namesCompany, personName } from "../lib/openenrich/evidence.ts";
 import { copyResults, ENRICHMENT_TABLES, previewEnrichment, readEnrichment, runEnrichment, startEnrichment, suggestEnrichment } from "../lib/openenrich/jobs.ts";
-import { EXPORT_FIELDS, exportRows } from "../lib/openenrich/labels.ts";
+import { EXPORT_FIELDS, exportRows, tally } from "../lib/openenrich/labels.ts";
 import { leadStore } from "../lib/openenrich/store.ts";
 import { workbook } from "../lib/xlsx.ts";
 
@@ -42,18 +43,29 @@ test("only the person's full name in the address points to the person", () => {
   for (const local of ["info", "ada.byrne"]) assert.equal(attribution(local + "@a.com", zoe), "none", local);
   assert.equal(attribution("m@a.com", { first: "محمد", last: "السيد" }), "none");
 });
+const read = (seen = [], extra = {}) => ({ names_company: false, seen, named_on: null, mailbox: null, read_at: "2026-12-24T00:00:00.000Z", pages: 3, reused: false, requests: 4, took_ms: 5, reader: "r", resolver: null, found_by: "operator", tried: [], ...extra });
+const shown = (email, via = "beside_name") => ({ email, url: "https://acme.co.uk/team", via, role: "Partner" });
 test("each outcome is decided by its own evidence", () => {
-  const now = "2026-12-23T00:00:00.000Z", is = (outcome, reason, ...args) => { const e = judge(ada, ...args, now); assert.deepEqual([e.outcome, e.reason], [outcome, reason]); return e; };
-  assert.equal(is("verified", "published_on_company_website", site("acme.co.uk"), found("ada.byrne@acme.co.uk")).catch_all, "not_checked");
-  is("candidate", "published_partial_name", site("acme.co.uk"), found("abyrne@acme.co.uk"));
-  is("candidate", "pattern_guess", site("acme.co.uk"), found("ada.byrne@acme.co.uk", { verified: false, method: "pattern-only" }));
+  const now = "2026-12-23T00:00:00.000Z", is = (outcome, reason, ...args) => { const [website, answer, reading] = args, e = judge(ada, website, answer, now, reading ?? null); assert.deepEqual([e.outcome, e.reason], [outcome, reason]); return e; };
+  // The website shows the address with the name: theirs, even when the address holds only initials.
+  const sure = is("verified", "published_beside_name", site("acme.co.uk"), null, read([shown("ada.byrne@acme.co.uk", null), shown("ab@acme.co.uk"), shown("abyrne@acme.co.uk")]));
+  assert.deepEqual([sure.candidate, sure.detail.discovery, sure.detail.attribution, sure.detail.deliverability, sure.detail.proof.url], ["abyrne@acme.co.uk", "published", "strong", "unchecked", "https://acme.co.uk/team"]);
+  // A full name in the address alone proves nothing, wherever it comes from.
+  assert.equal(is("candidate", "published_name_not_shown", site("acme.co.uk"), null, read([shown("ada.byrne@acme.co.uk", null)])).detail.attribution, "ambiguous");
+  is("candidate", "published_name_not_shown", site("acme.co.uk"), found("ada.byrne@acme.co.uk"), read());
+  is("candidate", "published_name_not_shown", site("acme.co.uk"), found("abyrne@acme.co.uk"));
+  assert.equal(is("candidate", "pattern_guess", site("acme.co.uk"), found("ada.byrne@acme.co.uk", { verified: false, method: "pattern-only" }), read()).detail.discovery, "pattern");
   is("candidate", "pattern_guess", site("acme.co.uk"), found("ada.byrne@acme.co.uk", { source: "local", method: "smtp" })); // a server that accepts an address proves nothing about its owner
-  is("catch_all", "catch_all_domain", site("acme.co.uk", { catchAll: true }), found("ada.byrne@acme.co.uk", { verified: false }));
-  is("not_found", "no_address", site("acme.co.uk"), found(null));
-  is("needs_review", "company_not_confirmed", site("acme.co.uk", { title: "Northwind" }), found("ada.byrne@acme.co.uk"));
-  is("needs_review", "website_unreachable", site("acme.co.uk", { hasWebsite: false }), null);
-  is("unknown", "no_mail_server", site("acme.co.uk", { mx: [] }), found("ada.byrne@acme.co.uk"));
+  assert.equal(is("catch_all", "catch_all_domain", site("acme.co.uk", { catchAll: true }), found("ada.byrne@acme.co.uk", { verified: false }), read()).detail.deliverability, "catch_all");
+  assert.equal(is("not_found", "no_address", site("acme.co.uk"), found(null), read([shown("info@acme.co.uk")], { mailbox: "info@acme.co.uk" })).detail.company_mailbox, "info@acme.co.uk", "the shared mailbox is kept apart from the person");
+  is("not_found", "no_address", site("acme.co.uk"), null, read([shown("someone.else@acme.co.uk")])); // beside the name, but nothing in it fits the person
+  is("needs_review", "company_not_confirmed", site("acme.co.uk", { title: "Northwind" }), null, read([shown("ada.byrne@acme.co.uk")]));
+  is("verified", "published_beside_name", site("acme.co.uk", { title: "Welcome" }), null, read([shown("ada.byrne@acme.co.uk")], { names_company: true }));
+  is("needs_review", "website_unreachable", site("acme.co.uk", { hasWebsite: false }), null, read([], { pages: 0 }));
+  is("needs_review", "website_not_found", { domain: "", mx: [], hasWebsite: false }, null, read([], { pages: 0 }));
+  is("unknown", "no_mail_server", site("acme.co.uk", { mx: [] }), null, read([shown("ada.byrne@acme.co.uk")]));
   assert.equal(is("unknown", "address_outside_company", site("acme.co.uk"), found("ada.byrne@gmail.com")).candidate, null, "a personal address is not kept");
+  assert.equal(judge(ada, site("acme.co.uk"), found(null), now).detail, undefined);
 });
 test("answers that are incomplete, paid or about someone else are refused", () => {
   const stream = (...events) => events.map(e => `data: ${JSON.stringify(e)}\n\n`).join(""), row = { domain: "acme.co.uk", email: null, cost: 0 };
@@ -67,7 +79,7 @@ test("answers that are incomplete, paid or about someone else are refused", () =
 /** Linki's own database, PostgreSQL with the deployed functions, and an OpenEnrich that answers from memory. */
 async function world(t, answers = {}) {
   const db = new Database(":memory:"); db.pragma("foreign_keys = ON");
-  db.exec("CREATE TABLE lists (id TEXT PRIMARY KEY); CREATE TABLE companies (id TEXT PRIMARY KEY, website TEXT, domain TEXT); CREATE TABLE targets (id TEXT PRIMARY KEY, first_name TEXT, last_name TEXT, full_name TEXT, title TEXT, company TEXT, company_id TEXT, email TEXT, email_status TEXT, created_at TEXT DEFAULT (datetime('now'))); CREATE TABLE list_targets (list_id TEXT, target_id TEXT)");
+  db.exec("CREATE TABLE lists (id TEXT PRIMARY KEY); CREATE TABLE companies (id TEXT PRIMARY KEY, website TEXT, domain TEXT); CREATE TABLE targets (id TEXT PRIMARY KEY, first_name TEXT, last_name TEXT, full_name TEXT, title TEXT, company TEXT, location TEXT, company_id TEXT, email TEXT, email_status TEXT, created_at TEXT DEFAULT (datetime('now'))); CREATE TABLE list_targets (list_id TEXT, target_id TEXT)");
   for (const sql of ENRICHMENT_TABLES) db.exec(sql);
   db.prepare("INSERT INTO lists VALUES ('uk'), ('other')").run();
   const people = [["Ada Byrne", "Acme Estates Ltd", "=HYPERLINK(\"https://x\")"], ["Zoë O'Neil", "Acme Estates Ltd", "Head, \"Sales\""], ["Omar Haddad", "Northwind Capital", "Partner"], ["Lee Fourth", "Acme Estates Ltd", "Broker"]];
@@ -90,11 +102,13 @@ async function world(t, answers = {}) {
   await new Promise(resolve => server.listen(0, "127.0.0.1", resolve)); t.after(() => server.close());
   const sql = { query: (q, v) => pg.query(q, v), transaction: work => pg.transaction(tx => work({ query: (q, v) => tx.query(q, v) })) };
   const store = leadStore(sql, PROJECT);
-  const w = { store, find: openEnrich({ url: `http://127.0.0.1:${server.address().port}`, token: TOKEN }), publicWebsite: async () => true, pause: async () => { await pg.query("UPDATE ne.job_items SET available_at = clock_timestamp(), lease_until = CASE WHEN lease_until IS NULL THEN NULL ELSE clock_timestamp() END"); } };
+  const asked = [], pages = { "https://acme.co.uk/": '<title>Acme Estates</title><a href="/team">Team</a><p>London</p>', "https://acme.co.uk/team": "<p>Ada Byrne</p><p>Partner</p><p>ada.byrne@acme.co.uk</p><p>Somebody Else</p><p>zoneil@acme.co.uk</p>", ...answers.pages };
+  const reader = siteReader(async (url, onSite) => { asked.push(url); const u = new URL(url); return pages[u.href] !== undefined && (!onSite || onSite(u.hostname)) ? { url: u.href, html: pages[u.href] } : null; });
+  const w = { store, reader, find: openEnrich({ url: `http://127.0.0.1:${server.address().port}`, token: TOKEN }), publicWebsite: async () => true, pause: async () => { await pg.query("UPDATE ne.job_items SET available_at = clock_timestamp(), lease_until = CASE WHEN lease_until IS NULL THEN NULL ELSE clock_timestamp() END"); } };
   const chosen = [{ id: ids[0], domain: "https://www.acme.co.uk/" }, { id: ids[1], domain: "acme.co.uk" }, { id: ids[2], domain: "acme.co.uk" }];
   const start = (requestKey = "11111111-1111-4111-8111-111111111111", more = {}) => startEnrichment(db, { listId: "uk", userId: "op", requestKey, chosen, scope: APPROVED, ...more });
   const count = async table => Number((await pg.query(`SELECT count(*) n FROM ne.${table}`)).rows[0].n);
-  return { db, pg, store, w, calls, start, chosen, count };
+  return { db, pg, store, w, calls, start, chosen, count, asked, pages };
 }
 
 test("three contacts end with three outcomes, the same in PostgreSQL, Linki, CSV and XLSX", async t => {
@@ -107,7 +121,9 @@ test("three contacts end with three outcomes, the same in PostgreSQL, Linki, CSV
   assert.deepEqual(rows.map(r => [r.profile_key.split(":")[1], r.outcome, r.email]), job.items.map(i => [i.target_id, i.outcome, i.email]));
   assert.deepEqual(db.prepare("SELECT email, email_status FROM targets ORDER BY id").all(), [{ email: "ada.byrne@acme.co.uk", email_status: "verified" }, ...Array(3).fill({ email: null, email_status: null })], "only a verified address reaches the contact");
   assert.equal((await pg.query("SELECT operational_meta FROM ne.lead_lists")).rows[0].operational_meta, null, "the other intake service leaves this list alone");
-  assert.equal(calls.filter(c => c[0] === "/api/enrich").length, 2, "a person is not looked up at the wrong company");
+  assert.equal(calls.filter(c => c[0] === "/api/enrich").length, 1, "nobody is looked up at the wrong company, or when the website already settled it");
+  assert.deepEqual(tally(job.items), { checked: 3, confirmed: 1, candidates: 1, review: 1, none: 0 }); assert.equal(job.items[0].evidence.detail.proof.url, "https://acme.co.uk/team");
+  assert.ok((await pg.query("SELECT max(octet_length(evidence::text)) n FROM ne.enrichment_results")).rows[0].n < 6000); assert.doesNotMatch(JSON.stringify(job.items[0].evidence), /zoneil/, "a colleague's address is not stored with someone else");
 
   const table = exportRows(job.items), csv = Papa.parse(Papa.unparse({ fields: [...EXPORT_FIELDS], data: table }, { escapeFormulae: true })).data;
   assert.equal(csv[1][2], "'=HYPERLINK(\"https://x\")", "a formula in a title stays text"); assert.equal(csv[2][0], "Zoë");
@@ -151,7 +167,7 @@ test("a website name that does not exist is an answer, a broken resolver is not"
 });
 
 test("a lookup that keeps failing ends as failed after three attempts, and the others still finish", async t => {
-  const { db, w, calls, start, count } = await world(t, { fail: (url, data) => url === "/api/enrich" && data.csv.includes("Ada") });
+  const { db, w, calls, start, count } = await world(t, { pages: { "https://acme.co.uk/team": "" }, fail: (url, data) => url === "/api/enrich" && data.csv.includes("Ada") });
   const { id } = start(); await runEnrichment(db, id, w);
   assert.deepEqual(readEnrichment(db, id, "op").items.map(i => i.outcome), ["failed", "candidate", "needs_review"]);
   assert.equal(calls.filter(c => c[0] === "/api/enrich" && c[1].csv.includes("Ada")).length, 3); assert.equal(await count("processing_errors"), 3);
@@ -161,7 +177,7 @@ test("a lookup that keeps failing ends as failed after three attempts, and the o
 test("two runs of one job share the work", async t => {
   const { db, w, calls, start } = await world(t);
   const { id } = start(); await Promise.all([runEnrichment(db, id, w), runEnrichment(db, id, w)]);
-  assert.equal(calls.length, 5);
+  assert.equal(calls.length, 4);
 });
 
 test("a website that points into a private network is not opened", async t => {
@@ -182,7 +198,8 @@ test("only the approved contacts of this list can be chosen, and a verified addr
   const { db, start, chosen, w } = await world(t);
   const problems = (list, scope = APPROVED) => previewEnrichment(db, "uk", list, scope).map(p => p.problem);
   assert.deepEqual(problems([{ id: ids[3], domain: "acme.co.uk" }]), ["not_approved"]);
-  assert.deepEqual(problems([{ id: ids[0] }, { id: ids[1], domain: "gmail.com" }]), ["no_website", "bad_website"]);
+  assert.deepEqual(problems([{ id: ids[0] }, { id: ids[1], domain: "gmail.com" }]), [null, "bad_website"], "an empty website is looked for");
+  db.prepare("UPDATE targets SET company = NULL WHERE id = ?").run(ids[2]); assert.deepEqual(problems([{ id: ids[2] }]), ["no_company"]); db.prepare("UPDATE targets SET company = 'Northwind Capital' WHERE id = ?").run(ids[2]);
   assert.deepEqual(problems([{ id: ids[0], domain: "acme.co.uk" }], { approved: [], max: 3 }), ["not_approved"], "without three approved contacts nobody is");
   assert.throws(() => problems(ids.map(id => ({ id }))), /up to 3/); assert.throws(() => problems([]), /at least one/); assert.throws(() => problems([chosen[0], chosen[0]]), /twice/);
   assert.throws(() => previewEnrichment(db, "other", chosen, APPROVED), { status: 404 });
@@ -195,6 +212,7 @@ test("only the approved contacts of this list can be chosen, and a verified addr
   db.prepare("UPDATE targets SET email = 'kept@acme.co.uk', email_status = 'verified' WHERE id = ?").run(ids[0]);
   await runEnrichment(db, job.id, w);
   assert.equal(db.prepare("SELECT email FROM targets WHERE id = ?").get(ids[0]).email, "kept@acme.co.uk", "a verified address saved meanwhile is not replaced");
+  assert.equal(readEnrichment(db, job.id, "op").items[0].kept_email, "kept@acme.co.uk", "and the difference is shown");
   assert.deepEqual(problems([chosen[0]]), ["verified"]);
   copyResults(db, job.id, []); assert.equal(readEnrichment(db, job.id, "op").status, "done");
   db.prepare("UPDATE targets SET full_name = 'Someone Else' WHERE id = ?").run(ids[1]);
@@ -205,4 +223,28 @@ test("people without a full name do not hold up the ones who can be looked up", 
   assert.deepEqual(suggestEnrichment(db, "uk", APPROVED).sort(), ids.slice(0, 3));
   db.prepare("UPDATE targets SET full_name = 'Ada' WHERE id = ?").run(ids[0]);
   assert.deepEqual(suggestEnrichment(db, "uk", { approved: null, max: 3 }).sort(), ids.slice(1));
+});
+
+test("the website is found from the company's name, once for all colleagues, and what stays open says why", async t => {
+  const home = "<title>Acme Estates</title><p>Registered in England</p><a href='/team'>Team</a>", { db, pg, w, start, count, asked } = await world(t, { pages: { "https://acmeestates.co.uk/": home, "https://acmeestates.co.uk/team": "<p>Ada Byrne</p><p>abyrne@acmeestates.co.uk</p>" } });
+  db.exec("UPDATE targets SET location = 'London, England, United Kingdom'");
+  w.publicWebsite = async domain => domain === "acmeestates.co.uk";
+  const chosen = ids.slice(0, 3).map(id => ({ id })), { id } = start(undefined, { chosen }); await runEnrichment(db, id, w);
+  const job = readEnrichment(db, id, "op"); assert.equal(job.status, "done");
+  assert.deepEqual(job.items.map(i => [i.domain, i.evidence.reason]), [["acmeestates.co.uk", "published_beside_name"], ["acmeestates.co.uk", "address_outside_company"], ["", "website_not_found"]]);
+  assert.ok(job.items.every(i => i.evidence.detail.website.found_by === "linki" && i.evidence.detail.website.tried.length > 0));
+  assert.equal(asked.filter(u => u === "https://acmeestates.co.uk/").length, 2, "found once, read once");
+  assert.equal((await pg.query("SELECT count(*)::int n FROM ne.leads WHERE company_domain IS NULL")).rows[0].n, 1);
+  // A second evaluation is a new job. The first one and its evidence stay as they were.
+  const before = JSON.stringify(readEnrichment(db, id, "op")), again = start("22222222-2222-4222-8222-222222222222", { chosen: chosen.slice(1) });
+  await runEnrichment(db, again.id, w); assert.notEqual(again.id, id); assert.equal(JSON.stringify(readEnrichment(db, id, "op")), before); assert.equal(await count("processing_jobs"), 2);
+});
+test("a result that stops half way neither replaces a confirmed address nor is written twice", async t => {
+  const { db, w, start, count } = await world(t); t.mock.method(console, "error", () => {});
+  const { id } = start(); let left = 1;
+  await runEnrichment(db, id, { ...w, store: { ...w.store, claim: async r => { if (left-- > 0) return w.store.claim(r); throw new Error("connection lost"); } } });
+  assert.equal(readEnrichment(db, id, "op").status, "error"); assert.equal(db.prepare("SELECT count(email) n FROM targets").get().n, 0, "nothing of a half finished job reaches a contact");
+  db.prepare("UPDATE targets SET email = 'kept@acme.co.uk', email_status = 'verified' WHERE id = ?").run(ids[0]);
+  await runEnrichment(db, id, w); await runEnrichment(db, id, w);
+  assert.equal(readEnrichment(db, id, "op").status, "done"); assert.equal(await count("enrichment_results"), 3); assert.equal(db.prepare("SELECT email FROM targets WHERE id = ?").get(ids[0]).email, "kept@acme.co.uk");
 });
