@@ -4,7 +4,7 @@ import type { Page, SiteReader } from "./site.ts";
 // From a company's name to its website, without a directory or a search service: Linki tries the few addresses the name suggests
 // and accepts one only when the website itself names the company and its country. Anything less is left for a person to decide.
 
-export const RESOLVER = "name-resolver 1";
+export const RESOLVER = "name-resolver 2";
 export interface Tried { domain: string; result: "no_website" | "parked" | "other_company" | "other_place" | "match" }
 export interface Resolved { status: "found" | "ambiguous" | "not_found"; domain: string | null; url: string | null; tried: Tried[]; checked_at: string }
 
@@ -20,16 +20,17 @@ const PARKED = /domain (?:name )?(?:is|may be) for sale|buy this domain|this dom
 /** The addresses a name suggests, most likely first. */
 export function suggestDomains(company: string, place: "uk" | "uae" | null): string[] {
   const all = words(company).filter(w => !FORM.has(w)), core = all.filter(w => !LEGAL.has(w));
-  const labels = [...new Set([all.join(""), core.join(""), all.join("-")])].filter(l => l.length >= 3 && l.length <= 40);
+  // "Meridian Park International Property" is often just meridianpark: the first two words are tried as well.
+  const labels = [...new Set([all.join(""), core.join(""), all.length > 2 ? all.slice(0, 2).join("") : "", all.join("-")])].filter(l => l.length >= 3 && l.length <= 40);
   const endings = place === "uae" ? UAE.endings : place === "uk" ? UK.endings : ["com", "co.uk"];
-  return [...new Set(labels.flatMap(l => endings.map(e => `${l}.${e}`)))].filter(d => companyDomain(d) === d).slice(0, 8);
+  return [...new Set(labels.flatMap(l => endings.map(e => `${l}.${e}`)))].filter(d => companyDomain(d) === d).slice(0, 9);
 }
 /** The website calls itself by this name: in its title, its own description of the organisation, or its copyright line. */
 export function callsItself(page: Page, company: string): boolean {
   const core = words(company).filter(w => !LEGAL.has(w)), wanted = core.length ? core : words(company);
   if (!wanted.length) return false;
   const legal = page.blocks.filter(b => b.length < 400 && /©|copyright|registered (?:in|office)|trading (?:as|name)|\b(?:ltd|limited|llp|llc|plc)\b/i.test(b)).slice(0, 40);
-  return [page.title, ...page.site, ...legal].some(line => { const w = words(line); return w.some((_, i) => wanted.every((x, k) => w[i + k] === x)); });
+  return [page.title, ...page.site, ...legal].some(line => { const w = words(line).filter(x => !core.length || !LEGAL.has(x)); return w.some((_, i) => wanted.every((x, k) => w[i + k] === x)); });
 }
 
 export async function resolveCompany(company: string | null, location: string | null, w: { reader: SiteReader; publicWebsite: (domain: string) => Promise<boolean>; now?: () => Date }): Promise<Resolved> {

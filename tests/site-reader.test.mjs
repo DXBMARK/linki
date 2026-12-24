@@ -3,7 +3,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { callsItself, placeOf, resolveCompany, suggestDomains } from "../lib/openenrich/resolve.ts";
-import { closedPaths, findPerson, getPage, nameAt, parsePage, siteReader } from "../lib/openenrich/site.ts";
+import { findPerson, getPage, mayRead, nameAt, parsePage, robotRules, siteReader } from "../lib/openenrich/site.ts";
 
 const zoe = { first: "Zoë", last: "Byrne" };
 const site = pages => { const asked = []; return { asked, get: async (url, onSite) => { const u = new URL(url); asked.push(u.href); const page = pages[u.href]; if (page === undefined || (onSite && !onSite(u.hostname))) return null; return typeof page === "string" ? { url: u.href, html: page } : { url: page.to, html: page.html }; } }; };
@@ -42,7 +42,12 @@ test("reading stays on the website, follows robots.txt and stops after a few pag
   assert.equal(first.pages.length, 8); assert.equal(first.pages[1].url, "https://acme.co.uk/who/zoe-byrne", "the person's own page comes first");
   assert.ok(!asked.some(u => /private|elsewhere|pdf/.test(u)));
   const before = asked.length, again = await reader.read("acme.co.uk", "Byrne"); assert.equal(asked.length, before); assert.deepEqual([again.cached, again.requests], [true, 0]);
-  assert.deepEqual(closedPaths("User-agent: a\nUser-agent: *\nDisallow: /x*y\nDisallow:\nUser-agent: b\nDisallow: /"), ["/x"]);
+  // Real files close single addresses with "*" and "$". The rest of the website stays readable, and the longest rule decides.
+  const may = (robots, path) => mayRead(robotRules(robots), path), all = "User-agent: *\n";
+  for (const rule of ["/*tel:", "*{*", "/*?orderby=", "/?s=*", "/*.pdf$", ""]) assert.equal(may(`${all}Disallow: ${rule}`, "/team"), true, rule);
+  for (const [rule, path] of [["/*?orderby=", "/team?orderby=x"], ["/*.pdf$", "/a/b.pdf"], ["/team$", "/team"], ["/te*m", "/tea/m/x"], ["/", "/team"], ["*", "/team"]]) assert.equal(may(`${all}Disallow: ${rule}`, path), false, rule);
+  assert.equal(may(`${all}Disallow: /team$`, "/team/x"), true); assert.equal(may(`${all}Disallow: /\nAllow: /team`, "/team/x"), true); assert.equal(may(`${all}Disallow: /team/x\nAllow: /team`, "/team/x"), false); assert.equal(may(`${all}Disallow: /team\nAllow: /team`, "/team"), true);
+  assert.equal(may("User-agent: a\nUser-agent: *\nDisallow: /x\nUser-agent: b\nDisallow: /", "/team"), true); assert.equal(may("User-agent: a\nUser-agent: *\nDisallow: /x", "/x1"), false);
   const shut = site({ "https://shut.co.uk/robots.txt": "User-agent: *\nDisallow: /", "https://shut.co.uk/": "<title>Shut</title>" });
   assert.equal((await siteReader(shut.get).read("shut.co.uk")).pages.length, 0); assert.equal(await siteReader(shut.get).home("shut.co.uk"), null);
 });
@@ -55,6 +60,8 @@ const world = pages => ({ reader: siteReader(site(pages).get), publicWebsite: as
 const uk = "London Area, United Kingdom";
 test("a name becomes a website only when the website says so itself", async () => {
   assert.deepEqual(suggestDomains("Acme Estates Ltd", "uk"), ["acmeestates.co.uk", "acmeestates.com", "acmeestates.uk", "acme-estates.co.uk", "acme-estates.com", "acme-estates.uk"]);
+  assert.ok(suggestDomains("Meridian Park International Property Ltd", "uk").includes("meridianpark.com"));
+  assert.equal(callsItself(parsePage("https://meridianpark.com/", "<title>Meridian Park International Property</title>"), "Meridian Park International Property Ltd"), true);
   assert.deepEqual([placeOf("Dubai, United Arab Emirates"), placeOf(uk), placeOf("Paris"), placeOf(null)], ["uae", "uk", null, null]);
   const home = (title, body) => `<title>${title}</title><p>${body}</p>`, resolve = (company, pages, where = uk) => resolveCompany(company, where, world(pages));
   const good = await resolve("Acme Estates Ltd", { "https://acmeestates.co.uk/": home("Acme Estates | Property", "Call +44 20 0000 0000") });
