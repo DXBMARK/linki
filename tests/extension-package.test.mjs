@@ -29,7 +29,7 @@ test("a package for one organisation allows its own host and nothing wider", () 
     for (const [name, wanted] of [["linki-extension", ["https://www.linkedin.com/*", "https://linki.example.com/*"]], ["linki-companion", ["https://linki.example.com/*"]]]) {
       const text = readFileSync(join(folder, `${name}-${full.version}-linki.example.com.zip`)).toString("latin1"), start = text.indexOf('{\n  "manifest_version"'), manifest = JSON.parse(text.slice(start, text.indexOf("\n}\n", start) + 2));
       assert.deepEqual(manifest.host_permissions, wanted); assert.doesNotMatch(text, /dxbmark/, "the internal host is gone");
-      if (name === "linki-companion") assert.doesNotMatch(text, /www\.linkedin\.com/);
+      if (name === "linki-companion") assert.equal(text.split("www.linkedin.com").length, 1, "no LinkedIn address");
       else assert.deepEqual(manifest.content_scripts[0].matches, ["", "?*", "/*"].map(end => "https://linki.example.com/leadops/linki" + end));
     }
     for (const host of ["*.example.com", "*", "example", "linki.example.com:8443", "https://linki.example.com", "linki.example.com/x", "10.0.0.1", "www.linkedin.com", "LINKI.example.com", "linki..com", "a.example.com b", ""]) assert.throws(() => pack(host), host);
