@@ -1,8 +1,8 @@
 import { useEffect, useState } from "react";
 import { linkiFetch } from "@/lib/app-path";
 
-/** enabled: this server allows LinkedIn reading. pilot: only what the client pilot covers. */
-export interface ServerMode { enabled: boolean; pilot: boolean }
+/** enabled: this server allows LinkedIn reading. server: it may also act by itself through a stored session. pilot: only what the client pilot covers. */
+export interface ServerMode { enabled: boolean; server: boolean; pilot: boolean }
 
 let known: ServerMode | null = null;
 let asking: Promise<ServerMode | null> | null = null;
@@ -11,8 +11,8 @@ function askServer(): Promise<ServerMode | null> {
   asking ??= linkiFetch("/api/linkedin/automation", { cache: "no-store" })
     .then(async res => {
       if (!res.ok) return null;
-      const { enabled, pilot } = await res.json();
-      return (known = { enabled: enabled === true, pilot: pilot === true });
+      const { enabled, server, pilot } = await res.json();
+      return (known = { enabled: enabled === true, server: server === true, pilot: pilot === true });
     })
     .catch(() => null)
     .finally(() => { asking = null; });
@@ -30,7 +30,7 @@ export function useServerMode(): ServerMode | null {
   return mode;
 }
 
-/** Whether this server runs LinkedIn automation. False until confirmed. */
+/** Whether LinkedIn can be read here. False until confirmed. */
 export function useLinkedInAutomation(): boolean {
   return useServerMode()?.enabled ?? false;
 }

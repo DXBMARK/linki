@@ -1,4 +1,5 @@
-// Every page of the built application in the client pilot, at phone, tablet and desktop width:
+// Every page of the built application, at phone, tablet and desktop width. MODE=production checks the full application,
+// otherwise the client pilot:
 // readable text, named controls, a visible focus ring, no sideways scrolling and no dark page left.
 // SCREENSHOTS=<folder> keeps a picture of each. All people and companies here are invented.
 import assert from "node:assert/strict";
@@ -13,10 +14,10 @@ import Database from "better-sqlite3";
 import bcrypt from "bcryptjs";
 import { chromium } from "playwright";
 
-const shots = process.env.SCREENSHOTS;
+const shots = process.env.SCREENSHOTS, pilot = process.env.MODE !== "production";
 if (shots) mkdirSync(shots, { recursive: true });
 const tmp = await mkdtemp(join(tmpdir(), "linki-light-")), dbPath = join(tmp, "app.db");
-const port = 3973, base = `http://127.0.0.1:${port}/leadops/linki`, email = "operator@example.invalid";
+const port = pilot ? 3973 : 3974, base = `http://127.0.0.1:${port}/leadops/linki`, email = "operator@example.invalid";
 const password = randomBytes(24).toString("hex"), secret = randomBytes(32).toString("hex");
 let app, browser, log = "";
 const problems = [];
@@ -26,7 +27,7 @@ try {
   seed.prepare("INSERT INTO users(id,email,password_hash) VALUES(?,?,?)").run(randomUUID(), email, bcrypt.hashSync(password, 10));
   seed.close();
   app = spawn(process.execPath, ["node_modules/next/dist/bin/next", "start", "--hostname", "127.0.0.1", "--port", String(port)], {
-    env: { PATH: process.env.PATH, HOME: process.env.HOME, NODE_ENV: "production", LINKI_BASE_PATH: "/leadops/linki", LINKI_DEPLOYMENT_PROFILE: "normal", LINKI_LINKEDIN_AUTOMATION: "enabled", LINKI_PILOT: "enabled",
+    env: { PATH: process.env.PATH, HOME: process.env.HOME, NODE_ENV: "production", LINKI_BASE_PATH: "/leadops/linki", LINKI_DEPLOYMENT_PROFILE: "normal", LINKI_LINKEDIN_AUTOMATION: "enabled", ...(pilot ? { LINKI_PILOT: "enabled" } : {}),
       LINKI_DB_PATH: dbPath, NEXTAUTH_URL: base + "/api/auth", NEXTAUTH_SECRET: secret, NEXT_TELEMETRY_DISABLED: "1", APP_VERSION: "dev" },
     stdio: ["ignore", "pipe", "pipe"],
   });
@@ -129,7 +130,7 @@ try {
   const db = new Database(dbPath);
   db.transaction(() => {
     const run = (sql, ...values) => db.prepare(sql).run(...values);
-    run("INSERT INTO accounts (id, name, email, li_profile, li_connections, li_pending, li_profile_views, li_views_period, li_stats_source, li_stats_synced_at) VALUES ('acc', 'Demo account', 'owner@example.invalid', 'demo-owner', 1278, 8, 418, 'Past 90 days', 'browser', datetime('now'))");
+    run("INSERT INTO accounts (id, name, email, li_profile, li_connections, li_pending, li_profile_views, li_views_period, li_stats_source, li_stats_synced_at) VALUES ('acc', 'Demo account', 'owner@example.invalid', 'demo-owner', 2315, 8, 197, 'Past 90 days', 'browser', datetime('now'))");
     run("INSERT INTO lists (id, name, description, sales_nav_url, account_id) VALUES ('list', 'UK investors (demo)', 'Invented people for this check', 'https://www.linkedin.com/sales/lists/people/7000000000000000001', 'acc'), ('other', 'Empty list', NULL, NULL, NULL)");
     run("INSERT INTO companies (id, name, domain) VALUES ('co', 'Fixture Estates Ltd', 'fixture.example')");
     for (let n = 1; n <= 40; n++) {
@@ -139,17 +140,33 @@ try {
       run("INSERT INTO list_targets (list_id, target_id) VALUES ('list', ?)", `t${n}`);
     }
     run("INSERT INTO workflows (id, name) VALUES ('wf', 'Demo campaign')");
+    // Nothing listens at this address, so nothing can leave.
+    if (!pilot) run("INSERT INTO email_accounts (id, name, from_email, smtp_host, smtp_port, imap_host, imap_port, username, password, is_verified) VALUES ('mail', 'Demo mailbox', 'sender@fixture.example', '127.0.0.1', 1, '127.0.0.1', 1, 'x', 'x', 1)");
+    // The guided tours open by themselves once. One is looked at below, the others have been seen.
+    if (!pilot) for (const tour of ["dashboard", "lists", "contacts", "companies", "inbox", "settings"]) run("INSERT INTO app_settings (key, value) VALUES (?, '1')", `tour_seen_${tour}`);
     for (const [i, [status, error]] of [["done", null], ["paused", "The browser stopped before the list was finished. Continue to read the rest."]].entries())
       run("INSERT INTO browser_jobs (id, kind, list_id, account_id, user_id, url, status, next_page, total, error) VALUES (?, ?, 'list', 'acc', 'u', 'https://www.linkedin.com/sales/lists/people/7000000000000000001', ?, 2, 40, ?)", `j${i}`, i ? "sync" : "import", status, error);
   })();
   db.close();
 
+  if (!pilot) {
+    await page.goto(base + "/workflows"); await page.getByText("Build a campaign").waitFor();
+    for (let i = 0; i < 9 && await page.locator(".driver-popover").count(); i++) { if (/LinkedIn account is always required|scrape/i.test(await page.locator(".driver-popover").innerText())) problems.push("the guided tour describes something that is not so"); await page.locator(".driver-popover-next-btn").click(); await wait(500); }
+    assert.equal(await page.locator(".driver-popover").count(), 0, "the guided tour ends");
+  }
   for (const [name, path] of [["dashboard", "/"], ["lists", "/lists"], ["list", "/lists/list"], ["contacts", "/contacts"], ["contact", "/contacts/t4"], ["companies", "/companies"], ["company", "/companies/co"], ["campaigns", "/workflows"], ["inbox", "/inbox"],
     ["email-health", "/email-health"], ["setup", "/setup"], ["settings-linkedin", "/settings?tab=linkedin"], ["settings-email", "/settings?tab=email"], ["settings-templates", "/settings?tab=templates"], ["settings-integrations", "/settings?tab=integrations"], ["settings-general", "/settings?tab=general"],
     ["dialer", "/dialer"], ["dialer-scripts", "/dialer/scripts"], ["dialer-analytics", "/dialer/analytics"], ["dialer-settings", "/dialer/settings"], ["missing", "/no-such-page"]]) {
     const answer = await page.goto(base + path); await settled();
     if (answer.status() >= 500) problems.push(`${name}: HTTP ${answer.status()}`);
     await widths(name);
+    if (!pilot) {
+      if (await page.getByText(/pilot/i).filter({ visible: true }).count()) problems.push(`${name}: speaks of a pilot`);
+      if (name === "settings-linkedin" && await page.getByRole("button", { name: /session/i }).count()) problems.push(`${name}: offers a LinkedIn session on the server`);
+      if (name === "settings-integrations") for (const text of ["Ready, needs a key", "1 mailbox ready", "Automatic LinkedIn actions"]) if (await page.getByText(text, { exact: true }).count() !== 1) problems.push(`${name}: does not say "${text}"`);
+      if (name === "setup" && !await page.getByText("1 mailbox is ready.").count()) problems.push(`${name}: does not name the mailbox`);
+      continue;
+    }
     // Settings say in one line that Apollo is off. Nothing there can be opened, and no other page names it.
     if (name === "settings-integrations") { if (await page.getByText("Off in this pilot").count() !== 1 || await page.getByRole("button", { name: "Configure" }).filter({ visible: true }).count()) problems.push(`${name}: offers Apollo in the pilot`); }
     else if (await page.getByText("Apollo").filter({ visible: true }).count()) problems.push(`${name}: shows Apollo in the pilot`);
@@ -164,7 +181,7 @@ try {
   await page.locator("table input[type=checkbox]").nth(1).check(); await widths("list-selected");
   await page.goto(base + "/lists"); await page.getByRole("button", { name: "New List" }).click(); await widths("dialog-list");
   await page.goto(base + "/workflows/wf"); await settled(); await widths("campaign");
-  // The whole campaign draft, up to the preview that cannot be started.
+  // The whole campaign draft. In the pilot it ends with a preview that cannot be started.
   const next = () => page.getByRole("button", { name: /^Next/ }).click();
   await page.getByRole("button", { name: /UK investors/ }).click(); await wait(400); await widths("campaign-people"); await next();
   await page.getByRole("button", { name: /Visit/ }).last().click(); await widths("campaign-linkedin");
@@ -172,8 +189,26 @@ try {
   if (await page.getByRole("button", { name: "Close" }).count() > 1) await page.getByRole("button", { name: "Close" }).last().click();
   await next(); await page.getByRole("button", { name: "Cold Email" }).click(); await widths("campaign-email");
   if (await page.getByRole("button", { name: "Close" }).count() > 1) await page.getByRole("button", { name: "Close" }).last().click();
+  if (!pilot) {
+    // LinkedIn steps cannot run on this server. The wizard says so and goes no further until they are gone.
+    await next(); await page.getByText(/Go back and remove the LinkedIn steps/).waitFor(); await widths("campaign-account");
+    assert(await page.getByRole("button", { name: /^Next/ }).isDisabled(), "a campaign with LinkedIn steps does not go on");
+    const back = () => page.getByRole("button", { name: "← Back" }).click();
+    await back(); await back(); await page.getByText(/Leave this page empty/).waitFor();
+    for (let i = 0; i < 2; i++) { await page.locator('button[aria-label="Delete"]:visible').first().click(); await wait(150); }
+    await next(); await page.getByText("No subject", { exact: true }).click();
+    await page.getByPlaceholder("Hi {{first_name}}, quick question").fill("Hello {{first_name}}"); await page.locator("textarea").first().fill("A short note."); await page.getByRole("button", { name: "Done", exact: true }).click();
+    await next(); await page.getByRole("heading", { name: "Choose your mailbox" }).waitFor(); await page.getByRole("button", { name: /Demo mailbox/ }).click(); await widths("campaign-mailbox");
+    await next(); await page.getByRole("heading", { name: "Ready to launch" }).waitFor(); await widths("campaign-ready");
+    await page.getByRole("button", { name: "Launch Campaign" }).click(); await page.getByRole("button", { name: "Pause" }).waitFor(); await widths("campaign-running");
+    const kept = new Database(dbPath, { readonly: true });
+    assert.deepEqual(kept.prepare("SELECT status, account_id, email_account_id FROM runs").all(), [{ status: "running", account_id: "acc", email_account_id: "mail" }]);
+    assert.equal(kept.prepare("SELECT count(*) n FROM run_profile_tracks WHERE track = 'linkedin'").get().n, 0); kept.close();
+    await page.getByRole("button", { name: "Pause" }).click(); await page.getByRole("button", { name: "Resume" }).waitFor();
+  } else {
   await next(); await widths("campaign-account"); await page.getByRole("button", { name: /Demo account/ }).click(); await next(); await wait(400); await widths("campaign-preview");
   assert(await page.getByRole("heading", { name: "Campaign preview" }).isVisible() && await page.getByRole("heading", { name: "Needed before it can start" }).isVisible() && await page.getByRole("button", { name: "Preview only" }).isDisabled(), "the preview says what is missing and cannot be started");
+  }
 
   // A narrow window shows icons. Its menu names every page, and Escape closes it.
   await page.setViewportSize({ width: 390, height: 844 }); await page.goto(base + "/lists"); await settled();
@@ -200,7 +235,7 @@ try {
   await page.setViewportSize({ width: 720, height: 450 }); await wait(250); await check("list-zoom-200");
 
   assert.deepEqual([...new Set(problems)], [], `${new Set(problems).size} problems`);
-  console.log("PASS light theme: 21 pages and 7 dialogs at 1440, 768 and 390 px");
+  console.log(`PASS light theme (${pilot ? "pilot" : "production"}): 21 pages and 7 dialogs at 1440, 768 and 390 px`);
 } catch (error) {
   if (error.code === "ERR_ASSERTION") { console.error([...new Set(problems)].join("\n")); console.error("FAIL", new Set(problems).size, "problems", error.message.slice(0, 200)); process.exitCode = 1; }
   else { console.error([...new Set(problems)].join("\n")); console.error(log.replaceAll(password, "[redacted]").replaceAll(secret, "[redacted]")); throw error; }

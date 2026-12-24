@@ -1,6 +1,6 @@
 import Services from "@/components/settings/Services";
 import { linkiFetch, linkiPath, managementOnlyUi } from "@/lib/app-path";
-import { useLinkedInAutomation } from "@/lib/use-linkedin-automation";
+import { useServerMode } from "@/lib/use-linkedin-automation";
 import { LinkedInSessionModal } from "@/components/settings/LinkedInSessionModal";
 import Head from "next/head";
 import Link from "next/link";
@@ -241,7 +241,7 @@ function LinkedInTab({ initialAccounts }: { initialAccounts: LiAccount[] }) {
   const [authLoading, setAuthLoading] = useState(false);
   const [authError, setAuthError] = useState("");
   const [sessionAccount, setSessionAccount] = useState<LiAccount | null>(null);
-  const automation = useLinkedInAutomation();
+  const serverSessions = useServerMode()?.server === true;
   const [officialStatus, setOfficialStatus] = useState<{ configured: boolean; receipts: { account_id: string; verified_at: number }[] } | null>(null);
   const loginInFlight = useRef(false);
   const router = useRouter();
@@ -391,11 +391,11 @@ function LinkedInTab({ initialAccounts }: { initialAccounts: LiAccount[] }) {
                     <span className="w-1.5 h-1.5 rounded-full bg-warning animate-pulse" /> In use
                   </span>
                 ) : null}
-                <span data-pilot-off="" className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-xs font-medium bg-base-300 text-base-content/70">
+                {serverSessions && <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-xs font-medium bg-base-300 text-base-content/70">
                   {a.is_authenticated ? "Session saved" : "No session"}
-                </span>
+                </span>}
                 {officialStatus?.receipts.some(r => r.account_id === a.id) && <span className="text-xs text-success" title="Historical sign-in receipt; no active API access established">Official sign-in recorded</span>}
-                {automation && <button type="button" className="btn btn-primary btn-xs" data-linki-external="" data-pilot-off="" onClick={() => setSessionAccount(a)}>
+                {serverSessions && <button type="button" className="btn btn-primary btn-xs" data-linki-external="" onClick={() => setSessionAccount(a)}>
                   {a.is_authenticated ? "Reconnect session" : "Connect session"}
                 </button>}
                 <button
@@ -874,15 +874,15 @@ function EmailTab({ initialAccounts }: { initialAccounts: EmailAccount[] }) {
             const senders = childrenOf(a.id);
             return (
               <div key={a.id} className="bg-base-200 border border-base-300/50 rounded-xl overflow-hidden hover:border-base-300 transition-colors">
-                <div className="flex items-center gap-4 px-4 py-3">
+                <div className="flex flex-wrap items-center gap-x-4 gap-y-2 px-4 py-3">
                   <div className="w-9 h-9 rounded-lg bg-base-300 flex items-center justify-center text-sm font-bold text-base-content/70 shrink-0">
                     {a.name.charAt(0).toUpperCase()}
                   </div>
-                  <div className="flex-1 min-w-0">
+                  <div className="flex-1 min-w-48">
                     <p className="text-sm font-medium">{a.name}</p>
                     <p className="text-xs text-base-content/70 truncate">{a.from_email} · {a.smtp_host}:{a.smtp_port} · {a.daily_email_limit}/day</p>
                   </div>
-                  <div className="flex items-center gap-2 shrink-0">
+                  <div className="flex flex-wrap items-center gap-2">
                     {a.is_verified ? (
                       <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-xs font-medium bg-success/15 text-success">
                         <RiCheckLine size={10} /> Verified

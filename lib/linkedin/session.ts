@@ -1,4 +1,4 @@
-import { requireLinkedInBrowserAutomation } from "@/lib/linkedin/access-policy";
+import { requireLinkedInServer } from "@/lib/linkedin/access-policy";
 import type { Browser, BrowserContext, Page } from "playwright";
 import { launchLinkedinBrowser } from "@/lib/linkedin/browser-launch";
 import { getDb } from "@/lib/db";
@@ -24,7 +24,7 @@ function contextOptions(storageState?: object) {
 }
 
 async function getBrowser(headless = HEADLESS): Promise<Browser> {
-  requireLinkedInBrowserAutomation();
+  requireLinkedInServer();
   if (browser?.isConnected()) return browser;
   if (!browserLaunch) {
     browserLaunch = (async () => {
@@ -41,7 +41,7 @@ async function getBrowser(headless = HEADLESS): Promise<Browser> {
 
 const contextStarts = new Map<string, Promise<BrowserContext>>();
 async function getOrCreateContext(accountId: string): Promise<BrowserContext> {
-  requireLinkedInBrowserAutomation();
+  requireLinkedInServer();
   const existing = contexts.get(accountId);
   if (existing) return existing;
   let pending = contextStarts.get(accountId);
@@ -84,7 +84,7 @@ async function createContext(accountId: string): Promise<BrowserContext> {
 
 /** Returns the BrowserContext for an account (for API calls via ctx.request) */
 export async function getSessionContext(accountId: string): Promise<BrowserContext> {
-  requireLinkedInBrowserAutomation();
+  requireLinkedInServer();
   try {
     return await getOrCreateContext(accountId);
   } catch {
@@ -111,7 +111,7 @@ let pageQueueTail: Promise<void> = Promise.resolve();
 
 /** Returns a new Page from the account's browser context */
 export async function getSessionPage(accountId: string): Promise<Page> {
-  requireLinkedInBrowserAutomation();
+  requireLinkedInServer();
   let releaseTurn!: () => void;
   const myTurn = new Promise<void>(r => { releaseTurn = r; });
   const previousTail = pageQueueTail;

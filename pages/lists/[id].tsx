@@ -1,5 +1,5 @@
 import { linkiFetch, linkiPath } from "@/lib/app-path";
-import { useLinkedInAutomation } from "@/lib/use-linkedin-automation";
+import { useServerMode } from "@/lib/use-linkedin-automation";
 import { useLinkiExtension } from "@/lib/use-browser-import";
 import { leadListUrl } from "@/lib/linkedin/browser-leads";
 import LinkAccount from "@/components/lists/LinkAccount";
@@ -216,7 +216,7 @@ export default function ListDetailPage({
   const [syncChoice, setSyncChoice] = useState("");
   const [syncing, setSyncing] = useState(false);
 
-  const automation = useLinkedInAutomation();
+  const mode = useServerMode(), automation = mode?.enabled === true;
   const { extension, ask: askExtension } = useLinkiExtension();
   const canRead = automation && extension?.current === true;
   // "browser:<id>" reads in this browser as that account; a plain ID uses the session stored on the server.
@@ -1169,7 +1169,7 @@ export default function ListDetailPage({
                       onChange={(e) => setImportForm({ ...importForm, account_id: e.target.value })}
                       required
                     >
-                      <AccountOptions accounts={accounts} canRead={canRead} listAccountId={source.accountId} server={!pilot} />
+                      <AccountOptions accounts={accounts} canRead={canRead} listAccountId={source.accountId} server={mode?.server === true} />
                     </select>
                   </div>
                   <div className="modal-action mt-1">
@@ -1375,7 +1375,7 @@ export default function ListDetailPage({
                   onChange={(e) => setSyncChoice(e.target.value)}
                   required
                 >
-                  <AccountOptions accounts={accounts} canRead={canRead} listAccountId={source.accountId} server={!pilot} />
+                  <AccountOptions accounts={accounts} canRead={canRead} listAccountId={source.accountId} server={mode?.server === true} />
                 </select>
               </div>
               <div className="modal-action mt-1">

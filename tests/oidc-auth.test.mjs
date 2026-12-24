@@ -80,7 +80,7 @@ test('a signed-in URL without a session cookie never saves a login; saved state 
 test('missing stats are rejected rather than saved as fabricated zero',async()=>{
   const {parseObservedStat}=await import('../lib/linkedin/li-stats.ts');
   assert.equal(parseObservedStat('0 connections',/^(\d[\d,]*) connections?$/i),0);
-  assert.equal(parseObservedStat('1,278 connections',/^(\d[\d,]*) connections?$/i),1278);
+  assert.equal(parseObservedStat('2,315 connections',/^(\d[\d,]*) connections?$/i),2315);
   assert.throws(()=>parseObservedStat(undefined,/^(\d+) connections?$/i));
   assert.throws(()=>parseObservedStat('unavailable',/^(\d+) connections?$/i));
 });

@@ -20,7 +20,7 @@ export const enrichmentConfigured = () => settings() !== null;
 
 /** In the pilot, only the three contacts the owner approved, and only when exactly three are named. */
 export function enrichmentScope(): Scope {
-  if (!pilotMode()) return { approved: null, max: 25 };
+  if (!pilotMode()) return { approved: null, max: 100 };
   const approved = [...new Set((process.env.LINKI_ENRICH_APPROVED ?? "").split(",").map(id => id.trim()).filter(id => UUID.test(id)))];
   return { approved: approved.length === PILOT_CONTACTS ? approved : [], max: PILOT_CONTACTS };
 }
