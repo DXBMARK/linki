@@ -269,10 +269,12 @@ test("an approved group works without the pilot: only its members, one batch at 
   assert.equal(db.prepare("SELECT count(*) n FROM enrichment_jobs").get().n, 2, "a second batch of the same group is possible"); assert.equal(lastLookup(db), null, "nothing has finished yet");
 });
 test("the state of the finder is asked without looking anyone up", async t => {
-  let status = 200; const asked = [], server = http.createServer((req, res) => { asked.push([req.method, req.url, req.headers.authorization]); if (status) res.writeHead(status).end("{}"); });
+  let status = 200; const asked = [], server = http.createServer(async (req, res) => { let body = ""; for await (const part of req) body += part; asked.push([req.method, req.url, req.headers.host, req.headers.authorization, body]);
+    // The private entry refuses everything but its three working requests, the status page included.
+    const open = req.method === "POST" && ["/api/company", "/api/verify", "/api/enrich"].includes(req.url) && req.headers.host === "native-openenrich.internal"; if (status) res.writeHead(open ? status : 401).end("{}"); });
   await new Promise(resolve => server.listen(0, "127.0.0.1", resolve)); const to = { url: `http://127.0.0.1:${server.address().port}`, token: TOKEN, timeoutMs: 300 }; t.after(() => { server.closeAllConnections(); server.close(); });
   for (const [code, answer] of [[200, "up"], [503, "down"], [401, "unknown"], [404, "unknown"], [0, "down"]]) { status = code; assert.equal(await finderAnswers(to), answer, String(code)); }
-  assert.ok(asked.every(a => a.join() === `GET,/api/status,Bearer ${TOKEN}`)); assert.equal(await finderAnswers({ ...to, url: "http://127.0.0.1:1" }), "down");
+  assert.ok(asked.every(a => a.join() === `POST,/api/verify,native-openenrich.internal,Bearer ${TOKEN},{}`)); assert.equal(await finderAnswers({ ...to, url: "http://127.0.0.1:1" }), "down");
 });
 test("a result that stops half way neither replaces a confirmed address nor is written twice", async t => {
   const { db, w, start, count } = await world(t); t.mock.method(console, "error", () => {});

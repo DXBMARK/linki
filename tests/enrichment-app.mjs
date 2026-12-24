@@ -27,10 +27,11 @@ try {
   await pg.query("INSERT INTO ne.projects(id, name) VALUES ($1, 'Fixture')", [PROJECT]);
   sockets = new PGLiteSocketServer({ db: pg, host: "127.0.0.1", port: pgPort, maxConnections: 5 }); await sockets.start();
   finder = http.createServer(async (req, res) => {
-    if (req.url === "/api/status") return res.writeHead(finderStatus).end("{}");
     let body = ""; for await (const part of req) body += part;
+    // As the private entry does: only the working requests, only with the key.
+    if (req.method !== "POST" || req.headers.authorization !== `Bearer ${token}`) return res.writeHead(401).end();
+    if (req.url === "/api/verify") { assert.equal(body, "{}", "no address is handed over"); return res.writeHead(finderStatus).end(); }
     const data = JSON.parse(body);
-    if (req.headers.authorization !== `Bearer ${token}`) return res.writeHead(401).end();
     if (req.url === "/api/company") return res.end(JSON.stringify({ domain: data.domain, title: "Acme Estates | London", mx: ["mx.acme"], hasWebsite: true }));
     asked++; lookups.push(data.csv);
     if (asked === 1 || holding) await wait(slow); // longer than any request may take on the way to the browser, when SLOW_MS says so
