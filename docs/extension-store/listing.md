@@ -1,6 +1,6 @@
-# Chrome Web Store listing: Linki for Sales Navigator 1.3.0
+# Chrome Web Store listing: Linki for Sales Navigator 1.4.0
 
-**Status: prepared, not submitted.** See [Before submitting](#before-submitting).
+**Status: prepared, not submitted.** See [Before submitting](#before-submitting) and the [readiness review](readiness.md), which also covers the Linki Companion package.
 
 | Field | Value |
 |---|---|
@@ -8,7 +8,7 @@
 | Category | Workflow and planning |
 | Language | English (United Kingdom) |
 | Visibility | Private, trusted testers only |
-| Package | `python3 scripts/package-extension.py` writes `dist/linki-extension-1.3.0.zip` and its SHA-256 |
+| Package | `python3 scripts/package-extension.py` writes `dist/linki-extension-1.4.0.zip`, `dist/linki-companion-1.4.0.zip` and their SHA-256 |
 | Icon | `extension/icons/128.png` |
 | Screenshots | 1280 x 800, taken from the test application with invented people: `SCREENSHOTS=<folder> node tests/extension-import-app.mjs` |
 | Privacy policy, support page | To be published by DXBMARK. Draft: [privacy-policy.md](privacy-policy.md) |
@@ -26,7 +26,7 @@ Choose a Sales Navigator lead list in Linki and start the import. The extension 
 - If a read is interrupted, it continues from the last page that was checked.
 - It never sends messages or invitations, and never reads passwords, cookies or messages.
 
-LinkedIn's rules restrict tools that read its pages, and LinkedIn may limit an account that uses one. Use the extension only if your organisation has approved this. Not affiliated with or endorsed by LinkedIn.
+LinkedIn does not permit extensions that copy data from its pages without its authorisation, and may restrict or close an account that uses one. LinkedIn has not authorised this extension. Use it only if your organisation knows this and has approved it. Not affiliated with or endorsed by LinkedIn.
 
 ## Privacy practices tab
 **Single purpose.** Bring a lead list and account numbers that the user chooses from their own LinkedIn account into their organisation's Linki.
@@ -36,6 +36,7 @@ LinkedIn's rules restrict tools that read its pages, and LinkedIn may limit an a
 | `scripting` | Reads the rows and the numbers on the LinkedIn page that the extension opened for the user |
 | `storage` | Remembers whether the user agreed. Nothing else is stored |
 | `https://www.linkedin.com/*` | The pages that are read are on this site. They are opened only when the user starts a read |
+| The Linki address | The panel asks your own Linki for your lists and the state of the latest jobs |
 | Content script on the Linki address | Passes the user's request from Linki to the extension, and the result back |
 
 **Remote code.** None. All code is in the package.
@@ -49,6 +50,10 @@ LinkedIn's rules restrict tools that read its pages, and LinkedIn may limit an a
 2. Open the Linki address and sign in with the demo operator. **[Account to be created by DXBMARK and entered in the dashboard only, never in this file.]** It holds invented people.
 3. Open **Setup**. The extension is shown as running.
 4. Importing needs a LinkedIn account with Sales Navigator. The screenshots show the result with invented data.
+
+## Release notes 1.4.0
+- A panel behind the icon shows the list, the linked account, the latest job and what can be done next. An action that is not possible says why.
+- The extension's page says plainly that LinkedIn has not authorised it.
 
 ## Release notes 1.3.0
 - The extension explains what it reads and asks for agreement before the first read. It can be turned off on the same page.

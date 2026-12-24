@@ -148,7 +148,9 @@ try {
     const answer = await page.goto(base + path); await settled();
     if (answer.status() >= 500) problems.push(`${name}: HTTP ${answer.status()}`);
     await widths(name);
-    for (const word of ["Apollo"]) if (await page.getByText(word).filter({ visible: true }).count()) problems.push(`${name}: shows ${word} in the pilot`);
+    // Settings say in one line that Apollo is off. Nothing there can be opened, and no other page names it.
+    if (name === "settings-integrations") { if (await page.getByText("Off in this pilot").count() !== 1 || await page.getByRole("button", { name: "Configure" }).filter({ visible: true }).count()) problems.push(`${name}: offers Apollo in the pilot`); }
+    else if (await page.getByText("Apollo").filter({ visible: true }).count()) problems.push(`${name}: shows Apollo in the pilot`);
   }
 
   // Dialogs, menus and the campaign preview.

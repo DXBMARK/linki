@@ -49,7 +49,7 @@ export const FILTER_FIELDS: FieldDef[] = [
     label: "Email status",
     type: "enum",
     options: [
-      { value: "verified", label: "Verified" },
+      { value: "verified", label: "Confirmed" },
       { value: "unverified", label: "Unverified" },
       { value: "invalid", label: "Invalid" },
       { value: "catchall", label: "Catch-all" },

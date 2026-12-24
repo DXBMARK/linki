@@ -146,6 +146,15 @@ export default function Setup() {
           </Item>
           {problem && <li role="alert" className="p-4 text-sm bg-error/10">{problem}</li>}
         </ul>
+        <section id="linkedin-rules" aria-labelledby="linkedin-rules-title" className="mt-6 scroll-mt-20 text-sm max-w-prose space-y-2">
+          <h2 id="linkedin-rules-title" className="font-medium text-base">LinkedIn&apos;s rules on reading lists</h2>
+          <p>LinkedIn does not permit extensions or other software that copy data from its pages without its authorisation. It may restrict or close an account that uses them, even when no message is sent. LinkedIn has not authorised the Linki extension.</p>
+          <p>Whether to use it is a decision for your organisation. Without it, Linki still works with a file: choose Import on a list, then a CSV file.</p>
+          <ul className="list-disc pl-5 space-y-1">
+            <li><a className="link link-primary" href="https://www.linkedin.com/help/linkedin/answer/a1341387" target="_blank" rel="noopener noreferrer">LinkedIn on prohibited software and extensions</a></li>
+            <li><a className="link link-primary" href="https://www.linkedin.com/legal/user-agreement" target="_blank" rel="noopener noreferrer">LinkedIn User Agreement, section 8.2</a></li>
+          </ul>
+        </section>
         {state.pilot && <p className="text-sm text-base-content/70 mt-4">This is a pilot. Campaigns can be drafted and previewed, but nothing can be sent.</p>}
       </div>
     </>

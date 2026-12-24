@@ -1,3 +1,4 @@
+import Services from "@/components/settings/Services";
 import { linkiFetch, linkiPath, managementOnlyUi } from "@/lib/app-path";
 import { useLinkedInAutomation } from "@/lib/use-linkedin-automation";
 import { LinkedInSessionModal } from "@/components/settings/LinkedInSessionModal";
@@ -1617,6 +1618,7 @@ function IntegrationsTab({ hasPremium }: { hasPremium: boolean }) {
 
   return (
     <div className="flex flex-col gap-3">
+      <Services />
       {INTEGRATIONS.filter((intg) => hasPremium || !PREMIUM_INTEGRATION_KEYS.has(intg.key)).map((intg) => {
         const state = configuredMap[intg.key];
         const configured = state?.configured ?? false;
@@ -1839,7 +1841,7 @@ function GeneralTab({ hasPremium }: { hasPremium: boolean }) {
           <p className="text-xs font-medium text-base-content/70 uppercase tracking-wide">Daily import limit</p>
         </div>
         <p className="text-xs text-base-content/70 mb-3">
-          Max contacts imported from Sales Navigator per day (across all lists). Larger lists are split into batches over consecutive days to stay under LinkedIn&apos;s radar.
+          Max contacts imported from Sales Navigator per day (across all lists). Larger lists are split into batches over consecutive days.
         </p>
         <form onSubmit={saveImportCap} className="flex items-end gap-2">
           <div className="flex-1">

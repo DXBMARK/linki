@@ -9,7 +9,7 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { chromium } from "playwright";
 
-const extension = fileURLToPath(new URL("../../extension", import.meta.url));
+const source = fileURLToPath(new URL("../../extension", import.meta.url));
 const tls = mkdtempSync(join(tmpdir(), "linki-extension-tls-"));
 execFileSync("openssl", ["req", "-x509", "-newkey", "rsa:2048", "-nodes", "-keyout", join(tls, "key"), "-out", join(tls, "crt"), "-days", "1", "-subj", "/CN=fixture"], { stdio: "ignore" });
 const [key, cert] = [readFileSync(join(tls, "key")), readFileSync(join(tls, "crt"))];
@@ -49,8 +49,9 @@ export const STATS = { connections: 1278, pending: 8, profile_views: 418 };
 
 /** appPort: a running Linki that answers for the Linki host instead of the empty fixture page. */
 /** agree: whether the person turns the extension on after it is installed. */
+/** extension: the unpacked folder, and worker: whether it has a background part. linkiAnswer: [status, JSON] for each path of the Linki host. */
 /** profile: who is signed in, asked on every look. onList: called for each list page; "signed-out" ends the session there. */
-export async function browserWith({ total, signIn = "ready", appPort, profile = () => "meridian-owner", degree = () => "2nd", onList = () => {}, counter = path => counters[path], agree = true }) {
+export async function browserWith({ total, signIn = "ready", appPort, profile = () => "meridian-owner", degree = () => "2nd", onList = () => {}, counter = path => counters[path], agree = true, extension = source, worker = true, linkiAnswer }) {
   let signedIn = signIn === "ready";
   const answer = url => {
     if (url.hostname === new URL(LINKI).hostname) return html("<h1>Linki fixture</h1>");
@@ -73,6 +74,8 @@ export async function browserWith({ total, signIn = "ready", appPort, profile = 
       upstream.on("error", () => res.destroy());
       return void req.pipe(upstream);
     }
+    const own = linkiAnswer && req.headers.host === new URL(ORIGIN).host && linkiAnswer(req.url);
+    if (own) return void res.writeHead(own[0], { "content-type": "application/json" }).end(JSON.stringify(own[1]));
     const page = answer(new URL(req.url, `https://${req.headers.host}`));
     res.writeHead(page ? 200 : 404, { "content-type": "text/html" }).end(page ?? "");
   });
@@ -83,6 +86,7 @@ export async function browserWith({ total, signIn = "ready", appPort, profile = 
     args: [`--disable-extensions-except=${extension}`, `--load-extension=${extension}`, "--ignore-certificate-errors", `--host-resolver-rules=MAP * 127.0.0.1:${server.address().port}`],
   });
   context.on("close", () => server.close());
+  if (!worker) return { context };
   if (!context.serviceWorkers().length) await context.waitForEvent("serviceworker");
   const welcomeUrl = new URL("/welcome.html", context.serviceWorkers()[0].url()).href;
   const welcomePages = () => context.pages().filter(page => page.url() === welcomeUrl);

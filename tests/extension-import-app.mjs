@@ -121,6 +121,16 @@ try {
     assert.equal(db.prepare("SELECT account_id a FROM lists WHERE id = ?").get(listId).a, "owner");
     console.log("ok activity, receipts and linking an older list");
 
+    // The panel behind the extension's icon shows the same list, account and job, and its step opens in Linki.
+    const panel = await fixture.context.newPage(); await panel.setViewportSize({ width: 384, height: 600 });
+    await panel.goto(fixture.welcomeUrl.replace("welcome", "popup")); await panel.getByLabel("List").selectOption({ label: "Fixture list (4)" });
+    await panel.getByText("linkedin.com/in/meridian-owner. This list belongs to it.").waitFor(); await panel.getByText("Relationship sync complete, 5 of 5 read").waitFor();
+    await panel.getByText("The email finder is not connected on this server.").waitFor();
+    if (process.env.SCREENSHOTS) await panel.screenshot({ path: join(process.env.SCREENSHOTS, "panel.png") });
+    const [step] = await Promise.all([fixture.context.waitForEvent("page"), panel.getByRole("button", { name: /^Sync relationships/ }).click()]);
+    await step.getByRole("button", { name: "Sync Now", exact: true }).waitFor(); assert.ok(!step.url().includes("do=")); await step.close(); if (!panel.isClosed()) await panel.close();
+    console.log("ok panel");
+
     // LinkedIn is signed in as someone else: refused before the list is opened, and the page says so.
     profile = "someone-else";
     await syncList();
@@ -178,7 +188,7 @@ try {
     await signIn(secondEmail);
     assert.equal((await call(`/browser-jobs/${job}`, { action: "confirm", profile: "meridian-owner", last: true })).status, 404, "another operator cannot touch this read");
     for (const path of [`/lists/${listId}/browser-jobs`, `/browser-jobs/${job}`, "/accounts/owner/browser-profile", "/accounts/owner/browser-stats", "/activity", `/lists/${listId}/account`]) assert.equal((await fetch(api + path, { method: "POST" })).status, 401, path);
-    assert.equal((await fetch(api + "/setup")).status, 401);
+    for (const path of ["/setup", "/panel"]) assert.equal((await fetch(api + path)).status, 401, path);
   } finally { db.close(); }
   console.log("PASS extension in the application: setup, import, sync, other account, continue, numbers, import status, pilot, second operator, anonymous");
 } catch (error) {

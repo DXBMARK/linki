@@ -619,7 +619,7 @@ export default function Dashboard() {
 
       <div className="grid gap-4 grid-cols-1 xl:grid-cols-[minmax(0,1fr)_320px] items-start">
         <ListsPanel lists={lists} />
-        <LinkedInCard account={account} onSynced={loadAccount} />
+        <div id="account" className="scroll-mt-20"><LinkedInCard account={account} onSynced={loadAccount} /></div>
       </div>
 
       {!outreach && <p className="text-sm text-base-content/70">No outreach yet. Its numbers appear here after the first campaign step. <Link prefetch={false} href="/workflows" className="link link-primary">Open Campaigns</Link></p>}
