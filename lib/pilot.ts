@@ -12,16 +12,7 @@ const BLOCKED: Array<[RegExp, RegExp]> = [
   [/^\/api\/accounts\/[^/]+\/(login|authenticate|li-stats|sync-accepted)$/, /./],
   [/^\/api\/lists\/[^/]+\/(import|enrich|sync-status)$/, /./],
   [/^\/api\/targets\/[^/]+\/profile-scrape$/, /./],
-  // Apollo
-  [/^\/api\/lists\/[^/]+\/(import-apollo|apollo-enrich)$/, /./],
-  [/^\/api\/integrations\/apollo-lists$/, /./],
-  // Campaigns: drafts stay editable, nothing can start
-  [/^\/api\/runs$/, /^POST$/],
-  [/^\/api\/runs\/[^/]+\/(start|retry|enroll)$/, /./],
-  // Email to people
-  [/^\/api\/targets\/[^/]+\/emails$/, /^POST$/],
-  [/^\/api\/inbox\/reply$/, /./],
-  [/^\/api\/email-accounts\/[^/]+\/(send-test|test)$/, /./],
+  // Sending and outside providers have their own rules in lib/limits.ts, which the pilot keeps off as well.
 ];
 
 export function blockedInPilot(method: string, pathname: string): boolean {

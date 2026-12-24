@@ -113,9 +113,9 @@ export default function SendEmailModal({ targetId, toName, toEmail, onClose, onS
           <span className="text-[11px] text-base-content/70">Ctrl/⌘ + Enter to send</span>
           <div className="flex gap-2">
             <button onClick={onClose} className="px-4 py-2 rounded-xl text-sm text-base-content/70 hover:text-base-content hover:bg-base-300/40 transition-colors">Cancel</button>
-            <span className="hidden in-data-linki-pilot:inline text-xs text-base-content/70">Sending is off in this pilot.</span>
+            <span className="hidden in-data-linki-no-sending:inline text-xs text-base-content/70">Sending is turned off on this server.</span>
             <button
-              data-pilot-off="" onClick={send}
+              data-pilot-off="sending" onClick={send}
               disabled={sending || !accountId || !subject.trim() || !body.trim()}
               className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl text-sm font-medium bg-primary/90 text-primary-content hover:bg-primary disabled:opacity-40 disabled:cursor-not-allowed transition-colors"
             >

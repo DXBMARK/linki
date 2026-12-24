@@ -11,7 +11,7 @@ const TONE: Record<Outcome, string> = {
 };
 const PROBLEM: Record<Problem, string> = {
   verified: "Already has a confirmed address. It stays as it is.",
-  not_approved: "Not one of the contacts approved for this pilot.",
+  not_approved: "Not one of the contacts approved for a lookup.",
   no_name: "Needs a first and a last name. Edit the contact first.",
   no_company: "No company is saved. Enter the company's website, or add the company to the contact.",
   bad_website: "This is not a company website address.",

@@ -11,7 +11,10 @@ export default function Layout({ children }: { children: ReactNode }) {
   const mode = useServerMode();
   const pilot = mode?.pilot === true;
   // Read by the styles: anything marked data-pilot-off disappears.
-  useEffect(() => { document.documentElement.toggleAttribute("data-linki-pilot", pilot); }, [pilot]);
+  useEffect(() => {
+    if (!mode) return;
+    for (const [name, off] of [["data-linki-pilot", mode.pilot], ["data-linki-no-sending", !mode.sending], ["data-linki-no-providers", !mode.providers]] as const) document.documentElement.toggleAttribute(name, off);
+  }, [mode]);
 
   if (NO_LAYOUT_PATHS.includes(router.pathname)) {
     return <>{children}</>;

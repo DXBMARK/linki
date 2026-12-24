@@ -22,6 +22,19 @@ test("packing twice gives the same bytes and matching checksums", () => {
     }
   } finally { for (const folder of folders) rmSync(folder, { recursive: true, force: true }); }
 });
+test("a package for one organisation allows its own host and nothing wider", () => {
+  const folder = mkdtempSync(join(tmpdir(), "linki-extension-host-")), pack = host => execFileSync("python3", [join(root, "scripts/package-extension.py"), folder, "--host", host], { stdio: ["ignore", "pipe", "pipe"] });
+  try {
+    pack("linki.example.com");
+    for (const [name, wanted] of [["linki-extension", ["https://www.linkedin.com/*", "https://linki.example.com/*"]], ["linki-companion", ["https://linki.example.com/*"]]]) {
+      const text = readFileSync(join(folder, `${name}-${full.version}-linki.example.com.zip`)).toString("latin1"), start = text.indexOf('{\n  "manifest_version"'), manifest = JSON.parse(text.slice(start, text.indexOf("\n}\n", start) + 2));
+      assert.deepEqual(manifest.host_permissions, wanted); assert.doesNotMatch(text, /dxbmark/, "the internal host is gone");
+      if (name === "linki-companion") assert.doesNotMatch(text, /www\.linkedin\.com/);
+      else assert.deepEqual(manifest.content_scripts[0].matches, ["", "?*", "/*"].map(end => "https://linki.example.com/leadops/linki" + end));
+    }
+    for (const host of ["*.example.com", "*", "example", "linki.example.com:8443", "https://linki.example.com", "linki.example.com/x", "10.0.0.1", "www.linkedin.com", "LINKI.example.com", "linki..com", "a.example.com b", ""]) assert.throws(() => pack(host), host);
+  } finally { rmSync(folder, { recursive: true, force: true }); }
+});
 test("permissions stay narrow and every file it names exists", () => {
   assert.deepEqual([full.permissions, full.host_permissions], [["scripting", "storage"], ["https://www.linkedin.com/*", LINKI]]);
   assert.deepEqual([companion.permissions, companion.host_permissions, companion.content_scripts, companion.background, companion.options_ui], [undefined, [LINKI], undefined, undefined, undefined]);

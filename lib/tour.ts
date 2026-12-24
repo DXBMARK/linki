@@ -182,7 +182,7 @@ const TOURS: Record<TourPage, DriveStep[]> = {
       element: '[data-tour="nav-inbox"]',
       popover: {
         title: "Every reply, one place",
-        description: "Replies from LinkedIn and email land here automatically — no need to check either inbox by hand. A reply also automatically stops that contact's outreach.",
+        description: "Email replies to your campaigns arrive here once a mailbox is connected and tested. LinkedIn messages arrive only if your administrator turned on automatic LinkedIn actions. Otherwise check them on LinkedIn. A reply that arrives here stops the remaining steps for that person.",
       },
     },
     {

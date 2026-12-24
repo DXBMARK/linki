@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import type { NextRequest } from "next/server";
 import { isAuthenticated } from "@/lib/auth";
 import { blockedLinkedInOperation, blockedServerSession, LINKEDIN_DATA_ACCESS_REQUIRED, LINKEDIN_SERVER_OFF } from "@/lib/linkedin/access-policy";
+import { refusedHere } from "@/lib/limits";
 import { blockedInPilot, PILOT_REASON } from "@/lib/pilot";
 import { getToken } from "next-auth/jwt";
 import { linkiBasePath } from "@/lib/app-path";
@@ -80,6 +81,8 @@ export async function proxy(req: NextRequest) {
       if (fromAnotherSite(req)) return denied(403, "Requests from another site are not accepted");
       if (blockedLinkedInOperation(req.method, path)) return denied(403, LINKEDIN_DATA_ACCESS_REQUIRED);
       if (blockedInPilot(req.method, path)) return denied(403, PILOT_REASON);
+      const refused = refusedHere(req.method, path);
+      if (refused) return denied(403, refused);
       if (blockedServerSession(req.method, path)) return denied(403, LINKEDIN_SERVER_OFF);
       return noStore(NextResponse.next());
     }

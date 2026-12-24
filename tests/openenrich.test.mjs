@@ -5,10 +5,10 @@ import test from "node:test";
 import Database from "better-sqlite3";
 import Papa from "papaparse";
 import { PGlite } from "@electric-sql/pglite";
-import { openEnrich, privateAddress, publicWebsite, readFound } from "../lib/openenrich/client.ts";
+import { finderAnswers, openEnrich, privateAddress, publicWebsite, readFound } from "../lib/openenrich/client.ts";
 import { siteReader } from "../lib/openenrich/site.ts";
 import { attribution, companyDomain, judge, namesCompany, personName } from "../lib/openenrich/evidence.ts";
-import { copyResults, ENRICHMENT_TABLES, previewEnrichment, readEnrichment, runEnrichment, startEnrichment, suggestEnrichment } from "../lib/openenrich/jobs.ts";
+import { copyResults, ENRICHMENT_TABLES, lastLookup, previewEnrichment, readEnrichment, runEnrichment, startEnrichment, suggestEnrichment } from "../lib/openenrich/jobs.ts";
 import { EXPORT_FIELDS, exportRows, tally } from "../lib/openenrich/labels.ts";
 import { leadStore } from "../lib/openenrich/store.ts";
 import { workbook } from "../lib/xlsx.ts";
@@ -238,6 +238,41 @@ test("the website is found from the company's name, once for all colleagues, and
   // A second evaluation is a new job. The first one and its evidence stay as they were.
   const before = JSON.stringify(readEnrichment(db, id, "op")), again = start("22222222-2222-4222-8222-222222222222", { chosen: chosen.slice(1) });
   await runEnrichment(db, again.id, w); assert.notEqual(again.id, id); assert.equal(JSON.stringify(readEnrichment(db, id, "op")), before); assert.equal(await count("processing_jobs"), 2);
+});
+test("controls: only an address shown for a named employee is theirs, and delivery stays a separate question", async t => {
+  const team = "<p>Ada Byrne</p><p>Partner</p><p>ada.byrne@acme.co.uk</p>", home = (body = "", title = "Acme Estates") => `<title>${title}</title><a href="/team">Team</a><p>London</p>${body}`;
+  const run = async (page, front = home(), company = {}) => {
+    const { db, w, start, chosen } = await world(t, { pages: { "https://acme.co.uk/": front, "https://acme.co.uk/team": page } });
+    w.find = { company: async domain => ({ domain, title: "Acme Estates", mx: ["mx"], hasWebsite: true, ...company }), find: async () => company.guess ? { email: company.guess, domain: "acme.co.uk", verified: false, source: "local", method: "pattern-only", pattern: "first.last", cost: 0 } : null };
+    const { id } = start(undefined, { chosen: chosen.slice(0, 1) }); await runEnrichment(db, id, w);
+    const [item] = readEnrichment(db, id, "op").items, d = item.evidence.detail;
+    return { got: [item.outcome, item.evidence.reason, d.attribution, d.deliverability], stored: db.prepare("SELECT email, email_status FROM targets WHERE id = ?").get(ids[0]), last: lastLookup(db), item };
+  };
+  const none = { email: null, email_status: null };
+  const yes = await run(team); assert.deepEqual(yes.got, ["verified", "published_beside_name", "strong", "unchecked"]); assert.equal(yes.stored.email, "ada.byrne@acme.co.uk"); assert.equal(yes.last.checked, 1);
+  const cases = {
+    "another person's address": [["<p>Ada Byrne</p><p>Partner</p><p>Zack Cole</p><p>zack.cole@acme.co.uk</p>"], ["not_found", "no_address", "absent", "unchecked"]],
+    "a shared mailbox": [["<p>Ada Byrne</p><p>Partner</p><p>info@acme.co.uk</p>"], ["not_found", "no_address", "absent", "unchecked"]],
+    "a guess on a domain that accepts everything": [["<p>Ada Byrne</p>", home(), { catchAll: true, guess: "ada.byrne@acme.co.uk" }], ["catch_all", "catch_all_domain", "ambiguous", "catch_all"]],
+    "a website that is another company": [[team, home("", "Northwind Capital"), { title: "Northwind Capital" }], ["needs_review", "company_not_confirmed", "absent", "unchecked"]],
+    "a domain without a mail server": [[team, home(), { mx: [] }], ["unknown", "no_mail_server", "strong", "unknown"]],
+  };
+  for (const [name, [input, wanted]] of Object.entries(cases)) { const r = await run(...input); assert.deepEqual(r.got, wanted, name); assert.deepEqual(r.stored, none, `${name}: nothing reaches the contact`); }
+  // Shown for the person on a domain that accepts everything: whose it is stays certain, whether it arrives does not.
+  assert.deepEqual((await run(team, home(), { catchAll: true })).got, ["verified", "published_beside_name", "strong", "catch_all"]);
+});
+test("an approved group works without the pilot: only its members, one batch at a time", async t => {
+  const { db, start } = await world(t), group = { approved: ids.slice(0, 3), max: 2, total: null };
+  assert.deepEqual(previewEnrichment(db, "uk", [{ id: ids[3], domain: "acme.co.uk" }], group).map(p => p.problem), ["not_approved"]);
+  assert.throws(() => start(undefined, { scope: group }), /up to 2/); assert.throws(() => start(undefined, { scope: group, chosen: [{ id: ids[3], domain: "acme.co.uk" }] }), { status: 409 });
+  start(undefined, { scope: group, chosen: [{ id: ids[0], domain: "acme.co.uk" }] }); start("22222222-2222-4222-8222-222222222222", { scope: { ...group, max: 1 }, chosen: [{ id: ids[1], domain: "acme.co.uk" }] });
+  assert.equal(db.prepare("SELECT count(*) n FROM enrichment_jobs").get().n, 2, "a second batch of the same group is possible"); assert.equal(lastLookup(db), null, "nothing has finished yet");
+});
+test("the state of the finder is asked without looking anyone up", async t => {
+  let status = 200; const asked = [], server = http.createServer((req, res) => { asked.push([req.method, req.url, req.headers.authorization]); if (status) res.writeHead(status).end("{}"); });
+  await new Promise(resolve => server.listen(0, "127.0.0.1", resolve)); const to = { url: `http://127.0.0.1:${server.address().port}`, token: TOKEN, timeoutMs: 300 }; t.after(() => { server.closeAllConnections(); server.close(); });
+  for (const [code, answer] of [[200, "up"], [503, "down"], [401, "unknown"], [404, "unknown"], [0, "down"]]) { status = code; assert.equal(await finderAnswers(to), answer, String(code)); }
+  assert.ok(asked.every(a => a.join() === `GET,/api/status,Bearer ${TOKEN}`)); assert.equal(await finderAnswers({ ...to, url: "http://127.0.0.1:1" }), "down");
 });
 test("a result that stops half way neither replaces a confirmed address nor is written twice", async t => {
   const { db, w, start, count } = await world(t); t.mock.method(console, "error", () => {});

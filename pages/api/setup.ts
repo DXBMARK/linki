@@ -2,14 +2,19 @@ import type { NextApiRequest, NextApiResponse } from "next";
 import { getDb } from "@/lib/db";
 import { linkedinBrowserAutomationAvailable, linkedinServerAvailable } from "@/lib/linkedin/access-policy";
 import { operatorId } from "@/lib/operator";
-import { enrichmentConfigured, enrichmentReachable, enrichmentScope } from "@/lib/openenrich/server";
+import { providersAllowed, sendingAllowed } from "@/lib/limits";
+import { unboundLists, type UnboundList } from "@/lib/list-binding";
+import { lastLookup } from "@/lib/openenrich/jobs";
+import { enrichmentConfigured, enrichmentScope, finderState, type FinderState } from "@/lib/openenrich/server";
 import { pilotMode } from "@/lib/pilot";
 
 export interface SetupAccount {
   id: string; name: string; li_profile: string | null; server_session: boolean;
   li_stats_synced_at: string | null; li_stats_source: string | null; lists: number;
 }
-export interface SetupState { operator: { email: string } | null; reading: boolean; server: boolean; pilot: boolean; accounts: SetupAccount[]; finder: { configured: boolean; reachable: boolean; approved: number | null }; mailboxes: { saved: number; tested: number }; keys: string[] }
+export interface SetupState { operator: { email: string } | null; reading: boolean; server: boolean; pilot: boolean; sending: boolean; providers: boolean; accounts: SetupAccount[]; unbound: UnboundList[];
+  /** `approved` is how many contacts may be looked up, or null for everyone. */
+  finder: FinderState & { configured: boolean; approved: number | null; last: { at: string; checked: number } | null }; mailboxes: { saved: number; tested: number }; keys: string[] }
 
 /** What the Setup page shows. States only: no session values, addresses of leads or keys. */
 export default async function handler(req: NextApiRequest, res: NextApiResponse) {
@@ -24,7 +29,8 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
      FROM accounts a ORDER BY a.name`
   ).all() as Array<Omit<SetupAccount, "server_session"> & { server_session: number }>;
   const state: SetupState = {
-    finder: { configured: enrichmentConfigured(), reachable: await enrichmentReachable(), approved: enrichmentScope().approved?.length ?? null },
+    finder: { configured: enrichmentConfigured(), ...await finderState(), approved: enrichmentScope().approved?.length ?? null, last: lastLookup(db) },
+    unbound: unboundLists(db), sending: sendingAllowed(), providers: providersAllowed(),
     operator, reading: linkedinBrowserAutomationAvailable(), server: linkedinServerAvailable() && !pilotMode(), pilot: pilotMode(),
     mailboxes: db.prepare("SELECT count(*) saved, COALESCE(sum(is_verified = 1), 0) tested FROM email_accounts").get() as SetupState["mailboxes"],
     // Which services have a key, never the key.

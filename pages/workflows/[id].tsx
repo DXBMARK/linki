@@ -551,7 +551,7 @@ function Wizard({
   const isEditMode = mode === "edit" || editOnly;
   const isStepsOnly = mode === "steps" || (editOnly && mode === "launch");
   const isAddContacts = mode === "add-contacts";
-  const allowed = useServerMode(), pilot = allowed?.pilot === true, serverLinkedIn = allowed?.server === true;
+  const allowed = useServerMode(), previewOnly = !!allowed && (allowed.pilot || !allowed.sending), serverLinkedIn = allowed?.server === true;
   const [page, setPage] = useState<WizardPage>(isEditMode ? "linkedin-steps" : "prospects");
   const [campaignPrompt, setCampaignPrompt] = useState(initialPrompt);
   const [listId, setListId] = useState("");
@@ -685,8 +685,8 @@ function Wizard({
   const allBlocked = !isAddContacts && conflicts !== null && conflicts.blocked > 0 && conflicts.blocked >= conflicts.total;
   const hasEmailStep = wizardSteps.some((s) => s.type === "email");
   const hasLinkedInStep = wizardSteps.some((s) => s.type === "visit" || s.type === "connect" || s.type === "message" || s.type === "sales_inmail");
-  // An email campaign needs a mailbox. Only LinkedIn steps need a LinkedIn account. The pilot only previews.
-  const accountsReady = pilot ? !hasLinkedInStep || !!accountId : hasLinkedInStep ? !!accountId && serverLinkedIn : emailAccountIds.size > 0;
+  // An email campaign needs a mailbox. Only LinkedIn steps need a LinkedIn account. Without sending it is only a preview.
+  const accountsReady = previewOnly ? !hasLinkedInStep || !!accountId : hasLinkedInStep ? !!accountId && serverLinkedIn : emailAccountIds.size > 0;
 
   async function selectList(id: string) {
     setListId(id);
@@ -1369,7 +1369,7 @@ function Wizard({
                       )}
                     </p>
 
-                    {track === "linkedin" && allowed && !pilot && !serverLinkedIn && <p role="note" className="mb-6 border border-warning/40 bg-warning/10 rounded-xl px-5 py-4 text-sm">Automatic LinkedIn actions are turned off on this server, so a campaign with LinkedIn steps cannot start. Leave this page empty and choose Next to build an email campaign.</p>}
+                    {track === "linkedin" && allowed && !previewOnly && !serverLinkedIn && <p role="note" className="mb-6 border border-warning/40 bg-warning/10 rounded-xl px-5 py-4 text-sm">Automatic LinkedIn actions are turned off on this server, so a campaign with LinkedIn steps cannot start. Leave this page empty and choose Next to build an email campaign.</p>}
                     <div className="space-y-0 mb-5">
                       {trackSteps.length === 0 ? (
                         <div className="text-center py-10 border border-dashed border-base-300/60 rounded-xl text-base-content/70 text-sm">
@@ -1414,18 +1414,18 @@ function Wizard({
                     {hasLinkedInStep ? `Select the account${hasEmailStep ? "s" : ""} that will execute this campaign.` : "This campaign only sends email. It does not use LinkedIn."}
                   </p>
 
-                  {hasLinkedInStep && allowed && !pilot && !serverLinkedIn && <p role="alert" className="mb-6 border border-warning/40 bg-warning/10 rounded-xl px-5 py-4 text-sm">Automatic LinkedIn actions are turned off on this server. Go back and remove the LinkedIn steps to run this as an email campaign.</p>}
+                  {hasLinkedInStep && allowed && !previewOnly && !serverLinkedIn && <p role="alert" className="mb-6 border border-warning/40 bg-warning/10 rounded-xl px-5 py-4 text-sm">Automatic LinkedIn actions are turned off on this server. Go back and remove the LinkedIn steps to run this as an email campaign.</p>}
                   {hasLinkedInStep && <div className="mb-8">
                       <div className="mb-3">
                         <h3 className="text-base font-semibold">LinkedIn account</h3>
                       </div>
                       <div className="flex flex-col gap-2">
-                        {accounts.filter((a) => a.is_authenticated || pilot).length === 0 ? (
+                        {accounts.filter((a) => a.is_authenticated || previewOnly).length === 0 ? (
                           <p className="text-sm text-warning">
                             No authenticated accounts.{" "}
                             <Link href="/settings?tab=linkedin" className="underline">Authenticate one first.</Link>
                           </p>
-                        ) : accounts.filter((a) => a.is_authenticated || pilot).map((a) => {
+                        ) : accounts.filter((a) => a.is_authenticated || previewOnly).map((a) => {
                           const connLeft = a.daily_connection_limit - a.connections_today;
                           const msgLeft = a.daily_message_limit - a.messages_today;
                           const inmailLeft = a.daily_inmail_limit - a.inmails_today;
@@ -1535,10 +1535,10 @@ function Wizard({
                 return (
                   <div className="space-y-5">
                     <div>
-                      <h2 className="text-xl font-semibold mb-0.5">{pilot ? "Campaign preview" : "Ready to launch"}</h2>
-                      <p className="text-base-content/70 text-sm">{pilot ? "Nothing is sent. This shows what the campaign would do." : "Review your campaign before starting."}</p>
+                      <h2 className="text-xl font-semibold mb-0.5">{previewOnly ? "Campaign preview" : "Ready to launch"}</h2>
+                      <p className="text-base-content/70 text-sm">{previewOnly ? "Nothing is sent. This shows what the campaign would do." : "Review your campaign before starting."}</p>
                     </div>
-                    {pilot && (
+                    {previewOnly && (
                       <section aria-label="Needed before this campaign can start" className="border border-warning/40 bg-warning/10 rounded-xl px-5 py-4 text-sm">
                         <h3 className="font-medium mb-2">Needed before it can start</h3>
                         <ul className="space-y-1">
@@ -1749,7 +1749,7 @@ function Wizard({
                         {conflicts.blocked} prospect{conflicts.blocked !== 1 ? "s" : ""} active elsewhere will be excluded.
                       </p>
                     )}
-                    {!pilot && <p className="text-xs text-base-content/70">The campaign starts immediately after you click Launch.</p>}
+                    {!previewOnly && <p className="text-xs text-base-content/70">The campaign starts immediately after you click Launch.</p>}
                   </div>
                 );
               })()}
@@ -1819,11 +1819,11 @@ function Wizard({
               <button
                 className="inline-flex items-center gap-1.5 px-8 py-1.5 rounded-lg text-sm font-medium bg-primary text-primary-content hover:bg-primary/90 transition-colors disabled:opacity-40"
                 data-linki-external="" onClick={launch}
-                disabled={launching || pilot}
+                disabled={launching || previewOnly}
               >
                 {launching
                   ? <><span className="loading loading-spinner loading-xs" /> Launching...</>
-                  : pilot ? "Preview only" : "Launch Campaign"}
+                  : previewOnly ? "Preview only" : "Launch Campaign"}
               </button>
             )}
           </div>
@@ -2417,7 +2417,7 @@ function Wizard({
               </button>
               <button
                 type="button"
-                data-linki-external="" data-pilot-off="" onClick={sendTestEmail}
+                data-linki-external="" data-pilot-off="sending" onClick={sendTestEmail}
                 disabled={testEmailSending || !testEmailAccountId || !testEmailTo}
                 className="inline-flex items-center gap-1.5 px-4 py-1.5 rounded-lg text-sm font-medium bg-warning text-warning-content hover:bg-warning/90 transition-colors disabled:opacity-40"
               >
@@ -3057,7 +3057,7 @@ export default function WorkflowDetailPage({
               </button>
               <button
                 className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-sm font-medium bg-base-200 text-base-content/70 border border-base-300/60 hover:border-base-300 hover:text-base-content transition-colors"
-                data-linki-external="" data-pilot-off="" onClick={() => { setWizardMode("add-contacts"); setShowWizard(true); }}
+                data-linki-external="" data-pilot-off="sending" onClick={() => { setWizardMode("add-contacts"); setShowWizard(true); }}
               >
                 <RiAddLine size={14} /> Add contacts
               </button>
@@ -3067,7 +3067,7 @@ export default function WorkflowDetailPage({
             <>
               <button
                 className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-sm font-medium bg-primary/15 text-primary border border-primary/25 hover:bg-primary/25 transition-colors"
-                data-pilot-off="" onClick={resumeRun}
+                data-pilot-off="sending" onClick={resumeRun}
               >
                 <RiPlayLine size={14} /> Resume
               </button>
@@ -3079,7 +3079,7 @@ export default function WorkflowDetailPage({
               </button>
               <button
                 className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-sm font-medium bg-base-200 text-base-content/70 border border-base-300/60 hover:border-base-300 hover:text-base-content transition-colors"
-                data-linki-external="" data-pilot-off="" onClick={() => { setWizardMode("add-contacts"); setShowWizard(true); }}
+                data-linki-external="" data-pilot-off="sending" onClick={() => { setWizardMode("add-contacts"); setShowWizard(true); }}
               >
                 <RiAddLine size={14} /> Add contacts
               </button>

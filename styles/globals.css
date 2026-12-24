@@ -202,8 +202,8 @@ table {
 .dialer-pop { animation: dialer-pop 0.25s ease-out; }
 .dialer-live { animation: dialer-pulse-ring 1.4s ease-out infinite; }
 
-/* What the client pilot does not cover is not shown. The server refuses it as well. */
-html[data-linki-pilot] [data-pilot-off] { display: none !important; }
+/* What this server does not do is not shown. The server refuses it as well. */
+html[data-linki-pilot] [data-pilot-off], html[data-linki-no-sending] [data-pilot-off="sending"], html[data-linki-no-providers] [data-pilot-off="providers"] { display: none !important; }
 
 /* Controls that would call external providers are not presented as available. */
 html[data-linki-profile="internal-operator"] [data-linki-external] { display:none !important; }

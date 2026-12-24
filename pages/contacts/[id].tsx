@@ -618,7 +618,7 @@ export default function ContactDetailPage({
             </div>
             <div className="flex flex-wrap items-center gap-1.5">
               {email && (
-                <button data-linki-external="" data-pilot-off="" onClick={() => setShowEmailModal(true)}
+                <button data-linki-external="" data-pilot-off="sending" onClick={() => setShowEmailModal(true)}
                   className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium bg-primary/10 text-primary border border-primary/20 hover:bg-primary/20 transition-colors">
                   <RiMailLine size={14} /> Send email
                 </button>

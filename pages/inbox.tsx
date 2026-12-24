@@ -15,6 +15,23 @@ import {
 } from "react-icons/ri";
 import type { InboxReply } from "./api/inbox/index";
 import type { EmailMessage } from "./api/inbox/thread";
+import type { SetupState } from "./api/setup";
+
+/** What has to work before a reply can arrive. An empty inbox must not look like silence from people when nothing listens. */
+function WhyEmpty() {
+  const [setup, setSetup] = useState<SetupState | null>(null);
+  useEffect(() => { linkiFetch("/api/setup", { cache: "no-store" }).then(async r => { if (r.ok) setSetup(await r.json()); }).catch(() => {}); }, []);
+  if (!setup) return null;
+  const email = !setup.sending ? "Sending is turned off on this server, so no email replies arrive."
+    : setup.mailboxes.tested ? "Email replies to a campaign arrive here from your mailbox."
+    : <>{setup.mailboxes.saved ? "Your mailbox is not tested yet" : "No mailbox is connected"}, so email replies cannot arrive. <Link className="link link-primary" href="/settings?tab=email">Open mailboxes</Link></>;
+  return (
+    <div className="text-sm mt-2 space-y-1 max-w-md">
+      <p>{email}</p>
+      <p>{setup.server ? "LinkedIn replies arrive from accounts that are signed in on this server." : "LinkedIn messages are not read or sent here. Check them on LinkedIn."}</p>
+    </div>
+  );
+}
 
 function timeAgo(iso: string): string {
   const diff = Date.now() - new Date(iso).getTime();
@@ -331,7 +348,7 @@ function ReplyModal({ reply, onClose, onActionDone, hasPremium }: ReplyModalProp
             />
             <div className="flex justify-end">
               <button
-                data-linki-external="" data-pilot-off="" onClick={handleSend}
+                data-linki-external="" data-pilot-off="sending" onClick={handleSend}
                 disabled={!replyText.trim() || sending}
                 className="inline-flex items-center gap-1.5 px-4 py-1.5 rounded-lg text-sm font-medium bg-primary text-primary-content hover:bg-primary/90 disabled:opacity-40 disabled:cursor-not-allowed transition-colors"
               >
@@ -551,9 +568,7 @@ export default function InboxPage() {
             <p className="text-sm font-medium">
               {search ? "No replies match your search" : "No replies yet"}
             </p>
-            <p className="text-xs mt-1 text-base-content/70">
-              {!search && "Replies are detected automatically by the runner"}
-            </p>
+            {!search && replies.length === 0 && <WhyEmpty />}
           </div>
         </div>
       ) : (

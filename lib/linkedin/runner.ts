@@ -1,3 +1,4 @@
+import { providersAllowed, sendingAllowed } from "@/lib/limits";
 import { pilotMode } from "@/lib/pilot";
 import { linkedinBrowserAutomationAvailable, linkedinServerAvailable } from "@/lib/linkedin/access-policy";
 import { pauseBlockedCampaigns, pauseCampaigns, pauseLeftoverWorkOnce } from "@/lib/linkedin/activation";
@@ -361,6 +362,8 @@ async function ensureSalesNavEnriched(db: ReturnType<typeof getDb>, target: Targ
 }
 
 async function ensureApolloEnriched(db: ReturnType<typeof getDb>, target: Target, runId: string): Promise<void> {
+  // A saved key is not a decision to use it.
+  if (!providersAllowed()) return;
   const fresh = db.prepare("SELECT apollo_enriched_at, email, linkedin_url, sales_nav_url FROM targets WHERE id = ?").get(target.id) as { apollo_enriched_at: string | null; email: string | null; linkedin_url: string | null; sales_nav_url: string | null } | undefined;
   if (!fresh || fresh.apollo_enriched_at || fresh.email) return;
   const apolloUrl = fresh.linkedin_url?.includes("/in/") ? fresh.linkedin_url : fresh.sales_nav_url;
@@ -949,11 +952,14 @@ function pauseForPilot(): void {
   catch (err) { console.error("[runner] Campaigns could not be paused:", err instanceof Error ? err.message : err); }
 }
 
+const pauseUnsent = (db: ReturnType<typeof getDb>) => pauseCampaigns(db, "all", "Paused: sending is turned off on this server. Nothing is sent.");
+
 export function ensureGlobalRunnerStarted(): void {
   if (deploymentProfile(process.env.LINKI_DEPLOYMENT_PROFILE) !== "normal") return;
   // The shared runner can execute both LinkedIn and email tracks. Do not resume it unattended.
   if (!linkedinBrowserAutomationAvailable()) return;
   if (pilotMode()) { pauseForPilot(); return; }
+  if (!sendingAllowed()) pauseUnsent(getDb());
   if (g.__linkiGlobalRunnerStarted) return;
   try {
     const left = pauseLeftoverWorkOnce(getDb());
@@ -1010,6 +1016,7 @@ function activeRunsNow(db: ReturnType<typeof getDb>): ActiveRun[] {
 
 /** One round of work. Exported for tests. */
 export async function tick(db: ReturnType<typeof getDb>): Promise<void> {
+  if (!sendingAllowed()) { pauseUnsent(db); return; }
   const activeRuns = activeRunsNow(db);
 
   if (activeRuns.length === 0) return;

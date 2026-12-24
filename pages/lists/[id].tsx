@@ -5,7 +5,7 @@ import { leadListUrl } from "@/lib/linkedin/browser-leads";
 import LinkAccount from "@/components/lists/LinkAccount";
 import { BrowserJobCards, describeJob, useListReads } from "@/components/lists/BrowserJob";
 import { EnrichDialog, EnrichmentCard, useEnrichment } from "@/components/lists/Enrichment";
-import { pilotMode } from "@/lib/pilot";
+import { providersAllowed } from "@/lib/limits";
 import Head from "next/head";
 import { useState, useEffect, useRef, useCallback } from "react";
 import { GetServerSideProps } from "next";
@@ -106,7 +106,7 @@ export const getServerSideProps: GetServerSideProps = async ({ params }) => {
        ORDER BY r.created_at DESC`
     )
     .all(id) as RunHistoryItem[];
-  return { props: { list: { ...list, targets }, accounts, allLists, runHistory, pilot: pilotMode() } };
+  return { props: { list: { ...list, targets }, accounts, allLists, runHistory, providers: providersAllowed() } };
 };
 
 function ConnectionIcon({ t }: { t: Target }) {
@@ -164,13 +164,13 @@ export default function ListDetailPage({
   accounts,
   allLists,
   runHistory,
-  pilot,
+  providers,
 }: {
   list: ListDetail;
   accounts: Account[];
   allLists: { id: string; name: string }[];
   runHistory: RunHistoryItem[];
-  pilot: boolean;
+  providers: boolean;
 }) {
   const router = useRouter();
   const [targets, setTargets] = useState<Target[]>(initialList.targets);
@@ -649,7 +649,7 @@ export default function ListDetailPage({
               <RiRefreshLine size={15} /> Sync Status
             </button>
           )}
-          {apolloConfigured && !pilot && (
+          {apolloConfigured && providers && (
             <button
               className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-sm font-medium text-base-content/70 hover:text-base-content hover:bg-base-300/50 transition-colors disabled:opacity-40"
               onClick={() => setShowApolloConfirm(true)}
@@ -1122,7 +1122,7 @@ export default function ListDetailPage({
                       <span className="block text-xs text-base-content/70 mt-0.5">Upload contacts you are authorized to import. This does not sync LinkedIn.</span>
                     </span>
                   </button>
-                  {apolloConfigured && !pilot && (
+                  {apolloConfigured && providers && (
                     <button
                       type="button"
                       className="flex items-start gap-3 p-3 rounded-lg border border-base-300/60 hover:border-primary/50 hover:bg-base-300/30 transition-colors text-left"

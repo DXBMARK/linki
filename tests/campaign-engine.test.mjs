@@ -11,11 +11,11 @@ import { join } from "node:path";
 import tls from "node:tls";
 
 const root = new URL("../", import.meta.url), tmp = mkdtempSync(join(tmpdir(), "linki-campaign-"));
-Object.assign(process.env, { LINKI_DB_PATH: join(tmp, "app.db"), NEXTAUTH_SECRET: "campaign-engine-test-secret-0123456789", LINKI_LINKEDIN_AUTOMATION: "enabled", LINKI_LINKEDIN_SERVER: "enabled", LINKI_DEPLOYMENT_PROFILE: "normal" });
+Object.assign(process.env, { LINKI_DB_PATH: join(tmp, "app.db"), NEXTAUTH_SECRET: "campaign-engine-test-secret-0123456789", LINKI_LINKEDIN_AUTOMATION: "enabled", LINKI_LINKEDIN_SERVER: "enabled", LINKI_DEPLOYMENT_PROFILE: "normal", LINKI_SENDING: "enabled", LINKI_PROVIDERS: "enabled" });
 delete process.env.LINKI_PILOT;
 
 // Everything that would open LinkedIn or a real inbox is replaced and only records what it was asked to do.
-const world = globalThis.campaignWorld = { linkedin: [], onLinkedin: null, outside: [] };
+const world = globalThis.campaignWorld = { linkedin: [], onLinkedin: null, outside: [], provider: [] };
 const act = kind => `async (...a) => { globalThis.campaignWorld.linkedin.push(["${kind}", ...a.slice(1)]); await globalThis.campaignWorld.onLinkedin?.(); return { messagingUrn: null, isFirstDegree: false }; }`;
 const STAND_INS = {
   "@/lib/linkedin/session": "const page = { close: async () => {} }; export const getSessionPage = async () => page, saveSessionState = async () => {}, getSessionContext = async () => ({}), markNeedsReauth = () => {};",
@@ -24,8 +24,7 @@ const STAND_INS = {
   "@/lib/linkedin/message": `export class NotConnectedError extends Error {} export const sendMessage = ${act("message")};`,
   "@/lib/linkedin/sync-accepted": "export const shouldSyncAccepted = () => false, syncAcceptedConnections = async () => 0;",
   "@/lib/linkedin/enrich": "export const enrichProfile = async () => {};",
-  "@/lib/email/inbox": "export const shouldSyncEmailInbox = () => false, syncEmailInbox = async () => ({ replies: 0, bounces: 0 });",
-  "@/lib/apollo": "export const matchPerson = async () => null;",
+  "@/lib/apollo": "export const matchPerson = async url => { globalThis.campaignWorld.provider.push(url); return null; };",
   "@/lib/update-check": "export const scheduleUpdateCheck = () => {};",
   "@/lib/premium": "export const premium = null;",
 };
@@ -67,19 +66,43 @@ const smtp = socket => {
     }
   });
 };
-let db, tick, runner, server, routes;
+/** An inbox that holds the given letters. It understands only what Linki asks: sign in, open, search, and read by number. */
+const inbox = { letters: [], asked: [] };
+const imap = socket => {
+  let buffer = "";
+  const say = line => socket.write(line + "\r\n");
+  socket.on("error", () => {}); socket.setEncoding("utf8"); say("* OK ready");
+  socket.on("data", chunk => {
+    buffer += chunk;
+    for (let end; (end = buffer.indexOf("\r\n")) >= 0;) {
+      const [tag, ...rest] = buffer.slice(0, end).split(" "), line = rest.join(" "); buffer = buffer.slice(end + 2); inbox.asked.push(line.split(" ")[0] === "LOGIN" ? "LOGIN" : line);
+      if (line === "CAPABILITY") say("* CAPABILITY IMAP4rev1");
+      else if (line.startsWith("LIST")) say('* LIST (\\Noselect) "/" ""');
+      else if (/^(EXAMINE|SELECT)/.test(line)) { say(`* ${inbox.letters.length} EXISTS`); say("* 0 RECENT"); say("* OK [UIDVALIDITY 1] ok"); }
+      else if (line.startsWith("UID SEARCH")) say("* SEARCH " + inbox.letters.map((_, i) => i + 1).join(" "));
+      else if (line.startsWith("UID FETCH")) inbox.letters.forEach((letter, i) => {
+        const wanted = line.split(" ")[2]; if (/^\d+$/.test(wanted) && Number(wanted) !== i + 1) return;
+        const header = line.includes("HEADER.FIELDS (FROM)"), text = header ? letter.split("\r\n").find(l => l.startsWith("From:")) + "\r\n\r\n" : letter;
+        socket.write(`* ${i + 1} FETCH (UID ${i + 1} FLAGS () INTERNALDATE "24-Dec-2026 10:00:00 +0000" BODY[${header ? "HEADER.FIELDS (FROM)" : ""}] {${Buffer.byteLength(text)}}\r\n${text})\r\n`);
+      });
+      say(`${tag} OK done`); if (line === "LOGOUT") socket.end();
+    }
+  });
+};
+let db, tick, runner, server, imapServer, routes;
 before(async () => {
   execFileSync("openssl", ["req", "-x509", "-newkey", "rsa:2048", "-nodes", "-days", "2", "-subj", "/CN=localhost", "-addext", "subjectAltName=DNS:localhost", "-keyout", join(tmp, "key.pem"), "-out", join(tmp, "cert.pem")], { stdio: "ignore" });
   const cert = readFileSync(join(tmp, "cert.pem"), "utf8");
   tls.setDefaultCACertificates([cert]);
   server = tls.createServer({ key: readFileSync(join(tmp, "key.pem")), cert }, smtp);
   await new Promise(resolve => server.listen(0, "127.0.0.1", resolve));
+  imapServer = tls.createServer({ key: readFileSync(join(tmp, "key.pem")), cert }, imap); await new Promise(resolve => imapServer.listen(0, "127.0.0.1", resolve));
   const load = async path => { const m = await import(new URL(path, root)); return m.default?.default ?? m.default ?? m; };
   db = (await import(new URL("lib/db.ts", root))).getDb();
   runner = await import(new URL("lib/linkedin/runner.ts", root)); tick = () => runner.tick(db);
   routes = { create: await load("pages/api/runs/index.ts"), run: await load("pages/api/runs/[id]/index.ts"), start: await load("pages/api/runs/[id]/start.ts"), retry: await load("pages/api/runs/[id]/retry.ts"), unenroll: await load("pages/api/runs/[id]/unenroll.ts") };
 });
-after(() => { server?.close(); db?.close(); rmSync(tmp, { recursive: true, force: true }); assert.deepEqual(world.outside, [], "nothing connected outside this machine"); });
+after(() => { server?.close(); imapServer?.close(); db?.close(); rmSync(tmp, { recursive: true, force: true }); assert.deepEqual(world.outside, [], "nothing connected outside this machine"); });
 
 const call = (route, method, id, body) => { let status = 200, sent; const res = { status(s) { status = s; return res; }, json(b) { sent = b; return res; }, end() { return res; }, setHeader() {} }; routes[route]({ method, query: { id }, body }, res); return { status, body: sent }; };
 const people = ["ada", "ben", "cleo"];
@@ -90,10 +113,11 @@ const steps = (workflow, list) => {
 };
 beforeEach(() => {
   // The database is this test's own, in a temporary folder.
-  for (const table of ["logs", "run_profile_tracks", "run_profiles", "runs", "workflow_steps", "workflows", "list_targets", "lists", "targets", "email_accounts", "accounts"]) db.prepare(`DELETE FROM ${table}`).run();
-  Object.assign(sink, { mail: [], refuse: false, onMail: null }); world.linkedin = []; world.onLinkedin = null;
+  for (const table of ["logs", "run_profile_tracks", "run_profiles", "runs", "workflow_steps", "workflows", "list_targets", "lists", "targets", "email_accounts", "accounts", "email_replies", "integrations"]) db.prepare(`DELETE FROM ${table}`).run();
+  Object.assign(sink, { mail: [], refuse: false, onMail: null }); world.linkedin = []; world.provider = []; world.onLinkedin = null; Object.assign(inbox, { letters: [], asked: [] });
   for (const [id, signedIn] of [["li", 1], ["li-out", 0]]) db.prepare("INSERT INTO accounts (id, name, email, is_authenticated, active_hours_start, active_hours_end, working_days, timezone) VALUES (?, ?, ?, ?, 0, 24, '1,2,3,4,5,6,7', 'UTC')").run(id, id, id + "@example.invalid", signedIn);
   db.prepare("INSERT INTO email_accounts (id, name, from_email, smtp_host, smtp_port, smtp_secure, imap_host, imap_port, username, password, daily_email_limit, active_hours_start, active_hours_end, working_days, timezone) VALUES ('mail', 'mail', 'demo@example.invalid', 'localhost', ?, 1, 'localhost', 1, 'demo', 'fixture', 50, 0, 24, '1,2,3,4,5,6,7', 'UTC')").run(server.address().port);
+  db.prepare("UPDATE email_accounts SET inbox_synced_at = ?").run(new Date().toISOString()); // the inbox is read only where a test asks for it
   db.prepare("INSERT INTO lists (id, name) VALUES ('list', 'Demo')").run();
   for (const name of people) {
     db.prepare("INSERT INTO targets (id, linkedin_url, full_name, first_name, email, degree) VALUES (?, ?, ?, ?, ?, 1)").run(name, `https://www.linkedin.com/in/demo-${name}`, name + " Demo", name, `${name}@example.invalid`);
@@ -198,4 +222,26 @@ test("in the pilot no campaign runs or looks as if it did", async () => {
   const id = launch(); due(); process.env.LINKI_PILOT = "enabled";
   try { runner.ensureGlobalRunnerStarted(); } finally { delete process.env.LINKI_PILOT; }
   assert.equal(status(id), "paused"); await tick(); assert.deepEqual([sink.mail, world.linkedin], [[], []]);
+});
+test("while sending is off nothing leaves, whatever was started before, and a saved provider key is not used", async () => {
+  const id = launch(); due(); db.prepare("INSERT INTO integrations (key, api_key) VALUES ('apollo', 'saved-by-the-owner')").run(); db.prepare("UPDATE targets SET email = NULL WHERE id = 'ada'").run();
+  delete process.env.LINKI_SENDING; delete process.env.LINKI_PROVIDERS;
+  try {
+    await tick(); assert.equal(status(id), "paused"); assert.match(db.prepare("SELECT message FROM logs WHERE run_id = ?").get(id).message, /sending is turned off/);
+    db.prepare("UPDATE runs SET status = 'running'").run(); await tick(); assert.equal(status(id), "paused"); assert.deepEqual([sink.mail, world.linkedin, world.provider], [[], [], []]);
+    const { sendEmail } = await import(new URL("lib/email/sender.ts", root)); await assert.rejects(sendEmail({}, "ada@example.invalid", "x", "y"), /Sending is turned off/);
+    // Sending alone does not bring the provider back: the person without an address is skipped and nobody is asked.
+    process.env.LINKI_SENDING = "enabled"; db.prepare("UPDATE runs SET status = 'running'").run(); due(); await tick();
+    assert.deepEqual(received(), ["ben", "cleo"]); assert.deepEqual(world.provider, [], "the saved key was not used"); assert.equal(db.prepare("SELECT api_key FROM integrations").get().api_key, "saved-by-the-owner");
+  } finally { process.env.LINKI_SENDING = "enabled"; process.env.LINKI_PROVIDERS = "enabled"; }
+});
+test("a reply is kept and stops the rest of the sequence for that person only", async () => {
+  steps("wf", ["email", "email"]); const id = launch({ target_ids: ["ada", "ben"] }); due(); await tick(); assert.deepEqual(received(), ["ada", "ben"]);
+  inbox.letters = ["Someone <stranger@example.invalid>", "Ada Demo <ada@example.invalid>"].map((from, i) => `From: ${from}\r\nTo: demo@example.invalid\r\nSubject: Re: Hello\r\nDate: Thu, 24 Dec 2026 10:0${i}:00 +0000\r\n\r\nPlease call me.\r\n`);
+  db.prepare("UPDATE email_accounts SET inbox_synced_at = NULL, imap_port = ?").run(imapServer.address().port);
+  due(); await tick();
+  assert.deepEqual(received(), ["ada", "ben", "ben"], "the second letter went to the person who had not answered");
+  assert.deepEqual(db.prepare("SELECT target_id, from_email, body_text FROM email_replies").all(), [{ target_id: "ada", from_email: "ada@example.invalid", body_text: "Please call me." }]);
+  assert.deepEqual(tracks().filter(t => t.who === "ada").map(t => [t.state, t.error, t.next]), [["skipped", "Lead replied", null]]);
+  assert.ok(inbox.asked.some(line => line.startsWith("EXAMINE")) && !inbox.asked.some(line => /STORE|EXPUNGE|APPEND|COPY/.test(line)), "the mailbox is read and never changed"); assert.equal(status(id), "running");
 });
