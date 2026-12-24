@@ -22,6 +22,9 @@ function listen(onMessage: (message: Incoming) => void): () => void {
   window.addEventListener("message", handler);
   return () => window.removeEventListener("message", handler);
 }
+let installed: string | null = null;
+/** The version that last answered on this page. It goes into the record of each read. */
+export const installedExtension = (): string | null => installed;
 const tell = (message: object) => window.postMessage({ from: "linki-page", ...message }, window.location.origin);
 
 /** The Linki extension in this browser: undefined while asking, null when it does not answer.
@@ -30,7 +33,7 @@ export function useLinkiExtension(): { extension: LinkiExtension | null | undefi
   const [extension, setExtension] = useState<LinkiExtension | null | undefined>(undefined);
   useEffect(() => {
     const stop = listen(message => {
-      if (message.type === "ready" && typeof message.version === "string") setExtension({ version: message.version, current: message.protocol === EXTENSION_PROTOCOL });
+      if (message.type === "ready" && typeof message.version === "string") { installed = message.version; setExtension({ version: message.version, current: message.protocol === EXTENSION_PROTOCOL }); }
     });
     tell({ type: "ping" });
     const silent = setTimeout(() => setExtension(known => known ?? null), 1_500);
@@ -106,7 +109,7 @@ async function post<Answer>(path: `/api/${string}`, body: object, tries = 1): Pr
 
 /** Reads a list through the extension, page by page. Whatever happens, the job on the server says where it stands. */
 export async function runListJob(input: { listId: string; kind: JobKind; url: string; accountId: string; onProgress: (progress: ReadProgress) => void; signal?: AbortSignal }): Promise<JobReport> {
-  const { job, profile } = await post<{ job: JobReport; profile: string }>(`/api/lists/${input.listId}/browser-jobs`, { kind: input.kind, url: input.url, account_id: input.accountId });
+  const { job, profile } = await post<{ job: JobReport; profile: string }>(`/api/lists/${input.listId}/browser-jobs`, { kind: input.kind, url: input.url, account_id: input.accountId, extension_version: installed });
   const step = <Answer,>(body: object) => post<Answer>(`/api/browser-jobs/${job.id}`, body, 4);
   let report: JobReport = job;
   try {

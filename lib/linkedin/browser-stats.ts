@@ -1,5 +1,7 @@
 import type DatabaseType from "better-sqlite3";
+import { randomUUID } from "node:crypto";
 import type { LinkedInStats } from "@/lib/linkedin/li-stats";
+import { appRevision } from "../release.ts";
 import { profileName } from "./browser-leads.ts";
 
 export interface BrowserStats extends LinkedInStats { profile: string; period: string | null }
@@ -30,7 +32,7 @@ export function bindProfile(db: DatabaseType.Database, accountId: string, profil
 }
 
 /** Stores the counters only when they come from this account's own LinkedIn profile. */
-export function saveBrowserStats(db: DatabaseType.Database, accountId: string, read: BrowserStats): "missing" | "unbound" | "other" | "saved" {
+export function saveBrowserStats(db: DatabaseType.Database, accountId: string, read: BrowserStats, by: { userId: string; extension: string | null }): "missing" | "unbound" | "other" | "saved" {
   return db.transaction(() => {
     const account = db.prepare("SELECT li_profile FROM accounts WHERE id = ?").get(accountId) as { li_profile: string | null } | undefined;
     if (!account) return "missing";
@@ -39,6 +41,8 @@ export function saveBrowserStats(db: DatabaseType.Database, accountId: string, r
     db.prepare(
       `UPDATE accounts SET li_connections = ?, li_pending = ?, li_profile_views = ?, li_views_period = ?, li_stats_source = 'browser', li_stats_synced_at = datetime('now') WHERE id = ?`
     ).run(read.connections, read.pending, read.profile_views, read.period, accountId);
+    db.prepare("INSERT INTO account_reads (id, account_id, user_id, connections, pending, profile_views, period, extension_version, app_revision) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)")
+      .run(randomUUID(), accountId, by.userId, read.connections, read.pending, read.profile_views, read.period, by.extension, appRevision());
     return "saved";
   })();
 }

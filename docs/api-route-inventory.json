@@ -690,11 +690,28 @@
       "dataOnly": [
         "deny all"
       ]
+    },
+    {
+      "file": "pages/api/activity.ts",
+      "example": "/api/activity",
+      "normal": "trusted operator session only; own jobs and older imports; the receipts download carries no names",
+      "dataOnly": [
+        "deny all"
+      ]
+    },
+    {
+      "file": "pages/api/lists/[id]/account.ts",
+      "example": "/api/lists/00000000-0000-4000-8000-000000000001/account",
+      "normal": "trusted operator session only; links a list to a confirmed account once, after confirmation",
+      "dataOnly": [
+        "deny all"
+      ]
     }
   ],
   "pages": [
     "pages/404.tsx",
     "pages/500.tsx",
+    "pages/activity.tsx",
     "pages/companies/[id].tsx",
     "pages/companies/index.tsx",
     "pages/contacts/[id].tsx",

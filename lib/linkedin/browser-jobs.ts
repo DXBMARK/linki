@@ -3,6 +3,7 @@ import { createHash, randomUUID } from "node:crypto";
 import type { ScrapedProfile } from "@/lib/linkedin/scraper";
 import { leadKey, type BrowserBatch } from "./browser-leads.ts";
 import { insertProfiles } from "./lead-store.ts";
+import { appRevision } from "../release.ts";
 
 // A browser job reads one Sales Navigator list in the operator's own LinkedIn tab.
 // Pages are first stored as staged batches. They reach the leads only when the extension
@@ -14,8 +15,10 @@ export type JobStatus = "running" | "paused" | "done" | "incomplete" | "error";
 export interface BrowserJob {
   id: string; kind: JobKind; list_id: string; account_id: string; user_id: string; url: string; status: JobStatus;
   next_page: number; total: number; error: string | null; started_at: string; updated_at: string; finished_at: string | null;
+  extension_version: string | null; app_revision: string | null;
 }
-export interface JobCounts { read: number; added: number; matched: number; changed: number; unchanged: number; unknown: number; skipped: number; accepted: number; missing: number }
+/** `first_seen`: connection statuses recorded for the first time. Only a different earlier one counts as `changed`. */
+export interface JobCounts { read: number; added: number; matched: number; first_seen: number; changed: number; unchanged: number; unknown: number; skipped: number; accepted: number; missing: number }
 export type JobReport = BrowserJob & JobCounts;
 /** What a request may not do, with the HTTP status that says so. */
 export class JobRefused extends Error {
@@ -40,7 +43,7 @@ const boundProfile = (db: DB, accountId: string): string => {
 export function jobReport(db: DB, id: string): JobReport {
   const job = db.prepare("SELECT * FROM browser_jobs WHERE id = ?").get(id) as BrowserJob;
   const counts = db.prepare(
-    `SELECT COALESCE(SUM(added),0) added, COALESCE(SUM(matched),0) matched, COALESCE(SUM(changed),0) changed, COALESCE(SUM(unchanged),0) unchanged,
+    `SELECT COALESCE(SUM(added),0) added, COALESCE(SUM(matched),0) matched, COALESCE(SUM(first_seen),0) first_seen, COALESCE(SUM(changed),0) changed, COALESCE(SUM(unchanged),0) unchanged,
             COALESCE(SUM(unknown),0) unknown, COALESCE(SUM(skipped),0) skipped, COALESCE(SUM(accepted),0) accepted
      FROM browser_job_batches WHERE job_id = ? AND applied_at IS NOT NULL`
   ).get(id) as Omit<JobCounts, "read" | "missing">;
@@ -53,7 +56,8 @@ export function jobReport(db: DB, id: string): JobReport {
 }
 
 /** Starts a job, or continues the unfinished one for the same list, account and link. */
-export function openJob(db: DB, input: { kind: JobKind; listId: string; accountId: string; userId: string; url: string }): { job: JobReport; profile: string } {
+export function openJob(db: DB, input: { kind: JobKind; listId: string; accountId: string; userId: string; url: string; extension?: string | null }): { job: JobReport; profile: string } {
+  const extension = input.extension ?? null, revision = appRevision();
   return db.transaction(() => {
     const list = db.prepare("SELECT account_id, sales_nav_url FROM lists WHERE id = ?").get(input.listId) as { account_id: string | null; sales_nav_url: string | null } | undefined;
     if (!list) throw new JobRefused(404, "List not found.");
@@ -66,13 +70,16 @@ export function openJob(db: DB, input: { kind: JobKind; listId: string; accountI
     const open = db.prepare(`SELECT * FROM browser_jobs WHERE list_id = ? AND status IN ${OPEN} ORDER BY started_at DESC LIMIT 1`).get(input.listId) as BrowserJob | undefined;
     if (open && open.kind === input.kind && open.account_id === input.accountId && open.url === input.url && open.user_id === input.userId) {
       db.prepare("DELETE FROM browser_job_batches WHERE job_id = ? AND applied_at IS NULL").run(open.id);
-      db.prepare("UPDATE browser_jobs SET status = 'running', error = NULL, updated_at = datetime('now') WHERE id = ?").run(open.id);
+      // Continued with another version: both are kept, in order.
+      const both = (before: string | null, now: string | null) => (!now || before?.split(", ").includes(now) ? before : before ? `${before}, ${now}` : now);
+      db.prepare("UPDATE browser_jobs SET status = 'running', error = NULL, updated_at = datetime('now'), extension_version = ?, app_revision = ? WHERE id = ?")
+        .run(both(open.extension_version, extension), both(open.app_revision, revision), open.id);
       return { job: jobReport(db, open.id), profile };
     }
     if (open) close(db, open.id, "error", "Replaced by a newer import or sync of this list.");
     const id = randomUUID();
-    db.prepare("INSERT INTO browser_jobs (id, kind, list_id, account_id, user_id, url) VALUES (?, ?, ?, ?, ?, ?)")
-      .run(id, input.kind, input.listId, input.accountId, input.userId, input.url);
+    db.prepare("INSERT INTO browser_jobs (id, kind, list_id, account_id, user_id, url, extension_version, app_revision) VALUES (?, ?, ?, ?, ?, ?, ?, ?)")
+      .run(id, input.kind, input.listId, input.accountId, input.userId, input.url, extension, revision);
     return { job: jobReport(db, id), profile };
   })();
 }
@@ -129,7 +136,7 @@ export function confirmJob(db: DB, id: string, userId: string, profile: string, 
 function apply(db: DB, job: BrowserJob, page: number, profiles: ScrapedProfile[]): void {
   const seen = db.prepare("INSERT OR IGNORE INTO browser_job_leads (job_id, lead_key) VALUES (?, ?)");
   const fresh = profiles.filter(p => seen.run(job.id, leadKey(p.salesNavUrl!)).changes > 0);
-  const n = { added: 0, matched: 0, changed: 0, unchanged: 0, unknown: 0, skipped: 0, accepted: 0 };
+  const n = { added: 0, matched: 0, first_seen: 0, changed: 0, unchanged: 0, unknown: 0, skipped: 0, accepted: 0 };
   if (job.kind === "import") {
     // Connection status goes through observeDegree, which keeps it per account.
     const { imported } = insertProfiles(db, job.list_id, fresh.map(p => ({ ...p, degree: null })));
@@ -146,17 +153,17 @@ function apply(db: DB, job: BrowserJob, page: number, profiles: ScrapedProfile[]
     n.matched++;
     if (p.degree === null) { n.unknown++; continue; }
     const seenAs = observeDegree(db, job.account_id, target.id, p.degree);
-    n[seenAs.changed ? "changed" : "unchanged"]++;
+    n[seenAs.first ? "first_seen" : seenAs.changed ? "changed" : "unchanged"]++;
     if (seenAs.accepted) n.accepted++;
   }
   db.prepare(
-    `UPDATE browser_job_batches SET applied_at = datetime('now'), leads = NULL, added = ?, matched = ?, changed = ?, unchanged = ?, unknown = ?, skipped = ?, accepted = ? WHERE job_id = ? AND page = ?`
-  ).run(n.added, n.matched, n.changed, n.unchanged, n.unknown, n.skipped, n.accepted, job.id, page);
+    `UPDATE browser_job_batches SET applied_at = datetime('now'), leads = NULL, added = ?, matched = ?, first_seen = ?, changed = ?, unchanged = ?, unknown = ?, skipped = ?, accepted = ? WHERE job_id = ? AND page = ?`
+  ).run(n.added, n.matched, n.first_seen, n.changed, n.unchanged, n.unknown, n.skipped, n.accepted, job.id, page);
 }
 
 /** Records how one account is connected to a lead. "Accepted" needs an earlier invitation and an earlier,
  *  more distant observation; the first time a 1st-degree lead is seen says nothing about an invitation. */
-export function observeDegree(db: DB, accountId: string, targetId: string, degree: number): { changed: boolean; accepted: boolean } {
+export function observeDegree(db: DB, accountId: string, targetId: string, degree: number): { first: boolean; changed: boolean; accepted: boolean } {
   const before = db.prepare("SELECT degree FROM account_relationships WHERE account_id = ? AND target_id = ?").get(accountId, targetId) as { degree: number } | undefined;
   const invited = db.prepare("SELECT 1 FROM targets WHERE id = ? AND connection_requested_at IS NOT NULL").get(targetId);
   const accepted = degree === 1 && before !== undefined && before.degree !== 1 && Boolean(invited);
@@ -169,7 +176,7 @@ export function observeDegree(db: DB, accountId: string, targetId: string, degre
   if (!db.prepare("SELECT 1 FROM account_relationships WHERE target_id = ? AND account_id <> ?").get(targetId, accountId)) {
     db.prepare("UPDATE targets SET degree = ?, connected_at = CASE WHEN ? THEN COALESCE(connected_at, datetime('now')) ELSE connected_at END WHERE id = ?").run(degree, accepted ? 1 : 0, targetId);
   }
-  return { changed: before?.degree !== degree, accepted };
+  return { first: !before, changed: before !== undefined && before.degree !== degree, accepted };
 }
 
 function settle(db: DB, id: string): void {

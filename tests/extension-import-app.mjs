@@ -4,7 +4,7 @@
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { randomBytes, randomUUID } from "node:crypto";
-import { mkdtemp, rm } from "node:fs/promises";
+import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { setTimeout as wait } from "node:timers/promises";
@@ -24,7 +24,7 @@ try {
   seed.close();
   app = spawn(process.execPath, ["node_modules/next/dist/bin/next", "start", "--hostname", "127.0.0.1", "--port", String(port)], {
     env: { PATH: process.env.PATH, HOME: process.env.HOME, NODE_ENV: "production", LINKI_BASE_PATH: "/leadops/linki", LINKI_DEPLOYMENT_PROFILE: "normal",
-      LINKI_LINKEDIN_AUTOMATION: "enabled", LINKI_PILOT: "enabled", LINKI_DB_PATH: dbPath, NEXTAUTH_URL: base + "/api/auth", NEXTAUTH_SECRET: secret, NEXT_TELEMETRY_DISABLED: "1", APP_VERSION: "dev" },
+      LINKI_LINKEDIN_AUTOMATION: "enabled", LINKI_PILOT: "enabled", LINKI_DB_PATH: dbPath, NEXTAUTH_URL: base + "/api/auth", NEXTAUTH_SECRET: secret, NEXT_TELEMETRY_DISABLED: "1", APP_VERSION: "dev", APP_REVISION: "b".repeat(40) },
     stdio: ["ignore", "pipe", "pipe"],
   });
   for (const stream of [app.stdout, app.stderr]) stream.on("data", data => { log = (log + data).slice(-3500); });
@@ -92,6 +92,8 @@ try {
     assert.deepEqual(db.prepare("SELECT full_name, title, degree, summary, linkedin_url FROM targets WHERE id = 'known'").get(),
       { full_name: "Lead 1", title: "Director 1", degree: 2, summary: "Kept", linkedin_url: "https://www.linkedin.com/in/ACwAAFIXTURE1" });
     assert.equal(members(), 5); await shot("3-import");
+    const { version } = JSON.parse(await readFile(new URL("../extension/manifest.json", import.meta.url), "utf8"));
+    assert.deepEqual(db.prepare("SELECT extension_version v, app_revision r FROM browser_jobs").get(), { v: version, r: "b".repeat(40) }, "the record names the extension and the Linki that did the work");
 
     // The first import is followed by a sync without reloading the page. Two leads had been invited; one left the list.
     degree = "1st";
@@ -102,6 +104,22 @@ try {
     await page.getByText("4 matched · 1 not in this list · 4 connection status changed · 0 unchanged · 2 accepted your invitation").first().waitFor();
     assert.deepEqual(db.prepare("SELECT count(*) n, count(connected_at) c FROM targets WHERE degree = 1").get(), { n: 4, c: 2 });
     console.log("ok import, then sync without a reload");
+
+    // The same two reads in the activity: what they did, what is in the list now, and a download without names.
+    await page.goto(`${base}/activity`);
+    await page.getByRole("button", { name: /^List sync/ }).click();
+    await page.getByText("LinkedIn, in the operator's browser").waitFor(); await page.getByText("4, nobody twice").waitFor();
+    await page.getByRole("button", { name: "Needs attention" }).click(); await page.getByText("Nothing needs your attention.").waitFor();
+    const receipts = (await call("/activity?format=receipts")).body;
+    assert.deepEqual(receipts.receipts.map(r => [r.kind, r.counts.changed, r.gaps]), [["list_sync", 4, []], ["import", 0, []]]);
+    assert.doesNotMatch(JSON.stringify(receipts), /Fixture|meridian|Lead \d|operator@/);
+    // A list from before accounts were kept is linked only after someone chose the account.
+    db.prepare("UPDATE lists SET account_id = NULL WHERE id = ?").run(listId);
+    await page.goto(`${base}/lists/${listId}`); await page.getByRole("combobox", { name: "LinkedIn account" }).selectOption({ label: "Fixture owner" });
+    await page.getByText("No earlier import names this account.").waitFor(); assert.equal(db.prepare("SELECT account_id a FROM lists WHERE id = ?").get(listId).a, null);
+    await page.getByRole("button", { name: "Link this list" }).click(); await page.getByRole("button", { name: "Link this list" }).waitFor({ state: "detached" });
+    assert.equal(db.prepare("SELECT account_id a FROM lists WHERE id = ?").get(listId).a, "owner");
+    console.log("ok activity, receipts and linking an older list");
 
     // LinkedIn is signed in as someone else: refused before the list is opened, and the page says so.
     profile = "someone-else";
@@ -159,7 +177,7 @@ try {
     await page.context().clearCookies();
     await signIn(secondEmail);
     assert.equal((await call(`/browser-jobs/${job}`, { action: "confirm", profile: "meridian-owner", last: true })).status, 404, "another operator cannot touch this read");
-    for (const path of [`/lists/${listId}/browser-jobs`, `/browser-jobs/${job}`, "/accounts/owner/browser-profile", "/accounts/owner/browser-stats"]) assert.equal((await fetch(api + path, { method: "POST" })).status, 401, path);
+    for (const path of [`/lists/${listId}/browser-jobs`, `/browser-jobs/${job}`, "/accounts/owner/browser-profile", "/accounts/owner/browser-stats", "/activity", `/lists/${listId}/account`]) assert.equal((await fetch(api + path, { method: "POST" })).status, 401, path);
     assert.equal((await fetch(api + "/setup")).status, 401);
   } finally { db.close(); }
   console.log("PASS extension in the application: setup, import, sync, other account, continue, numbers, import status, pilot, second operator, anonymous");

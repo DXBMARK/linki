@@ -16,6 +16,8 @@ export function leadListUrl(url: unknown): string | null {
   const id = typeof url === "string" && url.length <= 1000 ? LIST.exec(url.trim())?.[1] : undefined;
   return id ? `https://www.linkedin.com/sales/lists/people/${id}` : null;
 }
+/** What the extension says about itself. Null when it says nothing usable. */
+export const extensionVersion = (value: unknown): string | null => (typeof value === "string" && /^\d{1,4}(?:\.\d{1,5}){1,3}$/.test(value) ? value : null);
 /** The name in linkedin.com/in/<name>, as the extension read it. */
 export function profileName(value: unknown): string | null {
   return typeof value === "string" && PROFILE.test(value) ? value.toLowerCase() : null;

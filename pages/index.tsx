@@ -1,7 +1,7 @@
 import { useServerMode } from "@/lib/use-linkedin-automation";
 import { linkiFetch } from "@/lib/app-path";
 import { waitForStatsSync } from "@/lib/stats-sync-client";
-import { numbersInBrowser, useLinkiExtension } from "@/lib/use-browser-import";
+import { installedExtension, numbersInBrowser, useLinkiExtension } from "@/lib/use-browser-import";
 import ListActions from "@/components/lists/ListActions";
 import Head from "next/head";
 import Link from "next/link";
@@ -292,7 +292,7 @@ function LinkedInCard({ account, onSynced }: { account: AccountRow | null; onSyn
           setNote(step === "sign-in" ? "Sign in to LinkedIn in the tab that opened. The sync continues by itself." : "Reading the numbers in a LinkedIn tab…"));
         const res = await linkiFetch(`/api/accounts/${account.id}/browser-stats`, {
           method: "POST", headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ profile, profile_after, connections, pending, profile_views, period }),
+          body: JSON.stringify({ profile, profile_after, connections, pending, profile_views, period, extension_version: installedExtension() }),
         });
         if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error ?? "The numbers could not be saved.");
       } else {
