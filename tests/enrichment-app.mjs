@@ -40,7 +40,7 @@ try {
   await new Promise(resolve => finder.listen(finderPort, "127.0.0.1", resolve));
   const team = "<h1>Our team</h1><p>Ada Byrne</p><p>Investment Director</p><p>abyrne@acme.co.uk</p><p>Somebody Else</p><p>zoneil@acme.co.uk</p><footer>© Acme Estates Ltd, London. info@acme.co.uk</footer>";
   sites = http.createServer((req, res) => {
-    const page = req.headers.host === "acmeestates.co.uk" && req.url === "/" ? null : req.headers.host.endsWith("acme.co.uk") ? { "/": '<title>Acme Estates | London</title><a href="/team">Team</a>', "/team": team }[req.url] : undefined;
+    const page = req.headers.host === "acmeestates.co.uk" && req.url === "/" ? null : ["acme.co.uk", "www.acme.co.uk"].includes(req.headers.host) ? { "/": '<title>Acme Estates | London</title><a href="/team">Team</a>', "/team": team }[req.url] : undefined;
     if (page === null) return res.writeHead(301, { location: "https://www.acme.co.uk/" }).end();
     res.writeHead(page ? 200 : 404, { "content-type": "text/html" }).end(page ?? "");
   });
