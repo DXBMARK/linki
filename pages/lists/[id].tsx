@@ -212,7 +212,7 @@ export default function ListDetailPage({
   });
   const [importing, setImporting] = useState(false);
 
-  const [showSync, setShowSync] = useState(false);
+  const [showSync, setShowSync] = useState(router.query.do === "sync" && Boolean(initialList.sales_nav_url));
   const [syncChoice, setSyncChoice] = useState("");
   const [syncing, setSyncing] = useState(false);
 
@@ -270,7 +270,7 @@ export default function ListDetailPage({
     /* eslint-enable react-hooks/set-state-in-effect */
   }, [initialList.id]);
 
-  // /lists/<id>?do=import and ?do=emails open that step at once. The address is tidied, so a reload does not open it again.
+  // /lists/<id>?do=import, ?do=sync and ?do=emails open that step at once. The address is tidied, so a reload does not open it again.
   const wanted = useRef(router.query.do);
   useEffect(() => {
     if (!router.query.do) return;
@@ -877,7 +877,7 @@ export default function ListDetailPage({
                     <td className="text-base-content/70">{t.company ?? "—"}</td>
                     <td className="text-xs">
                       {t.email
-                        ? <>{t.email}<span className={`block ${t.email_status === "verified" ? "text-success" : "text-warning"}`}>{t.email_status === "verified" ? "Verified" : t.email_status === "invalid" ? "Invalid" : "Not verified"}</span></>
+                        ? <>{t.email}<span className={`block ${t.email_status === "verified" ? "text-success" : "text-warning"}`}>{t.email_status === "verified" ? "Confirmed" : t.email_status === "invalid" ? "Invalid" : "Not verified"}</span></>
                         : <span className="text-base-content/70">—</span>}
                     </td>
                     <td className="text-base-content/70 text-xs">{t.location ?? "—"}</td>

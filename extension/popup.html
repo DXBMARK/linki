@@ -1,0 +1,49 @@
+<!doctype html>
+<html lang="en-GB">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Linki</title>
+<style>
+  /* The same colours, type and corners as the Linki workspace. */
+  :root { color-scheme: light; --canvas: #f8fafc; --panel: #fff; --line: #e2e8f0; --edge: #7c8aa0; --text: #172033; --quiet: #516079; --blue: #1d4ed8; --green: #166534; --amber: #92400e; --red: #b91c1c; }
+  * { box-sizing: border-box; }
+  html { width: 384px; max-width: 100%; }
+  body { margin: 0; background: var(--panel); color: var(--text); font: 14px/1.45 "IBM Plex Sans", system-ui, -apple-system, sans-serif; letter-spacing: -.01em; }
+  h1, p { margin: 0; }
+  header { display: flex; align-items: center; gap: 10px; padding: 14px 16px; border-bottom: 1px solid var(--line); }
+  header img { width: 24px; height: 24px; border-radius: 6px; }
+  h1 { font-size: 15px; font-weight: 600; flex: 1; }
+  main { padding: 14px 16px 16px; min-height: 236px; }
+  .quiet { color: var(--quiet); font-size: 12.5px; }
+  .state { font-size: 12.5px; font-weight: 600; }
+  .state::before { content: ""; display: inline-block; width: 8px; height: 8px; margin-right: 6px; border-radius: 50%; background: currentColor; }
+  .good { color: var(--green); } .warn { color: var(--amber); } .bad { color: var(--red); }
+  label { display: block; font-weight: 600; margin: 14px 0 5px; }
+  select { width: 100%; min-height: 40px; padding: 0 8px; border: 1px solid var(--edge); border-radius: 8px; background: #fff; color: inherit; font: inherit; }
+  .actions { margin: 14px 0 0; padding: 0; list-style: none; border: 1px solid var(--line); border-radius: 12px; overflow: hidden; }
+  .actions li + li { border-top: 1px solid var(--line); }
+  .action { display: block; width: 100%; padding: 10px 14px; border: 0; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+  .action b { display: block; font-weight: 600; color: var(--blue); }
+  .action:hover { background: #eff4ff; }
+  .action[aria-disabled="true"] { cursor: default; background: var(--canvas); }
+  .action[aria-disabled="true"] b { color: var(--quiet); }
+  .last { margin-top: 14px; padding: 10px 14px; border-radius: 10px; background: var(--canvas); }
+  .last p + p { margin-top: 3px; }
+  .main { min-height: 40px; padding: 0 16px; border: 0; border-radius: 8px; background: var(--blue); color: #fff; font: inherit; font-weight: 600; cursor: pointer; margin-top: 14px; }
+  footer { display: flex; flex-wrap: wrap; gap: 4px 14px; align-items: center; padding: 10px 16px; border-top: 1px solid var(--line); background: var(--canvas); font-size: 12.5px; }
+  footer span { flex: 1; color: var(--quiet); }
+  .link { border: 0; padding: 4px 0; background: none; color: var(--blue); font: inherit; text-decoration: underline; text-underline-offset: 2px; cursor: pointer; }
+  :focus-visible { outline: 3px solid var(--blue); outline-offset: 2px; }
+  .action:focus-visible { outline-offset: -3px; }
+  progress { width: 100%; height: 6px; margin-top: 8px; accent-color: var(--blue); }
+  [hidden] { display: none; }
+</style>
+</head>
+<body>
+<header><img src="icons/48.png" alt=""><h1>Linki</h1><span id="state" class="state quiet" role="status">Checking…</span></header>
+<main id="main" aria-live="polite"><p class="quiet">Asking Linki what is ready.</p></main>
+<footer><span id="version"></span><button type="button" class="link" id="privacy">Data and permissions</button><button type="button" class="link" id="open">Open Linki</button></footer>
+<script src="popup.js"></script>
+</body>
+</html>

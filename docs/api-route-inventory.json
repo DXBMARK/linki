@@ -706,6 +706,14 @@
       "dataOnly": [
         "deny all"
       ]
+    },
+    {
+      "file": "pages/api/panel.ts",
+      "example": "/api/panel",
+      "normal": "trusted operator session only; names of lists and accounts and the latest job of each; no contacts",
+      "dataOnly": [
+        "deny all"
+      ]
     }
   ],
   "pages": [
