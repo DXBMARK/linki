@@ -39,6 +39,8 @@ try {
   assert.ok(ready, "built app reached auth endpoint");
   browser = await chromium.launch(process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH ? { executablePath: process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH } : {});
   const page = await browser.newPage({ viewport: { width: 1440, height: 900 }, reducedMotion: "reduce", colorScheme: "dark" });
+  // Every request a page makes by itself has to be answered, and written so that a strict proxy lets it through.
+  page.on("response", answer => { const url = answer.url(); if (url.includes("/api/") && (answer.status() >= 400 && answer.status() !== 401 || url.endsWith("?"))) problems.push(`request ${answer.status()} ${url.replace(base, "")}`); });
   page.on("pageerror", error => problems.push(`page error: ${error.message}`));
 
   // Nothing outside this computer is asked, so a slow font or update server cannot hold the test up.

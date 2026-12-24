@@ -27,5 +27,8 @@ test("a page waits, a read may be repeated, and a change is never repeated by it
     assert.equal(writes, 1, "one request, one attempt");
     assert.equal((await ask("/api/lists", { method: "POST", origin: "https://other.example" })).status, 404); assert.equal(writes, 1);
     assert.equal((await ask("/fine")).body, "ok");
+    // An empty query is the same address. Everything else that is not written plainly stays refused.
+    assert.notEqual((await ask("/fine?")).status, 404);
+    for (const path of ["/../x", "/%2fx", "/a\\b", "/a#b"]) assert.equal((await ask(path)).status, 404, path);
   } finally { for (const server of [app, proxy]) { server.closeAllConnections(); server.close(); } }
 });
