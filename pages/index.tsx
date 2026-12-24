@@ -280,8 +280,8 @@ function LinkedInCard({ account, onSynced }: { account: AccountRow | null; onSyn
   const mode = useServerMode();
   const { extension } = useLinkiExtension();
   const inBrowser = mode?.enabled === true && extension?.current === true && Boolean(account?.li_profile);
-  // Outside the pilot, a session stored on the server can stand in when this browser has no extension.
-  const onServer = mode?.enabled === true && !mode.pilot && extension === null && account?.is_authenticated === 1;
+  // Where the server may use LinkedIn itself, its session can stand in when this browser has no extension.
+  const onServer = mode?.server === true && extension === null && account?.is_authenticated === 1;
 
   async function sync() {
     if (!account) return;

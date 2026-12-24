@@ -55,6 +55,14 @@ export async function sendEmail(
  * Verifies SMTP connectivity — used by the test-connection endpoint.
  * Returns null on success, error message string on failure.
  */
+/** A mail server that never answers is told apart from one that refuses the sign-in. */
+const problem = (err: unknown, host: string, port: number) => {
+  const { code, message } = err as { code?: string; message?: string };
+  return code === "ETIMEDOUT" || /timed? ?out/i.test(message ?? "")
+    ? `${host} did not answer on port ${port}. Check the server name and the port. If both are right, the network of this Linki server does not allow this mail port.`
+    : message ?? String(err);
+};
+
 export async function testSmtpConnection(account: Omit<EmailAccount, "id">): Promise<string | null> {
   try {
     const transporter = nodemailer.createTransport({
@@ -71,7 +79,7 @@ export async function testSmtpConnection(account: Omit<EmailAccount, "id">): Pro
     try { await transporter.verify(); return null; }
     finally { transporter.close(); }
   } catch (err) {
-    return err instanceof Error ? err.message : String(err);
+    return problem(err, account.smtp_host, account.smtp_port);
   }
 }
 
@@ -107,7 +115,7 @@ export async function testImapConnection(account: ImapTestAccount): Promise<stri
     });
 
     imap.once("error", (err: Error) => {
-      resolve(err.message ?? String(err));
+      resolve(problem(err, account.imap_host, account.imap_port));
     });
 
     imap.connect();

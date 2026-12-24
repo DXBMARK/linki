@@ -6,6 +6,11 @@
 > prohibit automation and the account can be restricted or closed. The first enabled start pauses
 > campaigns and cancels LinkedIn imports left from before. CAPTCHA is never solved or bypassed.
 > To roll back, remove the variable and redeploy.
+>
+> **NE-OPS-045 (2026-12-24):** that switch covers reading in the operator's own browser. A LinkedIn session
+> stored on the server, and every automatic visit, invitation or message, needs a second switch,
+> `LINKI_LINKEDIN_SERVER=enabled`, which is off by default. Email campaigns run without either session:
+> they need a mailbox. A campaign with LinkedIn steps is refused with the reason while the second switch is off.
 
 - Register a LinkedIn developer application owned by the actual operator. Request **Sign In with LinkedIn using OpenID Connect**; the supported sign-in scopes are openid, profile and email.
 - Exact staging redirect URI: https://openenrich-staging.dxbmark.com/leadops/linki/api/linkedin/connect

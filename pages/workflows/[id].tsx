@@ -551,7 +551,7 @@ function Wizard({
   const isEditMode = mode === "edit" || editOnly;
   const isStepsOnly = mode === "steps" || (editOnly && mode === "launch");
   const isAddContacts = mode === "add-contacts";
-  const pilot = useServerMode()?.pilot === true;
+  const allowed = useServerMode(), pilot = allowed?.pilot === true, serverLinkedIn = allowed?.server === true;
   const [page, setPage] = useState<WizardPage>(isEditMode ? "linkedin-steps" : "prospects");
   const [campaignPrompt, setCampaignPrompt] = useState(initialPrompt);
   const [listId, setListId] = useState("");
@@ -685,6 +685,8 @@ function Wizard({
   const allBlocked = !isAddContacts && conflicts !== null && conflicts.blocked > 0 && conflicts.blocked >= conflicts.total;
   const hasEmailStep = wizardSteps.some((s) => s.type === "email");
   const hasLinkedInStep = wizardSteps.some((s) => s.type === "visit" || s.type === "connect" || s.type === "message" || s.type === "sales_inmail");
+  // An email campaign needs a mailbox. Only LinkedIn steps need a LinkedIn account. The pilot only previews.
+  const accountsReady = pilot ? !hasLinkedInStep || !!accountId : hasLinkedInStep ? !!accountId && serverLinkedIn : emailAccountIds.size > 0;
 
   async function selectList(id: string) {
     setListId(id);
@@ -978,7 +980,7 @@ function Wizard({
     if (p === "linkedin-steps") return prospectsReady;
     if (p === "email-steps") return prospectsReady;
     if (p === "account") return prospectsReady && stepsReady;
-    if (p === "summary") return prospectsReady && stepsReady && !!accountId;
+    if (p === "summary") return prospectsReady && stepsReady && accountsReady;
     return false;
   }
 
@@ -1079,7 +1081,7 @@ function Wizard({
                   {p === "prompt" && campaignPrompt.trim() && (
                     <p className="text-xs text-base-content/70 truncate">{campaignPrompt.trim().slice(0, 24)}{campaignPrompt.trim().length > 24 ? "…" : ""}</p>
                   )}
-                  {p === "account" && selectedAccount && (
+                  {p === "account" && hasLinkedInStep && selectedAccount && (
                     <p className="text-xs text-base-content/70 truncate">{selectedAccount.name}</p>
                   )}
                 </div>
@@ -1367,6 +1369,7 @@ function Wizard({
                       )}
                     </p>
 
+                    {track === "linkedin" && allowed && !pilot && !serverLinkedIn && <p role="note" className="mb-6 border border-warning/40 bg-warning/10 rounded-xl px-5 py-4 text-sm">Automatic LinkedIn actions are turned off on this server, so a campaign with LinkedIn steps cannot start. Leave this page empty and choose Next to build an email campaign.</p>}
                     <div className="space-y-0 mb-5">
                       {trackSteps.length === 0 ? (
                         <div className="text-center py-10 border border-dashed border-base-300/60 rounded-xl text-base-content/70 text-sm">
@@ -1406,17 +1409,15 @@ function Wizard({
               {/* ── Page: Account ── */}
               {page === "account" && (
                 <div>
-                  <h2 className="text-xl font-semibold mb-1">Choose your accounts</h2>
+                  <h2 className="text-xl font-semibold mb-1">{hasLinkedInStep ? "Choose your accounts" : "Choose your mailbox"}</h2>
                   <p className="text-base-content/70 text-sm mb-6">
-                    Select the account{hasLinkedInStep && hasEmailStep ? "s" : ""} that will execute this campaign.
+                    {hasLinkedInStep ? `Select the account${hasEmailStep ? "s" : ""} that will execute this campaign.` : "This campaign only sends email. It does not use LinkedIn."}
                   </p>
 
-                  <div className="mb-8">
+                  {hasLinkedInStep && allowed && !pilot && !serverLinkedIn && <p role="alert" className="mb-6 border border-warning/40 bg-warning/10 rounded-xl px-5 py-4 text-sm">Automatic LinkedIn actions are turned off on this server. Go back and remove the LinkedIn steps to run this as an email campaign.</p>}
+                  {hasLinkedInStep && <div className="mb-8">
                       <div className="mb-3">
                         <h3 className="text-base font-semibold">LinkedIn account</h3>
-                        {!hasLinkedInStep && (
-                          <p className="text-xs text-base-content/70 mt-0.5">Required for automation even on email-only workflows.</p>
-                        )}
                       </div>
                       <div className="flex flex-col gap-2">
                         {accounts.filter((a) => a.is_authenticated || pilot).length === 0 ? (
@@ -1450,7 +1451,7 @@ function Wizard({
                           );
                         })}
                       </div>
-                  </div>
+                  </div>}
 
                   {hasEmailStep && (
                     <div>
@@ -1462,7 +1463,7 @@ function Wizard({
                         {emailAccounts.filter((e) => e.is_verified).length === 0 ? (
                           <p className="text-sm text-warning">
                             No verified email accounts.{" "}
-                            <Link href="/settings" className="underline">Add one in Settings.</Link>
+                            <Link href="/settings?tab=email" className="underline">Add one in Settings.</Link>
                           </p>
                         ) : emailAccounts.filter((e) => e.is_verified).map((e) => {
                           const selected = emailAccountIds.has(e.id);
@@ -1487,7 +1488,7 @@ function Wizard({
                                   : "bg-base-200 border-base-300/50 hover:border-base-300"
                               }`}
                             >
-                              <span className={`w-10 h-10 rounded-lg flex items-center justify-center text-sm font-bold shrink-0 ${selected || locked ? "bg-warning/20 text-warning" : "bg-base-300 text-base-content/70"}`}>
+                              <span className={`w-10 h-10 rounded-lg flex items-center justify-center text-sm font-bold shrink-0 ${selected || locked ? "bg-warning/10 text-warning" : "bg-base-300 text-base-content/70"}`}>
                                 {e.name.charAt(0).toUpperCase()}
                               </span>
                               <div className="flex-1 min-w-0">
@@ -1496,7 +1497,7 @@ function Wizard({
                               </div>
                               <div className="flex items-center gap-2 shrink-0">
                                 {locked ? (
-                                  <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-xs font-medium bg-warning/20 text-warning border border-warning/30">
+                                  <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-xs font-medium bg-warning/10 text-warning border border-warning/30">
                                     <span className="w-1.5 h-1.5 rounded-full bg-warning" /> In use · locked
                                   </span>
                                 ) : inUse ? (
@@ -1544,7 +1545,7 @@ function Wizard({
                           {([
                             ["Outreach allowed on this server", false],
                             ["At least one contact selected", contactCount > 0],
-                            ["LinkedIn authorisation for automated actions", false],
+                            ...(hasLinkedInStep ? [["LinkedIn authorisation for automated actions", false]] : []),
                             ...(hasEmailStep ? [["A verified email account to send from", selectedEmailAccounts.length > 0]] : []),
                           ] as Array<[string, boolean]>).map(([need, met]) => (
                             <li key={need} className="flex gap-2"><span className="w-14 shrink-0 font-medium">{met ? "Ready" : "Missing"}</span>{need}</li>
@@ -1562,7 +1563,7 @@ function Wizard({
                         </div>
                         <div>
                           <p className="font-semibold text-sm">{workflowName}</p>
-                          <p className="text-xs text-base-content/70">{wizardSteps.filter(s => (s.type as string) !== "delay").length} steps · {contactCount} contact{contactCount !== 1 ? "s" : ""}</p>
+                          <p className="text-xs text-base-content/70">{wizardSteps.length} step{wizardSteps.length !== 1 ? "s" : ""} · {contactCount} contact{contactCount !== 1 ? "s" : ""}</p>
                         </div>
                       </div>
 
@@ -1579,7 +1580,7 @@ function Wizard({
                             </p>
                           </div>
                         </div>
-                        {selectedAccount && (
+                        {hasLinkedInStep && selectedAccount && (
                           <div className="grid grid-cols-2 px-5 py-3 text-sm">
                             <span className="text-base-content/70">LinkedIn</span>
                             <span className="font-medium text-right">{selectedAccount.name}</span>
@@ -1808,7 +1809,7 @@ function Wizard({
                 disabled={
                   (page === "prospects" && (!prospectsReady || conflictsLoading)) ||
                   (page === "email-steps" && wizardSteps.length === 0) ||
-                  (page === "account" && !accountId)
+                  (page === "account" && !accountsReady)
                 }
                 onClick={() => setPage(pages[pageIdx + 1])}
               >
@@ -2972,11 +2973,11 @@ export default function WorkflowDetailPage({
     </Head>
     <div>
       {/* Header */}
-      <div className="flex items-center gap-3 mb-3">
+      <div className="flex flex-wrap items-center gap-3 mb-3">
         <Link aria-label="Back" href="/workflows" className="w-8 h-8 rounded-lg flex items-center justify-center text-base-content/70 hover:bg-base-200 hover:text-base-content transition-colors shrink-0">
           <RiArrowLeftLine size={16} />
         </Link>
-        <div className="flex-1 min-w-0">
+        <div className="flex-1 min-w-48">
           <div className="flex items-center gap-2 flex-wrap">
             <h1 className="text-xl font-semibold">{workflowName}</h1>
             {isRunning && (
@@ -2997,7 +2998,7 @@ export default function WorkflowDetailPage({
             )}
             {/* Inline stats — shown only when there's data */}
             {displayStats.total_prospects > 0 && (
-              <div className="flex items-center gap-3 ml-1">
+              <div className="flex flex-wrap items-center gap-x-3 gap-y-1 ml-1">
                 <span className="text-base-content/70 text-xs">·</span>
                 <span className="text-xs text-base-content/70">
                   <span className="font-semibold text-base-content/80">{displayStats.total_prospects}</span> prospects
@@ -3039,7 +3040,7 @@ export default function WorkflowDetailPage({
             </p>
           )}
         </div>
-        <div className="flex items-center gap-2 shrink-0">
+        <div className="flex flex-wrap items-center gap-2">
           {isRunning && (
             <>
               <button
@@ -3121,9 +3122,9 @@ export default function WorkflowDetailPage({
       </div>
 
       {/* Main layout */}
-      {activeTab === "prospects" && <div className="flex gap-8" style={{ height: "calc(100vh - 148px)" }}>
+      {activeTab === "prospects" && <div className="flex flex-col gap-4 md:flex-row md:gap-8 md:h-[calc(100vh-148px)]">
         {/* Sidebar */}
-        <div className="w-52 shrink-0 overflow-y-auto">
+        <div className="w-full md:w-52 shrink-0 md:overflow-y-auto">
           {/* All prospects */}
           <button
             onClick={() => selectProspectStep(null)}
@@ -3131,7 +3132,7 @@ export default function WorkflowDetailPage({
           >
             <span className="font-medium">All prospects</span>
             {displayStats.total_prospects > 0 && (
-              <span className={`text-xs px-1.5 py-0.5 rounded-md ${selectedStep === null ? "bg-primary/20 text-primary" : "bg-base-300 text-base-content/70"}`}>
+              <span className={`text-xs px-1.5 py-0.5 rounded-md ${selectedStep === null ? "bg-primary/10 text-primary" : "bg-base-300 text-base-content/70"}`}>
                 {displayStats.total_prospects}
               </span>
             )}
@@ -3314,7 +3315,7 @@ export default function WorkflowDetailPage({
                       <th className="w-8">
                         <input
                           type="checkbox"
-                          className="checkbox checkbox-xs"
+                          aria-label="Select everyone on this page" className="checkbox checkbox-xs"
                           checked={prospects.length > 0 && prospects.every((p) => selected.has(p.target_id))}
                           onChange={() => {
                             if (prospects.every((p) => selected.has(p.target_id))) {
@@ -3350,7 +3351,7 @@ export default function WorkflowDetailPage({
                         <td onClick={(e) => e.stopPropagation()}>
                           <input
                             type="checkbox"
-                            className="checkbox checkbox-xs"
+                            aria-label="Select this person" className="checkbox checkbox-xs"
                             checked={selected.has(p.target_id)}
                             onChange={() => setSelected((prev) => { const n = new Set(prev); n.has(p.target_id) ? n.delete(p.target_id) : n.add(p.target_id); return n; })}
                           />

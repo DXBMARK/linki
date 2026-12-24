@@ -107,7 +107,7 @@ test("concurrent callers share one browser launch and failed launches release th
   const s=await readFile(new URL("../lib/linkedin/session.ts",import.meta.url),"utf8");
   const { stripTypeScriptTypes }=await import("node:module");
   const src=s.slice(s.indexOf("async function getBrowser("),s.indexOf("const contextStarts"));
-  const create=new Function("launchLinkedinBrowser", "requireLinkedInBrowserAutomation",stripTypeScriptTypes("let browser = null; let browserLaunch = null; const HEADLESS = true; "+src)+";return getBrowser;");
+  const create=new Function("launchLinkedinBrowser", "requireLinkedInServer",stripTypeScriptTypes("let browser = null; let browserLaunch = null; const HEADLESS = true; "+src)+";return getBrowser;");
   let calls=0, resolve, reject;
   const get=create(()=>{calls++;return new Promise((r,j)=>{resolve=r;reject=j})},()=>{});
   const one=get(),two=get();

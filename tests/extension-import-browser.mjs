@@ -70,7 +70,7 @@ await withBrowser({ total: 27, profile: () => current, onList: page => { if (pag
   assert.equal(switched.code, "other-account"); assert.deepEqual(switched.checks.map(c => c.profile), ["someone-else"], "Linki is told who is signed in now");
 });
 current = OWNER;
-await withBrowser({ total: 5, profile: () => current, counter: path => { if (path.startsWith("/analytics")) current = "someone-else"; return "<h1>1,278 connections</h1><button>People 8</button><p>418</p><div>418 Profile viewers</div>"; } }, async ({ ask }) => {
+await withBrowser({ total: 5, profile: () => current, counter: path => { if (path.startsWith("/analytics")) current = "someone-else"; return "<h1>2,315 connections</h1><button>People 8</button><p>197</p><div>197 Profile viewers</div>"; } }, async ({ ask }) => {
   const stats = await ask({ op: "stats", profile: OWNER });
   assert.equal(stats.code, "other-account"); assert.equal(stats.connections, undefined, "numbers of a mixed read are not handed over");
 });

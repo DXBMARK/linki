@@ -156,7 +156,7 @@ try {
     assert.equal(await page.locator(".driver-popover").count(), 0, "no tour in the pilot");
     assert.equal(await page.getByText("Unknown", { exact: true }).count(), 3, "numbers nobody read are unknown, not zero");
     await page.getByRole("button", { name: "Sync", exact: true }).click();
-    await page.getByText("1,278", { exact: true }).waitFor({ timeout: 60_000 });
+    await page.getByText("2,315", { exact: true }).waitFor({ timeout: 60_000 });
     await page.getByText("Profile views, past 90 days").waitFor();
     await page.getByText(/^Read .* from LinkedIn in the browser\.$/).waitFor();
     assert.deepEqual(stored(), { li_profile: "meridian-owner", ...STATS, period: "Past 90 days", source: "browser" });

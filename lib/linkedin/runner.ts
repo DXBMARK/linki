@@ -1,6 +1,6 @@
 import { pilotMode } from "@/lib/pilot";
-import { linkedinBrowserAutomationAvailable } from "@/lib/linkedin/access-policy";
-import { pauseCampaigns, pauseLeftoverWorkOnce } from "@/lib/linkedin/activation";
+import { linkedinBrowserAutomationAvailable, linkedinServerAvailable } from "@/lib/linkedin/access-policy";
+import { pauseBlockedCampaigns, pauseCampaigns, pauseLeftoverWorkOnce } from "@/lib/linkedin/activation";
 import { renderTemplate } from "@/lib/template";
 import { deploymentProfile } from "@/lib/internal-eval-policy";
 import { getDb } from "@/lib/db";
@@ -993,18 +993,18 @@ async function globalLoop(): Promise<void> {
   }
 }
 
-type ActiveRun = { run_id: string; workflow_id: string; account_id: string; email_account_id: string | null } & AccountLimits;
+type ActiveRun = { run_id: string; workflow_id: string; account_id: string; email_account_id: string | null; signed_in: number } & AccountLimits;
 
-/** Campaigns that can work now. One whose account was signed out is paused and says so. */
+/** Campaigns that can work now. One whose LinkedIn steps cannot work is paused and says so. */
 function activeRunsNow(db: ReturnType<typeof getDb>): ActiveRun[] {
-  pauseCampaigns(db, "signed_out", "Paused: this LinkedIn account is no longer signed in. Sign in under Settings, then resume.");
+  pauseBlockedCampaigns(db);
   return db.prepare(`
-    SELECT r.id as run_id, r.workflow_id, r.account_id, r.email_account_id,
+    SELECT r.id as run_id, r.workflow_id, r.account_id, r.email_account_id, a.is_authenticated as signed_in,
            a.daily_connection_limit, a.daily_message_limit, a.daily_inmail_limit,
            a.active_hours_start, a.active_hours_end, a.timezone, a.working_days
     FROM runs r
     JOIN accounts a ON a.id = r.account_id
-    WHERE r.status = 'running' AND a.is_authenticated = 1
+    WHERE r.status = 'running'
   `).all() as ActiveRun[];
 }
 
@@ -1016,11 +1016,8 @@ export async function tick(db: ReturnType<typeof getDb>): Promise<void> {
 
   console.log(`[runner] Tick — ${activeRuns.length} active run(s)`);
 
-  const seenAccounts = new Set<string>();
-  for (const run of activeRuns) {
-    if (seenAccounts.has(run.account_id)) continue;
-    seenAccounts.add(run.account_id);
-  }
+  // Accounts whose LinkedIn session on the server may be used. An email campaign never opens LinkedIn.
+  const seenAccounts = new Set(linkedinServerAvailable() ? activeRuns.filter(run => run.signed_in === 1).map(run => run.account_id) : []);
 
   // Daily sync: stamp accepted connections from invitation manager (once per 23h per account)
   for (const accountId of seenAccounts) {
@@ -1412,9 +1409,9 @@ export async function tick(db: ReturnType<typeof getDb>): Promise<void> {
     }
   }
 
-  // Reschedule overflow to tomorrow (use LinkedIn account schedule for reschedule)
+  // Reschedule overflow to tomorrow, in the hours of the account or mailbox that sends
   for (const tr of toReschedule) {
-    const limits = accountLimitsMap.get(tr.account_id)!;
+    const limits: ScheduleConfig = (tr.track === "email" && tr.email_account_id ? emailAccountLimitsMap.get(tr.email_account_id) : undefined) ?? accountLimitsMap.get(tr.account_id)!;
     const slot = rescheduleToTomorrow(limits);
     db.prepare("UPDATE run_profile_tracks SET next_step_at = ? WHERE id = ?").run(slot, tr.id);
     log(db, tr.run_id, tr.target_id, "info", `Daily limit reached — rescheduled to ${slot}`);

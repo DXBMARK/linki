@@ -132,7 +132,7 @@ export default function Setup() {
               )}
               <dl className="grid sm:grid-cols-2 gap-x-6 gap-y-1 text-xs">
                 <div><dt className="inline">Official LinkedIn sign-in: </dt><dd className="inline text-base-content">{official === null ? "unknown" : !official.configured ? "not set up" : official.receipts.some(r => r.account_id === account.id) ? "recorded" : "not recorded"}</dd></div>
-                <div><dt className="inline">Session on the server: </dt><dd className="inline text-base-content">{state.pilot ? "not used" : account.server_session ? "stored" : "none"}</dd></div>
+                <div><dt className="inline">Session on the server: </dt><dd className="inline text-base-content">{!state.server ? "not used" : account.server_session ? "stored" : "none"}</dd></div>
                 <div><dt className="inline">Numbers last read: </dt><dd className="inline text-base-content">{account.li_stats_synced_at ? when(account.li_stats_synced_at) : "never"}</dd></div>
                 <div><dt className="inline">Lists of this account: </dt><dd className="inline text-base-content tabular-nums">{account.lists}</dd></div>
               </dl>
@@ -144,6 +144,13 @@ export default function Setup() {
               : state.finder.approved === 0 ? <p>Connected, but the three contacts for this pilot are not approved yet. Ask your Linki contact.</p>
               : <p>Connected. Open a list and choose Find emails.{state.finder.approved ? ` This pilot covers ${state.finder.approved} approved contacts.` : ""}</p>}
           </Item>
+          {!state.pilot && (
+            <Item tone={state.mailboxes.tested ? "ready" : state.mailboxes.saved ? "action" : "off"} title="Mailbox for sending">
+              {state.mailboxes.tested ? <p>{state.mailboxes.tested} {state.mailboxes.tested === 1 ? "mailbox is" : "mailboxes are"} ready. Nothing is sent until you start a campaign or press Send yourself.</p>
+                : state.mailboxes.saved ? <p>A mailbox is saved but not tested yet. <Link className="link link-primary" href="/settings?tab=email">Test it in Settings</Link>.</p>
+                : <p>Needed only to send email from Linki. <Link className="link link-primary" href="/settings?tab=email">Add one in Settings</Link>.</p>}
+            </Item>
+          )}
           {problem && <li role="alert" className="p-4 text-sm bg-error/10">{problem}</li>}
         </ul>
         <section id="linkedin-rules" aria-labelledby="linkedin-rules-title" className="mt-6 scroll-mt-20 text-sm max-w-prose space-y-2">

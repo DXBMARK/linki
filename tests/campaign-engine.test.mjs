@@ -11,7 +11,7 @@ import { join } from "node:path";
 import tls from "node:tls";
 
 const root = new URL("../", import.meta.url), tmp = mkdtempSync(join(tmpdir(), "linki-campaign-"));
-Object.assign(process.env, { LINKI_DB_PATH: join(tmp, "app.db"), NEXTAUTH_SECRET: "campaign-engine-test-secret-0123456789", LINKI_LINKEDIN_AUTOMATION: "enabled", LINKI_DEPLOYMENT_PROFILE: "normal" });
+Object.assign(process.env, { LINKI_DB_PATH: join(tmp, "app.db"), NEXTAUTH_SECRET: "campaign-engine-test-secret-0123456789", LINKI_LINKEDIN_AUTOMATION: "enabled", LINKI_LINKEDIN_SERVER: "enabled", LINKI_DEPLOYMENT_PROFILE: "normal" });
 delete process.env.LINKI_PILOT;
 
 // Everything that would open LinkedIn or a real inbox is replaced and only records what it was asked to do.
@@ -162,11 +162,31 @@ test("an invitation is sent once and then only checked", async () => {
   for (let i = 0; i < 3; i++) { due(); await tick(); }
   assert.deepEqual(world.linkedin.map(a => a[0]), ["connect"]);
 });
+test("an email campaign needs a mailbox and no LinkedIn session, also when LinkedIn is off on this server", async () => {
+  delete process.env.LINKI_LINKEDIN_SERVER;
+  try {
+    const without = create({ account_id: "li-out", email_account_id: undefined }); assert.equal(without.status, 409); assert.match(without.body.message, /Choose a mailbox/);
+    const made = create({ account_id: undefined }); assert.equal(made.status, 201, JSON.stringify(made.body)); const id = made.body.id;
+    db.prepare("UPDATE accounts SET is_authenticated = 0").run(); db.prepare("UPDATE runs SET status = 'running' WHERE id = ?").run(id); due(); await tick();
+    assert.deepEqual(received(), people); assert.equal(status(id), "running"); await tick(); assert.equal(status(id), "completed"); assert.deepEqual(world.linkedin, []);
+    steps("wf2", []); assert.match(create({ workflow_id: "wf2" }).body.message, /Add at least one step/);
+    steps("wf2", ["email"]); db.prepare("UPDATE workflow_steps SET email_subject = ' ' WHERE workflow_id = 'wf2'").run(); assert.match(create({ workflow_id: "wf2" }).body.message, /no subject or no text/);
+  } finally { process.env.LINKI_LINKEDIN_SERVER = "enabled"; }
+});
+test("a campaign with LinkedIn steps does not run while LinkedIn is off on this server", async () => {
+  steps("wf", ["message", "email"]); const id = launch(); due(); delete process.env.LINKI_LINKEDIN_SERVER;
+  try {
+    steps("wf2", ["visit"]); const refused = create({ workflow_id: "wf2" }); assert.equal(refused.status, 409); assert.match(refused.body.message, /turned off on this server/);
+    await tick(); assert.equal(status(id), "paused"); assert.deepEqual([sink.mail, world.linkedin], [[], []]);
+    assert.match(db.prepare("SELECT message FROM logs WHERE run_id = ?").get(id).message, /Remove the LinkedIn steps/); assert.equal(call("start", "POST", id).status, 409);
+  } finally { process.env.LINKI_LINKEDIN_SERVER = "enabled"; }
+});
 test("a campaign without a signed-in account is never shown as running", async () => {
+  for (const id of ["wf", "wf2"]) steps(id, ["message"]);
   const refused = create({ account_id: "li-out" }); assert.equal(refused.status, 409); assert.match(refused.body.message, /not signed in/);
   assert.equal(db.prepare("SELECT count(*) n FROM run_profiles").get().n, 0, "nobody was enrolled, so everyone can still be enrolled later");
   const stays = launch({ target_ids: ["ada"] }), loses = launch({ workflow_id: "wf2", target_ids: ["ben"] }); db.prepare("UPDATE runs SET account_id = 'li-out' WHERE id = ?").run(loses);
-  due(); await tick(); assert.deepEqual(received(), ["ada"], "only the signed-in account works"); assert.equal(status(loses), "paused"); assert.equal(status(stays), "running");
+  due(); await tick(); assert.deepEqual(world.linkedin.map(a => a[0]), ["message"], "only the signed-in account works"); assert.equal(status(loses), "paused"); assert.equal(status(stays), "running");
   assert.match(db.prepare("SELECT message FROM logs WHERE run_id = ?").get(loses).message, /no longer signed in/);
   assert.equal(call("start", "POST", loses).status, 409); assert.equal(status(loses), "paused");
 });

@@ -90,7 +90,7 @@ test("account counters are stored only for the confirmed LinkedIn profile, read 
   db.exec(`CREATE TABLE accounts (id TEXT, li_profile TEXT, li_connections, li_pending, li_profile_views, li_views_period, li_stats_source, li_stats_synced_at TEXT); INSERT INTO accounts (id) VALUES ('a'),('b');
     CREATE TABLE account_reads (id, account_id, user_id, connections, pending, profile_views, period, extension_version, app_revision);`);
   db.transaction = work => () => work();
-  const body = { profile: "Meridian-Owner", profile_after: "meridian-owner", connections: 1278, pending: 8, profile_views: 418, period: "Past 90 days" };
+  const body = { profile: "Meridian-Owner", profile_after: "meridian-owner", connections: 2315, pending: 8, profile_views: 197, period: "Past 90 days" };
   const save = (id, change = {}) => saveBrowserStats(db, id, readBrowserStats({ ...body, ...change }), { userId: "u", extension: "1.4.0" });
   assert.equal(save("a"), "unbound");
   assert.equal(db.prepare("SELECT count(li_connections) n FROM accounts").get().n, 0);
@@ -101,7 +101,7 @@ test("account counters are stored only for the confirmed LinkedIn profile, read 
   assert.equal(save("a"), "saved"); assert.equal(save("a", { pending: 0 }), "saved", "a real zero is a number");
   assert.equal(save("a", { profile: "someone-else", profile_after: "someone-else" }), "other"); assert.equal(save("none"), "missing");
   assert.deepEqual({ ...db.prepare("SELECT li_profile p, li_connections c, li_pending w, li_profile_views v, li_views_period d, li_stats_source s FROM accounts WHERE id = 'a'").get() },
-    { p: "meridian-owner", c: 1278, w: 0, v: 418, d: "Past 90 days", s: "browser" });
+    { p: "meridian-owner", c: 2315, w: 0, v: 197, d: "Past 90 days", s: "browser" });
   assert.deepEqual(db.prepare("SELECT pending p, extension_version v FROM account_reads").all().map(r => ({ ...r })), [{ p: 8, v: "1.4.0" }, { p: 0, v: "1.4.0" }], "each stored read is kept, refused ones are not");
   for (const change of [{ profile: "a/b" }, { profile: "" }, { profile: 1 }, { profile_after: "someone-else" }, { profile_after: undefined }, { connections: -1 }, { connections: 1.2 }, { pending: "8" }, { pending: undefined }, { profile_views: null }, { period: "forever" }])
     assert.equal(readBrowserStats({ ...body, ...change }), null, JSON.stringify(change));

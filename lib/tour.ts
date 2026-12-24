@@ -54,22 +54,22 @@ const TOURS: Record<TourPage, DriveStep[]> = {
     {
       element: '[data-tour="nav-settings"]',
       popover: {
-        title: "First: connect a LinkedIn account",
-        description: "Nothing else works until an account is authenticated in Settings → LinkedIn — that's the one true prerequisite before importing or running anything.",
+        title: "First: open Setup",
+        description: "Setup shows what is ready: this browser, your LinkedIn profile, the email finder and your mailbox. It says what to do about anything that is missing.",
       },
     },
     {
       element: '[data-tour="nav-lists"]',
       popover: {
         title: "Then: import a list",
-        description: "Paste a Sales Navigator search URL — that's how leads get into Linki.",
+        description: "Import a CSV file, or read a Sales Navigator list in your own browser with the Linki extension.",
       },
     },
     {
       element: '[data-tour="nav-workflows"]',
       popover: {
         title: "Then: build a campaign",
-        description: "Chain steps like visit, connect, message and email into a sequence, pick the list and account, and launch.",
+        description: "Put emails and waiting times in a sequence, pick the list and the mailbox, and launch. Nothing is sent before you launch.",
       },
     },
   ],
@@ -79,28 +79,28 @@ const TOURS: Record<TourPage, DriveStep[]> = {
       element: '[data-tour="lists-new"]',
       popover: {
         title: "Create a list",
-        description: "Paste a LinkedIn Sales Navigator search URL to scrape leads automatically.",
+        description: "A list holds the people you want to work with. Fill it from a CSV file or from a Sales Navigator list.",
       },
     },
     {
       element: '[data-tour="lists-new"]',
       popover: {
-        title: "Imports run in the background",
-        description: "A Sales Navigator import doesn't happen instantly — it's queued and scraped in small batches with human-like delays, specifically to avoid LinkedIn flagging the account.",
+        title: "Reading happens in your browser",
+        description: "The Linki extension reads a Sales Navigator list in a LinkedIn tab of your own browser, page by page. Keep the browser open until it is finished. If it stops, you can continue where it left off.",
       },
     },
     {
       element: '[data-tour="lists-jobs"]',
       popover: {
         title: "Import jobs",
-        description: "There's a shared daily import cap across every list (configurable in Settings → General) — a large list automatically spills into the next day. Track progress and cancel batches here.",
+        description: "Earlier imports, their progress and their results are kept here.",
       },
     },
     {
       element: '[data-tour="lists-new"]',
       popover: {
-        title: "A fresh import is intentionally thin",
-        description: "Newly imported leads only have basic data (name, title, company). Full profile and email enrichment happen later, automatically, right before a campaign actually needs them — you don't need to enrich everything up front.",
+        title: "Then find the addresses",
+        description: "An import brings the name, title, company and location. Open the list and choose Find emails to look for work addresses on the companies' websites.",
       },
     },
   ],
@@ -144,21 +144,21 @@ const TOURS: Record<TourPage, DriveStep[]> = {
       element: '[data-tour="workflows-new"]',
       popover: {
         title: "Build a campaign",
-        description: "A campaign chains steps — visit, connect, message, email — into a repeatable sequence, then runs it against a list of contacts through one LinkedIn account.",
+        description: "A campaign puts emails and waiting times in a sequence and works through a list of contacts.",
       },
     },
     {
       element: '[data-tour="workflows-new"]',
       popover: {
-        title: "LinkedIn and email run in parallel",
-        description: "LinkedIn steps and email steps are two independent tracks for the same contact. A reply on either channel stops that person's outreach on both — you don't need to manage them separately.",
+        title: "A reply stops the rest",
+        description: "When someone answers, the remaining steps for that person are not sent.",
       },
     },
     {
       element: '[data-tour="workflows-new"]',
       popover: {
-        title: "A LinkedIn account is always required",
-        description: "Even an email-only campaign needs one authenticated LinkedIn account selected — set that up first in Settings if you haven't.",
+        title: "What a campaign needs",
+        description: "An email campaign needs a tested mailbox. LinkedIn steps need automatic LinkedIn actions, which are off unless your administrator turned them on.",
       },
     },
     {
@@ -198,8 +198,8 @@ const TOURS: Record<TourPage, DriveStep[]> = {
     {
       element: '[data-tour="settings-tab-linkedin"]',
       popover: {
-        title: "Connect a LinkedIn account first",
-        description: "An account must be authenticated here before it can be used in any campaign — this is the single most important setup step in Linki.",
+        title: "LinkedIn accounts",
+        description: "The account that your lists and numbers belong to, with its daily limits and working hours.",
       },
     },
     {
@@ -212,8 +212,8 @@ const TOURS: Record<TourPage, DriveStep[]> = {
     {
       element: '[data-tour="settings-tab-integrations"]',
       popover: {
-        title: "Apollo enrichment",
-        description: "Add an Apollo API key here to enrich leads with verified emails, seniority, and company data.",
+        title: "Services",
+        description: "Every service behind Linki and whether it works now. Optional ones, such as Apollo, start when you add your own key.",
       },
     },
     {

@@ -141,6 +141,13 @@ export function latestEnrichment(db: DB, listId: string, userId: string): Enrich
 export interface Workers { store: LeadStore; find: OpenEnrich; reader: SiteReader; publicWebsite: (domain: string) => Promise<boolean>; pause?: (ms: number) => Promise<unknown>; now?: () => Date }
 
 const WEBSITE_DAYS = 30;
+/** People looked up at the same time. OpenEnrich answers at most three requests at once, and the screen needs one of them. */
+const AT_ONCE = 2;
+async function together(work: () => Promise<void>): Promise<void> {
+  const results = await Promise.allSettled(Array.from({ length: AT_ONCE }, work));
+  const failed = results.find(r => r.status === "rejected");
+  if (failed) throw failed.reason;
+}
 /** Finds the website of each person's company once, and keeps the answer for their colleagues. */
 async function findWebsites(db: DB, job: string, w: Workers): Promise<void> {
   const open = db.prepare(
@@ -149,14 +156,21 @@ async function findWebsites(db: DB, job: string, w: Workers): Promise<void> {
   const known = db.prepare("SELECT evidence FROM company_websites WHERE company_key = ? AND resolver = ? AND checked_at > ?");
   const keep = db.prepare("INSERT INTO company_websites (company_key, status, domain, evidence, resolver, checked_at) VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT(company_key) DO UPDATE SET status = excluded.status, domain = excluded.domain, evidence = excluded.evidence, resolver = excluded.resolver, checked_at = excluded.checked_at");
   const save = db.prepare("UPDATE enrichment_items SET website = ?, domain = COALESCE(?, '') WHERE job_id = ? AND target_id = ? AND website IS NULL");
+  // Colleagues share one search, so companies are what is worked on side by side.
+  const companies = new Map<string, typeof open>();
   for (const person of open) {
-    const company = `${plain(person.company ?? "").replace(/[^\p{L}\p{N}]+/gu, " ").trim()}|${plain(person.location ?? "").replace(/[^\p{L}\p{N}]+/gu, " ").trim()}`;
+    const key = `${plain(person.company ?? "").replace(/[^\p{L}\p{N}]+/gu, " ").trim()}|${plain(person.location ?? "").replace(/[^\p{L}\p{N}]+/gu, " ").trim()}`;
+    companies.set(key, [...companies.get(key) ?? [], person]);
+  }
+  const queue = [...companies];
+  await together(async () => { for (let next; (next = queue.shift());) {
+    const [company, people] = next, person = people[0];
     const since = new Date((w.now?.() ?? new Date()).getTime() - WEBSITE_DAYS * 86_400_000).toISOString();
     const earlier = known.get(company, RESOLVER, since) as { evidence: string } | undefined;
     const answer = earlier ? JSON.parse(earlier.evidence) as Resolved : await resolveCompany(person.company, person.location, w);
     if (!earlier && person.company) keep.run(company, answer.status, answer.domain, JSON.stringify(answer), RESOLVER, answer.checked_at);
-    save.run(JSON.stringify(answer), answer.domain, job, person.target_id);
-  }
+    for (const colleague of people) save.run(JSON.stringify(answer), answer.domain, job, colleague.target_id);
+  } });
 }
 
 async function lookUp(item: Claimed, website: Resolved | null, w: Workers): Promise<Evidence> {
@@ -203,18 +217,29 @@ async function carry(db: DB, id: string, w: Workers): Promise<void> {
   const website = db.prepare("SELECT website FROM enrichment_items WHERE job_id = ? AND first_name = ? AND last_name = ? AND domain = ? LIMIT 1");
   const remote = await w.store.open(id, people);
   db.prepare("UPDATE enrichment_jobs SET status = 'running', remote_id = ?, error = NULL WHERE id = ?").run(remote, id);
-  // A failed lookup waits 15, then 30 seconds. An abandoned one is free again after its three-minute lease.
-  for (let idle = 0; idle < 60 && !await w.store.finished(remote);) {
-    const [item] = await w.store.claim(remote);
-    if (!item) { idle++; await pause(5_000); continue; }
-    idle = 0;
+  const work = async (item: Claimed) => {
     let evidence: Evidence | null = null;
     try {
       const found = website.get(id, item.first_name, item.last_name, item.domain ?? "") as { website: string | null } | undefined;
       evidence = await lookUp(item, found?.website ? JSON.parse(found.website) as Resolved : null, w);
     } catch { await w.store.retry(remote, item, "lookup_failed"); }
     if (evidence) await w.store.finish(remote, item, evidence);
+  };
+  const active = new Set<Promise<void>>(), failed: unknown[] = [];
+  // A failed lookup waits 15, then 30 seconds. An abandoned one is free again after its three-minute lease.
+  for (let idle = 0; idle < 60 && !failed.length;) {
+    while (active.size < AT_ONCE) {
+      const [item] = await w.store.claim(remote);
+      if (!item) break;
+      const task: Promise<void> = work(item).catch(error => { failed.push(error); }).finally(() => active.delete(task));
+      active.add(task);
+    }
+    if (active.size) { idle = 0; await Promise.race(active); }
+    else if (await w.store.finished(remote)) break;
+    else { idle++; await pause(5_000); }
   }
+  await Promise.all(active);
+  if (failed.length) throw failed[0];
   if (!await w.store.finished(remote)) throw new Error("not_finished");
   copyResults(db, id, await w.store.results(remote));
 }

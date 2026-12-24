@@ -59,9 +59,9 @@ try {
     const late = content => html(`<main hidden>${content}</main><script>setTimeout(() => { document.querySelector("main").hidden = false }, 4000)</script>`);
     await ctx.route("**/*", route => {
       const path = new URL(route.request().url()).pathname;
-      return route.fulfill(path.includes("connections") ? late("<h1>1,278 connections</h1>")
+      return route.fulfill(path.includes("connections") ? late("<h1>2,315 connections</h1>")
         : path.includes("sent") ? late(`<button>${people}</button><span>Sent 2 months ago</span>`)
-          : late("<section><p>418</p><p>Profile viewers</p><p>24%</p></section>"));
+          : late("<section><p>197</p><p>Profile viewers</p><p>24%</p></section>"));
     });
     return scrapeLinkedInStats(await ctx.newPage());
   };
@@ -74,7 +74,7 @@ try {
       .map(([mode, reason]) => assert.rejects(run(mode), error => reason.test(error.message) && !/re-authentication/.test(error.message))),
   ]);
   for (const result of arrived.slice(0, 3)) assert.equal(result.profiles.length, 25);
-  for (const result of [statsNew, statsOld]) assert.deepEqual(await result, { connections: 1278, pending: 8, profile_views: 418 });
+  for (const result of [statsNew, statsOld]) assert.deepEqual(await result, { connections: 2315, pending: 8, profile_views: 197 });
   assert.equal(ok.knownTotal, 25); assert.equal(ok.exhausted, true);
   assert.equal(ok.profiles.length, 25, "duplicate lead dropped");
   assert.deepEqual(pages, [[1, 25]]);

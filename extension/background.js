@@ -229,7 +229,7 @@ function readCounter(selector, pattern) {
   const texts = [...document.querySelectorAll(selector)].map(node => (node.innerText ?? "").trim());
   const text = texts.find(line => line.length < 100 && wanted.test(line));
   const digits = text ? wanted.exec(text)[1] : "";
-  // Only a complete number counts: 1278 or 1,278, never 1.2K, 500+ or 1,2.
+  // Only a complete number counts: 2315 or 2,315, never 1.2K, 500+ or 1,2.
   const value = /^(\d+|\d{1,3}(,\d{3})+)$/.test(digits) ? Number.parseInt(digits.replace(/,/g, ""), 10) : null;
   return { path: location.pathname, value, period: texts.find(line => /^Past \d{1,3} days$/.test(line)) ?? null };
 }

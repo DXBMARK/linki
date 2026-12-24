@@ -41,11 +41,11 @@ const listPage = (page, total, degree) => {
 const forward = (path, ms) => html(`<main>Fixture</main><script>setTimeout(() => location.replace("${path}"), ${ms})</script>`);
 
 const counters = {
-  "/mynetwork/invite-connect/connections/": "<h1>1,278 connections</h1>",
+  "/mynetwork/invite-connect/connections/": "<h1>2,315 connections</h1>",
   "/mynetwork/invitation-manager/sent/": "<button>People 8</button>",
-  "/analytics/profile-views/": "<div><p>418</p><p>Profile viewers</p></div><button>Past 90 days</button>",
+  "/analytics/profile-views/": "<div><p>197</p><p>Profile viewers</p></div><button>Past 90 days</button>",
 };
-export const STATS = { connections: 1278, pending: 8, profile_views: 418 };
+export const STATS = { connections: 2315, pending: 8, profile_views: 197 };
 
 /** appPort: a running Linki that answers for the Linki host instead of the empty fixture page. */
 /** agree: whether the person turns the extension on after it is installed. */
@@ -91,7 +91,10 @@ export async function browserWith({ total, signIn = "ready", appPort, profile = 
   const welcomeUrl = new URL("/welcome.html", context.serviceWorkers()[0].url()).href;
   const welcomePages = () => context.pages().filter(page => page.url() === welcomeUrl);
   if (agree) {
-    const welcome = await context.newPage(); await welcome.goto(welcomeUrl);
+    // The extension opens this page by itself once, and may do so in the very tab that is opening it here.
+    const welcome = await context.newPage();
+    await welcome.goto(welcomeUrl).catch(error => { if (!error.message.includes(`interrupted by another navigation to "${welcomeUrl}"`)) throw error; });
+    await welcome.waitForURL(welcomeUrl);
     await welcome.getByRole("button", { name: "Agree and turn on" }).click(); await welcome.getByText("The extension is on.").waitFor();
     for (const page of welcomePages()) await page.close();
   }
