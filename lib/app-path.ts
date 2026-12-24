@@ -8,7 +8,8 @@ export function linkiPath(path: `/${string}`): string {
 }
 
 export function linkiFetch(path: `/api/${string}`, init?: RequestInit): Promise<Response> {
-  return fetch(linkiPath(path), init);
+  // Without a filter a query is empty, and an address that ends in "?" is another address to some proxies.
+  return fetch(linkiPath(path.replace(/\?$/, "") as typeof path), init);
 }
 
 // An informational UI hint only. The server independently checks all permissions.
