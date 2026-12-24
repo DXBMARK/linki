@@ -50,16 +50,17 @@ export async function publicWebsite(domain: string): Promise<boolean> {
 }
 
 export type FinderAnswer = "up" | "down" | "unknown";
-/** Asks the service for its own state. It looks nobody up and costs nothing. An answer that is not a clear yes or no is unknown. */
+/** Hands the service an empty list of addresses, the smallest question its private entry accepts: it lets only the three working
+ *  requests in, not the status page. Nobody is looked up. An answer that is not a clear yes or no is unknown. */
 export function finderAnswers(options: { url: string; token: string; timeoutMs?: number }): Promise<FinderAnswer> {
   const base = new URL(options.url);
   return new Promise(resolve => {
     const request = http.request({
-      hostname: base.hostname, port: base.port || 80, path: "/api/status", method: "GET", signal: AbortSignal.timeout(options.timeoutMs ?? 3_000),
-      headers: { Host: "native-openenrich.internal", Authorization: `Bearer ${options.token}` },
+      hostname: base.hostname, port: base.port || 80, path: "/api/verify", method: "POST", signal: AbortSignal.timeout(options.timeoutMs ?? 3_000),
+      headers: { Host: "native-openenrich.internal", Authorization: `Bearer ${options.token}`, "Content-Type": "application/json", "Content-Length": 2 },
     }, response => { response.resume(); const code = response.statusCode ?? 0; resolve(code === 200 ? "up" : code >= 500 ? "down" : "unknown"); });
     request.on("error", () => resolve("down"));
-    request.end();
+    request.end("{}");
   });
 }
 
