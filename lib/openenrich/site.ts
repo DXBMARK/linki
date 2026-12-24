@@ -9,7 +9,7 @@ import { plain } from "./evidence.ts";
 // It follows robots.txt, stays on the website, and gives up early. What it reads is kept in memory for half an hour and never
 // stored: only the address and the page of the person who was asked for leave this file.
 
-export const READER = "site-reader 1";
+export const READER = "site-reader 2";
 const MAX_BYTES = 1_000_000, PAGE_MS = 8_000, SITE_MS = 45_000, MAX_PAGES = 8, KEEP_MS = 30 * 60_000, KEEP_SITES = 50;
 const AGENT = "Mozilla/5.0 (compatible; LinkiSiteReader/1.0)";
 const HINT = /team|people|about|contact|staff|leader|management|founder|meet|press|media|our-|who-we/i;
@@ -135,17 +135,32 @@ export interface Reading { domain: string; pages: Page[]; requests: number; cach
 export interface SiteReader { home(domain: string): Promise<{ page: Page; domain: string } | null>; read(domain: string, lastName?: string): Promise<Reading> }
 
 const host = (url: string) => new URL(url).hostname.toLowerCase().replace(/^www\./, "");
-/** The paths robots.txt closes for everybody. */
-export function closedPaths(robots: string): string[] {
-  const closed: string[] = []; let everybody = false, naming = false;
+export interface Rule { open: boolean; path: string }
+/** What robots.txt says to everybody. */
+export function robotRules(robots: string): Rule[] {
+  const rules: Rule[] = []; let everybody = false, naming = false;
+  if (/<html/i.test(robots.slice(0, 500))) return rules;
   for (const raw of robots.split("\n").slice(0, 2_000)) {
     const line = raw.split("#")[0], at = line.indexOf(":");
     if (at < 0) continue;
     const field = line.slice(0, at).trim().toLowerCase(), value = line.slice(at + 1).trim();
     if (field === "user-agent") { everybody = (naming && everybody) || value === "*"; naming = true; }
-    else { naming = false; if (everybody && field === "disallow" && value) closed.push(value.split("*")[0]); }
+    else { naming = false; if (everybody && value && (field === "disallow" || field === "allow")) rules.push({ open: field === "allow", path: value.slice(0, 500) }); }
   }
-  return closed.filter(Boolean);
+  return rules;
+}
+/** "*" stands for anything and "$" at the end for the end of the address. Otherwise a rule covers whatever starts with it. */
+function covers(rule: string, path: string): boolean {
+  const ends = rule.endsWith("$"), parts = (ends ? rule.slice(0, -1) : rule).split("*"), last = parts.length - 1;
+  if (!path.startsWith(parts[0])) return false;
+  let at = parts[0].length;
+  for (const part of parts.slice(1, ends ? -1 : undefined)) { const found = path.indexOf(part, at); if (found < 0) return false; at = found + part.length; }
+  return !ends || (last === 0 ? path.length === at : path.length - parts[last].length >= at && path.endsWith(parts[last]));
+}
+/** The longest rule that covers an address decides, and between two of the same length the one that opens it. */
+export function mayRead(rules: Rule[], path: string): boolean {
+  const [first] = rules.filter(r => covers(r.path, path)).sort((a, b) => b.path.length - a.path.length || Number(b.open) - Number(a.open));
+  return first?.open ?? true;
 }
 
 export function siteReader(get: Get = getPage, now: () => number = Date.now): SiteReader {
@@ -155,7 +170,7 @@ export function siteReader(get: Get = getPage, now: () => number = Date.now): Si
     /** The front page of a name that may lead elsewhere, with the website it ends on. */
     async home(domain) {
       const robots = await get(`https://${domain}/robots.txt`, null);
-      if (robots && !/<html/i.test(robots.html.slice(0, 500)) && closedPaths(robots.html).includes("/")) return null;
+      if (robots && !mayRead(robotRules(robots.html), "/")) return null;
       const answer = await front(domain, null);
       return answer && { page: parsePage(answer.url, answer.html), domain: host(answer.url) };
     },
@@ -166,8 +181,8 @@ export function siteReader(get: Get = getPage, now: () => number = Date.now): Si
       const began = now(), onSite = (h: string) => h === domain || h.endsWith("." + domain), pages: Page[] = [];
       let requests = 0;
       const ask: typeof get = (url, rule) => { requests++; return get(url, rule); };
-      const robots = await ask(`https://${domain}/robots.txt`, onSite), closed = robots && !/<html/i.test(robots.html.slice(0, 500)) ? closedPaths(robots.html) : [];
-      const allowed = (url: string) => { const { pathname, hostname } = new URL(url); return onSite(hostname) && !closed.some(p => pathname.startsWith(p)) && !/\.(?:pdf|jpe?g|png|webp|gif|zip|docx?|mp4)$/i.test(pathname); };
+      const robots = await ask(`https://${domain}/robots.txt`, onSite), rules = robots ? robotRules(robots.html) : [];
+      const allowed = (url: string) => { const { pathname, search, hostname } = new URL(url); return onSite(hostname) && mayRead(rules, pathname + search) && !/\.(?:pdf|jpe?g|png|webp|gif|zip|docx?|mp4)$/i.test(pathname); };
       const answer = allowed(`https://${domain}/`) ? (requests++, await front(domain, onSite)) : null, seen = new Set<string>();
       const add = (page: Answer) => { seen.add(page.url); pages.push(parsePage(page.url, page.html)); };
       if (answer) add(answer);
