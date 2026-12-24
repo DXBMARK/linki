@@ -2,7 +2,8 @@
 // It reads nothing on LinkedIn, starts nothing by itself and keeps nothing.
 const manifest = chrome.runtime.getManifest();
 const reads = Boolean(manifest.content_scripts); // the companion edition has no part that reads LinkedIn
-const LINKI = new URL("leadops/linki", manifest.host_permissions.find(host => !host.includes("linkedin.com")).replace("*", "")).href;
+// The one address in the manifest that is not LinkedIn. Each ends in "/*".
+const LINKI = manifest.host_permissions.map(match => new URL(match.slice(0, -1))).find(({ hostname }) => !hostname.endsWith(".linkedin.com")).href + "leadops/linki";
 const find = id => document.getElementById(id);
 const make = (tag, props = {}, ...children) => { const node = Object.assign(document.createElement(tag), props); node.append(...children); return node; };
 const when = utc => new Date(utc.replace(" ", "T") + "Z").toLocaleString("en-GB", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
