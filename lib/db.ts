@@ -537,8 +537,13 @@ function runMigrations(db: Database.Database) {
       error TEXT,
       started_at TEXT NOT NULL DEFAULT (datetime('now')),
       updated_at TEXT NOT NULL DEFAULT (datetime('now')),
-      finished_at TEXT
+      finished_at TEXT,
+      extension_version TEXT,
+      app_revision TEXT
     )`,
+    // Which extension and which Linki did the work. Jobs from before these columns stay empty: unknown, not guessed.
+    "ALTER TABLE browser_jobs ADD COLUMN extension_version TEXT",
+    "ALTER TABLE browser_jobs ADD COLUMN app_revision TEXT",
     "CREATE INDEX IF NOT EXISTS idx_browser_jobs_list ON browser_jobs(list_id, started_at)",
     `CREATE TABLE IF NOT EXISTS browser_job_batches (
       job_id TEXT NOT NULL REFERENCES browser_jobs(id) ON DELETE CASCADE,
@@ -548,8 +553,21 @@ function runMigrations(db: Database.Database) {
       applied_at TEXT,
       added INTEGER NOT NULL DEFAULT 0, matched INTEGER NOT NULL DEFAULT 0, changed INTEGER NOT NULL DEFAULT 0, unchanged INTEGER NOT NULL DEFAULT 0,
       unknown INTEGER NOT NULL DEFAULT 0, skipped INTEGER NOT NULL DEFAULT 0, accepted INTEGER NOT NULL DEFAULT 0,
+      first_seen INTEGER NOT NULL DEFAULT 0,
       PRIMARY KEY (job_id, page)
     )`,
+    "ALTER TABLE browser_job_batches ADD COLUMN first_seen INTEGER NOT NULL DEFAULT 0",
+    // Every time the numbers of a LinkedIn account were read, with who read them and what LinkedIn showed.
+    `CREATE TABLE IF NOT EXISTS account_reads (
+      id TEXT PRIMARY KEY,
+      account_id TEXT NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
+      user_id TEXT NOT NULL,
+      connections INTEGER NOT NULL, pending INTEGER NOT NULL, profile_views INTEGER NOT NULL, period TEXT,
+      extension_version TEXT,
+      app_revision TEXT,
+      read_at TEXT NOT NULL DEFAULT (datetime('now'))
+    )`,
+    "CREATE INDEX IF NOT EXISTS idx_account_reads_account ON account_reads(account_id, read_at)",
     `CREATE TABLE IF NOT EXISTS browser_job_leads (
       job_id TEXT NOT NULL REFERENCES browser_jobs(id) ON DELETE CASCADE,
       lead_key TEXT NOT NULL,

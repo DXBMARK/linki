@@ -7,7 +7,7 @@ import { useEffect, useRef, useState } from "react";
 import type { IconType } from "react-icons";
 import {
   RiArrowUpCircleLine, RiBarChartBoxLine, RiBuildingLine, RiCheckboxCircleLine, RiCompassLine, RiContactsLine,
-  RiEmotionHappyLine, RiFileList3Line, RiFileTextLine, RiFlowChart, RiInboxLine, RiLayoutGridLine, RiListCheck2,
+  RiEmotionHappyLine, RiFileList3Line, RiFileTextLine, RiFlowChart, RiHistoryLine, RiInboxLine, RiLayoutGridLine, RiListCheck2,
   RiLogoutBoxLine, RiMailCheckLine, RiMenuLine, RiPhoneLine, RiPlayCircleLine, RiQuestionLine, RiUserSettingsLine,
 } from "react-icons/ri";
 import { pathToTourPage, replayPageTour } from "@/lib/tour";
@@ -36,6 +36,7 @@ const CALLS: NavItem[] = [
 // Only exists in the commercial build (ee/).
 const TODOS: NavItem = { href: "/todos", label: "Todos", icon: RiCheckboxCircleLine, tour: "nav-todos" };
 const MANAGE: NavItem[] = [
+  { href: "/activity", label: "Activity", icon: RiHistoryLine, tour: "nav-activity" },
   { href: "/setup", label: "Setup", icon: RiListCheck2, tour: "nav-setup" },
   { href: "/settings", label: "Settings", icon: RiUserSettingsLine, tour: "nav-settings" },
 ];

@@ -67,6 +67,7 @@ export function describeJob(job: JobReport): string {
   const parts = job.kind === "import"
     ? [`${number(job.added)} added`, `${number(job.matched - job.added)} already in this list`]
     : [`${number(job.matched)} matched`, `${number(job.skipped)} not in this list`];
+  if (job.first_seen) parts.push(`${number(job.first_seen)} connection status recorded for the first time`);
   parts.push(`${number(job.changed)} connection status changed`, `${number(job.unchanged)} unchanged`);
   if (job.unknown) parts.push(`${number(job.unknown)} without a connection status`);
   if (job.accepted) parts.push(`${number(job.accepted)} accepted your invitation`);

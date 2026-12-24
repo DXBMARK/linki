@@ -2,6 +2,7 @@ import { linkiFetch, linkiPath } from "@/lib/app-path";
 import { useLinkedInAutomation } from "@/lib/use-linkedin-automation";
 import { useLinkiExtension } from "@/lib/use-browser-import";
 import { leadListUrl } from "@/lib/linkedin/browser-leads";
+import LinkAccount from "@/components/lists/LinkAccount";
 import { BrowserJobCards, describeJob, useListReads } from "@/components/lists/BrowserJob";
 import { EnrichDialog, EnrichmentCard, useEnrichment } from "@/components/lists/Enrichment";
 import { pilotMode } from "@/lib/pilot";
@@ -707,6 +708,7 @@ export default function ListDetailPage({
         </div>
       )}
 
+      {source.url && !source.accountId && <LinkAccount listId={initialList.id} onLinked={refreshList} />}
       <BrowserJobCards reads={reads} canStart={canRead} onContinue={(job) => runRead(job.kind, job.url, job.account_id)} />
       <EnrichmentCard enrichment={enrichment} />
 
