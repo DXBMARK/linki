@@ -710,7 +710,7 @@ export default function ListDetailPage({
 
       {source.url && !source.accountId && <LinkAccount listId={initialList.id} onLinked={refreshList} />}
       <BrowserJobCards reads={reads} canStart={canRead} onContinue={(job) => runRead(job.kind, job.url, job.account_id)} />
-      <EnrichmentCard enrichment={enrichment} />
+      <EnrichmentCard enrichment={enrichment} onAgain={setEnrichIds} />
 
       {/* Import progress banner */}
       {/* Plan banner — shown whenever a list is being imported in batches over days */}

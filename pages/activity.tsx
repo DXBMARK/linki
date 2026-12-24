@@ -95,6 +95,7 @@ export default function ActivityPage() {
                         <div><dt className="inline">Reference: </dt><dd className="inline text-base-content font-mono break-all">{item.id}</dd></div>
                       </dl>
                       {item.gaps.length > 0 && <p className="text-xs text-base-content/70">Not recorded at the time: {item.gaps.join(", ")}.</p>}
+                      {item.kind === "email_lookup" && item.status === "done" && <a className="link link-primary text-sm mr-4" href={linkiPath(`/api/enrichment/${item.id}/export?format=csv`)} download>Download the results</a>}
                       {item.list && <Link className="link link-primary text-sm" href={`/lists/${item.list.id}`}>Open the list</Link>}
                     </div>
                   )}

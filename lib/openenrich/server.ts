@@ -3,6 +3,7 @@ import { Pool } from "pg";
 import { pilotMode } from "@/lib/pilot";
 import { openEnrich, publicWebsite } from "./client.ts";
 import { runEnrichment, type Scope, type Workers } from "./jobs.ts";
+import { siteReader, type SiteReader } from "./site.ts";
 import { leadStore, type Database } from "./store.ts";
 
 // Server-only. Reads the connection from the environment. Nothing here is ever sent to a browser.
@@ -24,7 +25,8 @@ export function enrichmentScope(): Scope {
   return { approved: approved.length === PILOT_CONTACTS ? approved : [], max: PILOT_CONTACTS };
 }
 
-const shared = globalThis as { linkiLeadsPool?: Pool };
+// The reader keeps a website for a few minutes, so colleagues are looked up without asking for the same pages again.
+const shared = globalThis as { linkiLeadsPool?: Pool; linkiSiteReader?: SiteReader };
 function database(): Database {
   const s = settings()!;
   if (!shared.linkiLeadsPool) {
@@ -50,7 +52,7 @@ function database(): Database {
 
 function workers(): Workers | null {
   const s = settings();
-  return s && { store: leadStore(database(), s.project), find: openEnrich({ url: s.url, token: s.token }), publicWebsite };
+  return s && { store: leadStore(database(), s.project), find: openEnrich({ url: s.url, token: s.token }), reader: (shared.linkiSiteReader ??= siteReader()), publicWebsite };
 }
 /** Starts or continues the work in the background. The request that asked for it does not wait. */
 export function carryOn(db: DatabaseType.Database, id: string): void {

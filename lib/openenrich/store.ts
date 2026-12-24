@@ -7,7 +7,7 @@ import type { Evidence, Outcome } from "./evidence.ts";
 export interface Sql { query(sql: string, values?: unknown[]): Promise<{ rows: Record<string, unknown>[] }> }
 export interface Database extends Sql { transaction<T>(work: (sql: Sql) => Promise<T>): Promise<T> }
 export interface Person { target_id: string; first_name: string; last_name: string; company: string | null; title: string | null; domain: string }
-export interface Claimed extends Omit<Person, "target_id" | "title"> { item_id: string; lease_token: string }
+export interface Claimed extends Omit<Person, "target_id" | "title" | "domain"> { domain: string | null; item_id: string; lease_token: string }
 export interface Result { target_id: string; outcome: Outcome; email: string | null; evidence: Evidence | null; verified_at: string | null }
 
 const sha = (value: unknown) => createHash("sha256").update(JSON.stringify(value)).digest("hex");
@@ -27,7 +27,7 @@ export function leadStore(db: Database, project: string) {
         for (const [i, p] of added ? people.entries() : []) {
           const profile = `linki:${p.target_id}:${sha([p.first_name, p.last_name, p.company, p.title, p.domain]).slice(0, 16)}`;
           await sql.query("INSERT INTO ne.leads(project_id,profile_key,first_name,last_name,company_name,company_domain,job_title) VALUES($1,$2,$3,$4,$5,$6,$7) ON CONFLICT(project_id,profile_key) DO NOTHING",
-            [project, profile, p.first_name, p.last_name, p.company?.slice(0, 250) ?? null, p.domain, p.title?.slice(0, 250) ?? null]);
+            [project, profile, p.first_name, p.last_name, p.company?.slice(0, 250) ?? null, p.domain || null, p.title?.slice(0, 250) ?? null]);
           await sql.query("INSERT INTO ne.lead_list_members(project_id,list_id,lead_id,source_row) SELECT $1,$2,id,$4 FROM ne.leads WHERE project_id=$1 AND profile_key=$3 ON CONFLICT DO NOTHING", [project, list.id, profile, i + 1]);
         }
         return String((await sql.query("SELECT ne.create_job($1::uuid,$2::uuid,$3::text,$4::int) AS id", [project, list.id, key, ATTEMPTS])).rows[0].id);

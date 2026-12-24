@@ -16,11 +16,11 @@ import { PGlite } from "@electric-sql/pglite";
 import { PGLiteSocketServer } from "@electric-sql/pglite-socket";
 
 const tmp = await mkdtemp(join(tmpdir(), "linki-enrichment-")), dbPath = join(tmp, "app.db");
-const port = 3974, pgPort = 3975, finderPort = 3976, root = process.env.LINKI_BASE_PATH ?? "/leadops/linki", base = `http://127.0.0.1:${port}${root}`; // the path the application was built for
+const port = 3974, pgPort = 3975, finderPort = 3976, sitePort = 3977, root = process.env.LINKI_BASE_PATH ?? "/leadops/linki", base = `http://127.0.0.1:${port}${root}`; // the path the application was built for
 const email = "operator@example.invalid", secondEmail = "second@example.invalid", password = randomBytes(24).toString("hex"), secret = randomBytes(32).toString("hex"), token = randomBytes(32).toString("hex");
 const PROJECT = "00000000-0000-4000-8000-00000000000a", ids = [1, 2, 3, 4].map(n => `00000000-0000-4000-8000-00000000010${n}`);
 const slow = Number(process.env.SLOW_MS ?? 1_500), lookups = [];
-let app, browser, sockets, finder, log = "", asked = 0, down = true;
+let app, browser, sockets, finder, sites, log = "", asked = 0, down = true;
 const pg = new PGlite();
 try {
   await pg.exec(await readFile(new URL("./fixtures/lead-intelligence.sql", import.meta.url), "utf8"));
@@ -38,13 +38,25 @@ try {
     res.end(`data: ${JSON.stringify({ type: "progress", row })}\n\ndata: ${JSON.stringify({ type: "done" })}\n\n`);
   });
   await new Promise(resolve => finder.listen(finderPort, "127.0.0.1", resolve));
+  const team = "<h1>Our team</h1><p>Ada Byrne</p><p>Investment Director</p><p>abyrne@acme.co.uk</p><p>Somebody Else</p><p>zoneil@acme.co.uk</p><footer>© Acme Estates Ltd, London. info@acme.co.uk</footer>";
+  sites = http.createServer((req, res) => {
+    const page = req.headers.host === "acmeestates.co.uk" && req.url === "/" ? null : ["acme.co.uk", "www.acme.co.uk"].includes(req.headers.host) ? { "/": '<title>Acme Estates | London</title><a href="/team">Team</a>', "/team": team }[req.url] : undefined;
+    if (page === null) return res.writeHead(301, { location: "https://www.acme.co.uk/" }).end();
+    res.writeHead(page ? 200 : 404, { "content-type": "text/html" }).end(page ?? "");
+  });
+  await new Promise(resolve => sites.listen(sitePort, "127.0.0.1", resolve));
 
   const seed = new Database(dbPath);
   seed.exec("CREATE TABLE users (id TEXT PRIMARY KEY, email TEXT NOT NULL UNIQUE, password_hash TEXT NOT NULL, created_at TEXT DEFAULT (datetime('now')))");
   [email, secondEmail].forEach((user, i) => seed.prepare("INSERT INTO users(id,email,password_hash) VALUES(?,?,?)").run(`user-${i}`, user, bcrypt.hashSync(password, 10)));
   seed.close();
   // No name is resolved outside this machine: every website "is" a public address.
-  const dns = join(tmp, "dns.cjs"); await writeFile(dns, "require('node:dns/promises').lookup = async () => [{ address: '93.184.216.34', family: 4 }];");
+  const dns = join(tmp, "dns.cjs"); await writeFile(dns, `require('node:dns/promises').lookup = async name => { if (/^(?:www\\.)?(?:acme|old-name|acmeestates)\\.co\\.uk$/.test(name)) return [{ address: '93.184.216.34', family: 4 }]; throw Object.assign(new Error('no such name'), { code: 'ENOTFOUND' }); };
+    // Company websites are answered by the fixture. Nothing leaves this machine.
+    const http = require('node:http'), https = require('node:https'), real = http.request, outside = url => url instanceof URL && url.hostname !== '127.0.0.1';
+    const local = (url, options, done) => real({ hostname: '127.0.0.1', port: ${sitePort}, path: url.pathname, headers: { host: url.hostname }, signal: options.signal }, done);
+    https.request = (url, options, done) => { if (outside(url)) return local(url, options, done); throw new Error('no outside connections in this test'); };
+    http.request = (url, options, done) => outside(url) ? local(url, options, done) : real(url, options, done);`);
   app = spawn(process.execPath, ["--require", dns, "node_modules/next/dist/bin/next", "start", "--hostname", "127.0.0.1", "--port", String(port)], {
     env: { PATH: process.env.PATH, HOME: process.env.HOME, NODE_ENV: "production", NODE_OPTIONS: `--require ${dns}`, LINKI_BASE_PATH: root, LINKI_DEPLOYMENT_PROFILE: "normal", LINKI_PILOT: "enabled", LINKI_LINKEDIN_AUTOMATION: "enabled", LINKI_DB_PATH: dbPath, NEXTAUTH_URL: base + "/api/auth", NEXTAUTH_SECRET: secret, NEXT_TELEMETRY_DISABLED: "1", APP_VERSION: "dev",
       LINKI_OPENENRICH_URL: `http://127.0.0.1:${finderPort}`, LINKI_OPENENRICH_TOKEN: token, LINKI_LEADS_DB_HOST: "127.0.0.1", PGPORT: String(pgPort), LINKI_LEADS_DB_NAME: "postgres", LINKI_LEADS_DB_USER: "postgres", LINKI_LEADS_DB_PASSWORD: "fixture", LINKI_LEADS_PROJECT: PROJECT, LINKI_ENRICH_APPROVED: ids.slice(0, 3).join(",") },
@@ -72,7 +84,7 @@ try {
   const db = new Database(dbPath);
   db.prepare("INSERT INTO lists (id, name) VALUES ('uk', 'UK investors (demo)')").run();
   [["Ada Byrne", "Investment Director", "Acme Estates Ltd"], ["Zoë O'Neil", "=1+1", "Acme Estates Ltd"], ["Omar Haddad", "Partner", "Northwind Capital"], ["Lee Fourth", "Broker", "Acme Estates Ltd"]].forEach(([name, title, company], i) => {
-    db.prepare("INSERT INTO targets (id, linkedin_url, full_name, title, company) VALUES (?, ?, ?, ?, ?)").run(ids[i], `https://www.linkedin.com/in/demo-${i}`, name, title, company); db.prepare("INSERT INTO list_targets (list_id, target_id) VALUES ('uk', ?)").run(ids[i]);
+    db.prepare("INSERT INTO targets (id, linkedin_url, full_name, title, company, location) VALUES (?, ?, ?, ?, ?, 'London, England, United Kingdom')").run(ids[i], `https://www.linkedin.com/in/demo-${i}`, name, title, company); db.prepare("INSERT INTO list_targets (list_id, target_id) VALUES ('uk', ?)").run(ids[i]);
   });
 
   await page.goto(base + "/setup"); await page.getByText("This pilot covers 3 approved contacts.").waitFor();
@@ -90,8 +102,8 @@ try {
   await page.getByRole("dialog").getByText("Ada Byrne").waitFor(); assert.equal(await page.getByRole("dialog").getByText("Lee Fourth").count(), 0);
   await page.waitForURL(url => url.pathname.endsWith("/lists/uk") && url.search === "");
   const websites = page.getByRole("dialog").getByLabel("Company website"); await websites.nth(2).waitFor(); assert.equal(await websites.count(), 3);
-  assert.equal(await page.getByText("Enter the company's website.").count(), 3);
-  for (let i = 0; i < 3; i++) await websites.nth(i).fill(i ? "acme.co.uk" : "https://www.old-name.co.uk/team");
+  assert.equal(await page.getByText("Linki looks for it when empty").count(), 3); assert.ok(await page.getByRole("button", { name: "Find 3 addresses" }).isEnabled(), "a website is not needed to start");
+  await websites.nth(0).fill("https://www.old-name.co.uk/team"); await websites.nth(1).fill("");
   await page.getByRole("dialog").getByText("Nobody is contacted").click(); await page.getByRole("button", { name: "Find 3 addresses" }).waitFor();
   await websites.nth(0).fill("https://www.acme.co.uk/team"); // corrected after the check: the correction is what counts
   await shot("dialog");
@@ -104,10 +116,13 @@ try {
   const asking = performance.now(), during = await call(page, `/enrichment/${first}`); assert.equal(during.status, 200); assert.notEqual(during.body.job.status, "done", "still working"); assert.ok(performance.now() - asking < 2_000, "the status answers at once meanwhile");
   assert.equal(db.prepare("SELECT count(*) n FROM enrichment_jobs").get().n, 1); console.log(`ok a repeated start and a status request during a lookup of ${slow / 1000} s`);
   const card = page.getByRole("region", { name: "Email finder" });
-  await card.getByText("3 of 3 processed · 1 of 3 verified").waitFor({ timeout: 30_000 + slow });
+  await card.getByText("Email finder finished").waitFor({ timeout: 40_000 + slow });
+  assert.deepEqual((await card.locator("dl").first().locator("div").allInnerTexts()).map(t => t.replace(/\s+/g, " ").split(" ").sort().join(" ")), ["1 Confirmed emails work", "1 Needs review", "1 Candidates", "3 Checked", "0 No address found"].map(t => t.split(" ").sort().join(" ")).sort((a, b) => ["Checked", "Confirmed", "Candidates", "Needs", "No"].findIndex(k => a.includes(k)) - ["Checked", "Confirmed", "Candidates", "Needs", "No"].findIndex(k => b.includes(k))));
   const seen = async () => { await card.getByRole("listitem").nth(2).waitFor(); return (await card.getByRole("listitem").allInnerTexts()).map(t => t.replace(/\s+/g, " ")); };
   const shown = await seen();
-  assert.match(shown[0], /Ada Byrne.*Verified ada\.byrne@acme\.co\.uk/); assert.match(shown[1], /Zoë O'Neil.*Candidate, not verified zoneil@acme\.co\.uk/); assert.match(shown[2], /Omar Haddad.*Needs review The website acme\.co\.uk does not name Northwind Capital/);
+  assert.match(shown[0], /Ada Byrne.*Confirmed abyrne@acme\.co\.uk/); assert.match(shown[1], /Zoë O'Neil.*Acme Estates Ltd, acme\.co\.uk.*Candidate zoneil@acme\.co\.uk/, "the website was found from the company's name"); assert.match(shown[2], /Omar Haddad.*Needs review No website could be tied to Northwind Capital/);
+  await card.getByText("Evidence", { exact: true }).first().click(); await card.getByText("The website shows it is theirs").waitFor(); assert.equal(await card.getByRole("link", { name: "acme.co.uk/team" }).first().getAttribute("href"), "https://acme.co.uk/team"); await card.getByText("Investment Director", { exact: true }).waitFor();
+  await card.getByText("Evidence", { exact: true }).first().click();
   await page.reload(); assert.deepEqual(await seen(), shown, "the same after a reload");
   await shot("results");
   await page.getByRole("button", { name: "Find emails", exact: true }).click(); await page.getByText("Nobody in this list is waiting for a lookup.").waitFor();
@@ -119,10 +134,12 @@ try {
   const csv = Papa.parse((await file("csv")).toString("utf8").replace(/^\uFEFF/, "")).data;
   const sheet = [...(await file("xlsx")).toString("utf8").matchAll(/<row r="\d+">(.*?)<\/row>/g)].map(m => [...m[1].matchAll(/preserve">(.*?)<\/t>/g)].map(c => c[1]));
   assert.deepEqual(csv.map(r => r.map(c => c === "'=1+1" ? "=1+1" : c)), sheet, "CSV and XLSX agree"); assert.equal(csv[2][2], "'=1+1", "a formula stays text in CSV");
-  assert.deepEqual(csv.slice(1).map(r => [r[0], r[5], r[6], r[7]]), [["Ada", "Verified", "ada.byrne@acme.co.uk", ""], ["Zoë", "Candidate, not verified", "", "zoneil@acme.co.uk"], ["Omar", "Needs review", "", ""]]);
+  assert.deepEqual(csv.slice(1).map(r => [r[0], r[5], r[6], r[7]]), [["Ada", "Confirmed", "abyrne@acme.co.uk", ""], ["Zoë", "Candidate", "", "zoneil@acme.co.uk"], ["Omar", "Needs review", "", ""]]);
   const stored = (await pg.query("SELECT r.email, r.evidence->>'outcome' outcome FROM ne.enrichment_results r JOIN ne.job_items i ON i.id = r.item_id ORDER BY i.source_row")).rows;
-  assert.deepEqual(stored, [{ email: "ada.byrne@acme.co.uk", outcome: "verified" }, { email: null, outcome: "candidate" }, { email: null, outcome: "needs_review" }]);
-  assert.deepEqual(db.prepare("SELECT email, email_status FROM targets ORDER BY id").all().map(r => r.email), ["ada.byrne@acme.co.uk", null, null, null]);
+  assert.deepEqual(stored, [{ email: "abyrne@acme.co.uk", outcome: "verified" }, { email: null, outcome: "candidate" }, { email: null, outcome: "needs_review" }]);
+  assert.deepEqual(db.prepare("SELECT email, email_status FROM targets ORDER BY id").all().map(r => r.email), ["abyrne@acme.co.uk", null, null, null]);
+  // Looking again at who is still open: the same page shows it, and the first result stays in the activity.
+  await card.getByRole("button", { name: "Check 2 again" }).click(); await page.getByRole("dialog").getByText("Omar Haddad").waitFor(); assert.equal(await page.getByRole("dialog").getByText("Ada Byrne").count(), 0); await page.getByRole("dialog").getByRole("button", { name: "Cancel" }).click();
   assert.equal(new Set(lookups).size, lookups.length, "nobody was looked up twice"); assert.equal((await pg.query("SELECT count(*)::int n FROM ne.enrichment_results")).rows[0].n, 3);
   console.log("ok page, PostgreSQL, Linki, CSV and XLSX agree");
 
@@ -176,6 +193,6 @@ try {
     await Promise.race([exit, wait(3000)]);
     if (app.exitCode === null && app.signalCode === null) app.kill("SIGKILL");
   }
-  finder?.close(); finder?.closeAllConnections?.(); await sockets?.stop(); await pg.close();
+  for (const server of [finder, sites]) { server?.close(); server?.closeAllConnections?.(); } await sockets?.stop(); await pg.close();
   await rm(tmp, { recursive: true, force: true });
 }

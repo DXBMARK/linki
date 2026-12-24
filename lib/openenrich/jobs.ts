@@ -1,7 +1,9 @@
 import type DatabaseType from "better-sqlite3";
 import { randomUUID } from "node:crypto";
 import type { OpenEnrich } from "./client.ts";
-import { companyDomain, judge, personName, type Evidence, type Outcome } from "./evidence.ts";
+import { companyDomain, judge, personName, plain, type Evidence, type Outcome, type Reading } from "./evidence.ts";
+import { callsItself, RESOLVER, resolveCompany, type Resolved } from "./resolve.ts";
+import { findPerson, READER, type SiteReader } from "./site.ts";
 import type { Claimed, LeadStore, Person } from "./store.ts";
 
 // Linki keeps the selection and shows the outcome. The work itself is recorded in PostgreSQL.
@@ -10,9 +12,11 @@ import type { Claimed, LeadStore, Person } from "./store.ts";
 
 type DB = DatabaseType.Database;
 export type EnrichmentStatus = "queued" | "running" | "done" | "error";
-export interface EnrichmentItem { target_id: string; first_name: string; last_name: string; company: string | null; title: string | null; domain: string; outcome: Outcome | null; email: string | null; evidence: Evidence | null; verified_at: string | null }
+export interface EnrichmentItem { target_id: string; first_name: string; last_name: string; company: string | null; title: string | null; domain: string; outcome: Outcome | null; email: string | null; evidence: Evidence | null; verified_at: string | null;
+  /** A confirmed address that Linki already had and that differs from this result. It is kept. */
+  kept_email?: string | null }
 export interface EnrichmentJob { id: string; list_id: string; status: EnrichmentStatus; remote_id: string | null; error: string | null; started_at: string; finished_at: string | null; items: EnrichmentItem[] }
-export type Problem = "verified" | "not_approved" | "no_name" | "no_website" | "bad_website";
+export type Problem = "verified" | "not_approved" | "no_name" | "no_company" | "bad_website";
 export interface Preview { target_id: string; name: string; title: string | null; company: string | null; domain: string; problem: Problem | null }
 
 /** `approved` lists the only people the pilot may look up. Null means there is no such limit. */
@@ -44,13 +48,21 @@ export const ENRICHMENT_TABLES = [
     PRIMARY KEY (job_id, target_id)
   )`,
   "CREATE INDEX IF NOT EXISTS idx_enrichment_items_target ON enrichment_items(target_id)",
+  // How the website of a contact was found, when Linki looked for it. Kept per company, so colleagues share one answer.
+  "ALTER TABLE enrichment_items ADD COLUMN website TEXT",
+  `CREATE TABLE IF NOT EXISTS company_websites (
+    company_key TEXT PRIMARY KEY,
+    status TEXT NOT NULL CHECK(status IN ('found', 'ambiguous', 'not_found')),
+    domain TEXT, evidence TEXT NOT NULL, resolver TEXT NOT NULL,
+    checked_at TEXT NOT NULL
+  )`,
 ];
 
 interface Row { id: string; first_name: string | null; last_name: string | null; full_name: string | null; title: string | null; company: string | null; email: string | null; email_status: string | null; domain: string | null }
 const members = (db: DB, listId: string, ids: string[]) => {
   const read = db.prepare(
     `SELECT t.id, t.first_name, t.last_name, t.full_name, t.title, t.company, t.email, t.email_status,
-            COALESCE((SELECT i.domain FROM enrichment_items i JOIN enrichment_jobs j ON j.id = i.job_id WHERE i.target_id = t.id ORDER BY j.started_at DESC LIMIT 1), c.website, c.domain) domain
+            COALESCE((SELECT i.domain FROM enrichment_items i JOIN enrichment_jobs j ON j.id = i.job_id WHERE i.target_id = t.id AND i.domain <> '' ORDER BY j.started_at DESC LIMIT 1), c.website, c.domain) domain
      FROM targets t JOIN list_targets lt ON lt.target_id = t.id LEFT JOIN companies c ON c.id = t.company_id WHERE lt.list_id = ? AND t.id = ?`);
   return ids.map(id => read.get(listId, id) as Row | undefined);
 };
@@ -73,7 +85,7 @@ export function previewEnrichment(db: DB, listId: string, chosen: { id: string; 
     const r = row!, name = personName(r), typed = chosen[i].domain?.trim() ?? r.domain ?? "", domain = companyDomain(typed);
     const problem: Problem | null = r.email && r.email_status === "verified" ? "verified"
       : scope.approved && (!scope.approved.includes(r.id) || renamed(r.id, name)) ? "not_approved"
-      : !name ? "no_name" : !typed ? "no_website" : !domain ? "bad_website" : null;
+      : !name ? "no_name" : !typed ? (r.company?.trim() ? null : "no_company") : !domain ? "bad_website" : null;
     return { target_id: r.id, name: r.full_name ?? [r.first_name, r.last_name].filter(Boolean).join(" "), title: r.title, company: r.company, domain: domain ?? typed, problem };
   });
 }
@@ -115,7 +127,9 @@ export function readEnrichment(db: DB, id: string, userId: string): EnrichmentJo
   const job = db.prepare("SELECT * FROM enrichment_jobs WHERE id = ?").get(id) as (Omit<EnrichmentJob, "items"> & { user_id: string }) | undefined;
   // Another operator's job is reported the same way as one that does not exist.
   if (!job || job.user_id !== userId) throw new EnrichmentRefused(404, "This enrichment was not found.");
-  const items = db.prepare("SELECT target_id, first_name, last_name, company, title, domain, outcome, email, evidence, verified_at FROM enrichment_items WHERE job_id = ? ORDER BY rowid").all(id) as (Omit<EnrichmentItem, "evidence"> & { evidence: string | null })[];
+  const items = db.prepare(`SELECT i.target_id, i.first_name, i.last_name, i.company, i.title, i.domain, i.outcome, i.email, i.evidence, i.verified_at,
+            CASE WHEN t.email_status = 'verified' AND i.outcome IS NOT NULL AND t.email IS NOT COALESCE(i.email, json_extract(i.evidence, '$.candidate')) THEN t.email END kept_email
+     FROM enrichment_items i JOIN targets t ON t.id = i.target_id WHERE i.job_id = ? ORDER BY i.rowid`).all(id) as (Omit<EnrichmentItem, "evidence"> & { evidence: string | null })[];
   const { id: jobId, list_id, status, remote_id, error, started_at, finished_at } = job;
   return { id: jobId, list_id, status, remote_id, error, started_at, finished_at, items: items.map(i => ({ ...i, evidence: i.evidence ? JSON.parse(i.evidence) as Evidence : null })) };
 }
@@ -124,18 +138,44 @@ export function latestEnrichment(db: DB, listId: string, userId: string): Enrich
   return row ? readEnrichment(db, row.id, userId) : null;
 }
 
-export interface Workers { store: LeadStore; find: OpenEnrich; publicWebsite: (domain: string) => Promise<boolean>; pause?: (ms: number) => Promise<unknown>; now?: () => Date }
+export interface Workers { store: LeadStore; find: OpenEnrich; reader: SiteReader; publicWebsite: (domain: string) => Promise<boolean>; pause?: (ms: number) => Promise<unknown>; now?: () => Date }
 
-async function lookUp(item: Claimed, w: Workers): Promise<Evidence> {
-  const now = (w.now?.() ?? new Date()).toISOString();
-  const person = { first: item.first_name, last: item.last_name, company: item.company, domain: item.domain };
-  if (companyDomain(item.domain) !== item.domain || !await w.publicWebsite(item.domain)) {
-    return judge(person, { domain: item.domain, mx: [], hasWebsite: false }, null, now);
+const WEBSITE_DAYS = 30;
+/** Finds the website of each person's company once, and keeps the answer for their colleagues. */
+async function findWebsites(db: DB, job: string, w: Workers): Promise<void> {
+  const open = db.prepare(
+    `SELECT i.target_id, i.company, t.location FROM enrichment_items i JOIN targets t ON t.id = i.target_id WHERE i.job_id = ? AND i.domain = '' AND i.website IS NULL`
+  ).all(job) as { target_id: string; company: string | null; location: string | null }[];
+  const known = db.prepare("SELECT evidence FROM company_websites WHERE company_key = ? AND resolver = ? AND checked_at > ?");
+  const keep = db.prepare("INSERT INTO company_websites (company_key, status, domain, evidence, resolver, checked_at) VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT(company_key) DO UPDATE SET status = excluded.status, domain = excluded.domain, evidence = excluded.evidence, resolver = excluded.resolver, checked_at = excluded.checked_at");
+  const save = db.prepare("UPDATE enrichment_items SET website = ?, domain = COALESCE(?, '') WHERE job_id = ? AND target_id = ? AND website IS NULL");
+  for (const person of open) {
+    const company = `${plain(person.company ?? "").replace(/[^\p{L}\p{N}]+/gu, " ").trim()}|${plain(person.location ?? "").replace(/[^\p{L}\p{N}]+/gu, " ").trim()}`;
+    const since = new Date((w.now?.() ?? new Date()).getTime() - WEBSITE_DAYS * 86_400_000).toISOString();
+    const earlier = known.get(company, RESOLVER, since) as { evidence: string } | undefined;
+    const answer = earlier ? JSON.parse(earlier.evidence) as Resolved : await resolveCompany(person.company, person.location, w);
+    if (!earlier && person.company) keep.run(company, answer.status, answer.domain, JSON.stringify(answer), RESOLVER, answer.checked_at);
+    save.run(JSON.stringify(answer), answer.domain, job, person.target_id);
   }
-  const site = await w.find.company(item.domain);
+}
+
+async function lookUp(item: Claimed, website: Resolved | null, w: Workers): Promise<Evidence> {
+  const began = Date.now(), now = (w.now?.() ?? new Date()).toISOString(), domain = item.domain ?? "";
+  const person = { first: item.first_name, last: item.last_name, company: item.company, domain };
+  const reading: Reading = {
+    names_company: false, seen: [], named_on: null, mailbox: null, read_at: now, pages: 0, reused: false, requests: 0, took_ms: 0, reader: READER, resolver: website ? RESOLVER : null, found_by: website ? "linki" : "operator", tried: website?.tried ?? [],
+  };
+  const answer = (site: Parameters<typeof judge>[1], found: Parameters<typeof judge>[2]) => judge(person, site, found, now, { ...reading, took_ms: Date.now() - began });
+  const nowhere = { domain, mx: [], hasWebsite: false };
+  if (!domain || companyDomain(domain) !== domain || !await w.publicWebsite(domain)) return answer(nowhere, null);
+  const [site, read] = await Promise.all([w.find.company(domain), w.reader.read(domain, person.last)]);
+  Object.assign(reading, { names_company: !!person.company && read.pages.some(p => callsItself(p, person.company!)), pages: read.pages.length, reused: read.cached, requests: read.requests, read_at: read.read_at });
   // The person is looked up only when the website belongs to the right company.
-  const first = judge(person, site, null, now);
-  return first.outcome === "needs_review" ? first : judge(person, site, await w.find.find(person), now);
+  if (answer(site, null).outcome === "needs_review") return answer(site, null);
+  Object.assign(reading, findPerson(read, person));
+  // What the website itself shows settles it. Only otherwise is OpenEnrich asked for this person.
+  const shown = answer(site, null);
+  return shown.outcome === "verified" ? shown : answer(site, await w.find.find(person));
 }
 
 // Each API route is its own bundle, so what is running is kept on the process.
@@ -157,7 +197,10 @@ async function carry(db: DB, id: string, w: Workers): Promise<void> {
   const pause = w.pause ?? (ms => new Promise(resolve => setTimeout(resolve, ms)));
   const job = db.prepare("SELECT status FROM enrichment_jobs WHERE id = ?").get(id) as { status: EnrichmentStatus } | undefined;
   if (!job || job.status === "done") return;
+  db.prepare("UPDATE enrichment_jobs SET status = 'running', error = NULL WHERE id = ?").run(id);
+  await findWebsites(db, id, w);
   const people = db.prepare("SELECT target_id, first_name, last_name, company, title, domain FROM enrichment_items WHERE job_id = ? ORDER BY rowid").all(id) as Person[];
+  const website = db.prepare("SELECT website FROM enrichment_items WHERE job_id = ? AND first_name = ? AND last_name = ? AND domain = ? LIMIT 1");
   const remote = await w.store.open(id, people);
   db.prepare("UPDATE enrichment_jobs SET status = 'running', remote_id = ?, error = NULL WHERE id = ?").run(remote, id);
   // A failed lookup waits 15, then 30 seconds. An abandoned one is free again after its three-minute lease.
@@ -166,7 +209,10 @@ async function carry(db: DB, id: string, w: Workers): Promise<void> {
     if (!item) { idle++; await pause(5_000); continue; }
     idle = 0;
     let evidence: Evidence | null = null;
-    try { evidence = await lookUp(item, w); } catch { await w.store.retry(remote, item, "lookup_failed"); }
+    try {
+      const found = website.get(id, item.first_name, item.last_name, item.domain ?? "") as { website: string | null } | undefined;
+      evidence = await lookUp(item, found?.website ? JSON.parse(found.website) as Resolved : null, w);
+    } catch { await w.store.retry(remote, item, "lookup_failed"); }
     if (evidence) await w.store.finish(remote, item, evidence);
   }
   if (!await w.store.finished(remote)) throw new Error("not_finished");
