@@ -91,7 +91,10 @@ export async function browserWith({ total, signIn = "ready", appPort, profile = 
   const welcomeUrl = new URL("/welcome.html", context.serviceWorkers()[0].url()).href;
   const welcomePages = () => context.pages().filter(page => page.url() === welcomeUrl);
   if (agree) {
-    const welcome = await context.newPage(); await welcome.goto(welcomeUrl);
+    // The extension opens this page by itself once, and may do so in the very tab that is opening it here.
+    const welcome = await context.newPage();
+    await welcome.goto(welcomeUrl).catch(error => { if (!error.message.includes(`interrupted by another navigation to "${welcomeUrl}"`)) throw error; });
+    await welcome.waitForURL(welcomeUrl);
     await welcome.getByRole("button", { name: "Agree and turn on" }).click(); await welcome.getByText("The extension is on.").waitFor();
     for (const page of welcomePages()) await page.close();
   }
