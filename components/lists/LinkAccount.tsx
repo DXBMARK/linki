@@ -26,7 +26,7 @@ export default function LinkAccount({ listId, onLinked }: { listId: string; onLi
       <p>This list was imported before Linki recorded which LinkedIn account it belongs to.</p>
       <div className="flex flex-wrap items-center gap-2">
         <label className="flex items-center gap-2">Account
-          <select className="select select-bordered select-sm" value={chosen} onChange={e => { setChosen(e.target.value); setProblem(""); }}>
+          <select aria-label="LinkedIn account" className="select select-bordered select-sm" value={chosen} onChange={e => { setChosen(e.target.value); setProblem(""); }}>
             <option value="">Choose…</option>
             {accounts.map(a => <option key={a.id} value={a.id}>{a.name}</option>)}
           </select>

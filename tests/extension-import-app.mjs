@@ -115,7 +115,7 @@ try {
     assert.doesNotMatch(JSON.stringify(receipts), /Fixture|meridian|Lead \d|operator@/);
     // A list from before accounts were kept is linked only after someone chose the account.
     db.prepare("UPDATE lists SET account_id = NULL WHERE id = ?").run(listId);
-    await page.goto(`${base}/lists/${listId}`); await page.getByLabel("Account", { exact: true }).selectOption({ label: "Fixture owner" });
+    await page.goto(`${base}/lists/${listId}`); await page.getByRole("combobox", { name: "LinkedIn account" }).selectOption({ label: "Fixture owner" });
     await page.getByText("No earlier import names this account.").waitFor(); assert.equal(db.prepare("SELECT account_id a FROM lists WHERE id = ?").get(listId).a, null);
     await page.getByRole("button", { name: "Link this list" }).click(); await page.getByRole("button", { name: "Link this list" }).waitFor({ state: "detached" });
     assert.equal(db.prepare("SELECT account_id a FROM lists WHERE id = ?").get(listId).a, "owner");
