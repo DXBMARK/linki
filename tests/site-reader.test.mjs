@@ -60,7 +60,7 @@ const world = pages => ({ reader: siteReader(site(pages).get), publicWebsite: as
 const uk = "London Area, United Kingdom";
 test("a name becomes a website only when the website says so itself", async () => {
   assert.deepEqual(suggestDomains("Acme Estates Ltd", "uk"), ["acmeestates.co.uk", "acmeestates.com", "acmeestates.uk", "acme-estates.co.uk", "acme-estates.com", "acme-estates.uk"]);
-  assert.ok(suggestDomains("Meridian Park International Property Ltd", "uk").includes("meridianpark.com"));
+  assert.ok(suggestDomains("Meridian Park International Property Ltd", "uk").some(domain => domain === "meridianpark.com"));
   assert.equal(callsItself(parsePage("https://meridianpark.com/", "<title>Meridian Park International Property</title>"), "Meridian Park International Property Ltd"), true);
   assert.deepEqual([placeOf("Dubai, United Arab Emirates"), placeOf(uk), placeOf("Paris"), placeOf(null)], ["uae", "uk", null, null]);
   const home = (title, body) => `<title>${title}</title><p>${body}</p>`, resolve = (company, pages, where = uk) => resolveCompany(company, where, world(pages));
