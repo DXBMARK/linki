@@ -27,7 +27,7 @@ try {
   seed.prepare("INSERT INTO users(id,email,password_hash) VALUES(?,?,?)").run(randomUUID(), email, bcrypt.hashSync(password, 10));
   seed.close();
   app = spawn(process.execPath, ["node_modules/next/dist/bin/next", "start", "--hostname", "127.0.0.1", "--port", String(port)], {
-    env: { PATH: process.env.PATH, HOME: process.env.HOME, NODE_ENV: "production", LINKI_BASE_PATH: "/leadops/linki", LINKI_DEPLOYMENT_PROFILE: "normal", LINKI_LINKEDIN_AUTOMATION: "enabled", ...(pilot ? { LINKI_PILOT: "enabled" } : {}),
+    env: { PATH: process.env.PATH, HOME: process.env.HOME, NODE_ENV: "production", LINKI_BASE_PATH: "/leadops/linki", LINKI_DEPLOYMENT_PROFILE: "normal", LINKI_LINKEDIN_AUTOMATION: "enabled", ...(pilot ? { LINKI_PILOT: "enabled" } : { LINKI_SENDING: "enabled", LINKI_PROVIDERS: "enabled", LINKI_ENRICH_EVERYONE: "enabled" }),
       LINKI_DB_PATH: dbPath, NEXTAUTH_URL: base + "/api/auth", NEXTAUTH_SECRET: secret, NEXT_TELEMETRY_DISABLED: "1", APP_VERSION: "dev" },
     stdio: ["ignore", "pipe", "pipe"],
   });

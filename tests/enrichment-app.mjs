@@ -20,19 +20,20 @@ const port = 3974, pgPort = 3975, finderPort = 3976, sitePort = 3977, root = pro
 const email = "operator@example.invalid", secondEmail = "second@example.invalid", password = randomBytes(24).toString("hex"), secret = randomBytes(32).toString("hex"), token = randomBytes(32).toString("hex");
 const PROJECT = "00000000-0000-4000-8000-00000000000a", ids = [1, 2, 3, 4].map(n => `00000000-0000-4000-8000-00000000010${n}`);
 const slow = Number(process.env.SLOW_MS ?? 1_500), lookups = [];
-let app, browser, sockets, finder, sites, log = "", asked = 0, down = true;
+let app, browser, sockets, finder, sites, log = "", asked = 0, down = true, finderStatus = 200, holding = false;
 const pg = new PGlite();
 try {
   await pg.exec(await readFile(new URL("./fixtures/lead-intelligence.sql", import.meta.url), "utf8"));
   await pg.query("INSERT INTO ne.projects(id, name) VALUES ($1, 'Fixture')", [PROJECT]);
   sockets = new PGLiteSocketServer({ db: pg, host: "127.0.0.1", port: pgPort, maxConnections: 5 }); await sockets.start();
   finder = http.createServer(async (req, res) => {
+    if (req.url === "/api/status") return res.writeHead(finderStatus).end("{}");
     let body = ""; for await (const part of req) body += part;
     const data = JSON.parse(body);
     if (req.headers.authorization !== `Bearer ${token}`) return res.writeHead(401).end();
     if (req.url === "/api/company") return res.end(JSON.stringify({ domain: data.domain, title: "Acme Estates | London", mx: ["mx.acme"], hasWebsite: true }));
     asked++; lookups.push(data.csv);
-    if (asked === 1) await wait(slow); // longer than any request may take on the way to the browser, when SLOW_MS says so
+    if (asked === 1 || holding) await wait(slow); // longer than any request may take on the way to the browser, when SLOW_MS says so
     const [first, last, domain] = data.csv.split("\n")[1].split(",").map(v => v.slice(1, -1));
     const row = { name: `${first} ${last}`, domain, email: first === "Ada" ? "ada.byrne@acme.co.uk" : "zoneil@acme.co.uk", verified: true, source: "scrape", method: "scrape", cost: 0 };
     res.end(`data: ${JSON.stringify({ type: "progress", row })}\n\ndata: ${JSON.stringify({ type: "done" })}\n\n`);
@@ -57,14 +58,18 @@ try {
     const local = (url, options, done) => real({ hostname: '127.0.0.1', port: ${sitePort}, path: url.pathname, headers: { host: url.hostname }, signal: options.signal }, done);
     https.request = (url, options, done) => { if (outside(url)) return local(url, options, done); throw new Error('no outside connections in this test'); };
     http.request = (url, options, done) => outside(url) ? local(url, options, done) : real(url, options, done);`);
+  const boot = async (more = {}) => {
   app = spawn(process.execPath, ["--require", dns, "node_modules/next/dist/bin/next", "start", "--hostname", "127.0.0.1", "--port", String(port)], {
     env: { PATH: process.env.PATH, HOME: process.env.HOME, NODE_ENV: "production", NODE_OPTIONS: `--require ${dns}`, LINKI_BASE_PATH: root, LINKI_DEPLOYMENT_PROFILE: "normal", LINKI_PILOT: "enabled", LINKI_LINKEDIN_AUTOMATION: "enabled", LINKI_DB_PATH: dbPath, NEXTAUTH_URL: base + "/api/auth", NEXTAUTH_SECRET: secret, NEXT_TELEMETRY_DISABLED: "1", APP_VERSION: "dev",
-      LINKI_OPENENRICH_URL: `http://127.0.0.1:${finderPort}`, LINKI_OPENENRICH_TOKEN: token, LINKI_LEADS_DB_HOST: "127.0.0.1", PGPORT: String(pgPort), LINKI_LEADS_DB_NAME: "postgres", LINKI_LEADS_DB_USER: "postgres", LINKI_LEADS_DB_PASSWORD: "fixture", LINKI_LEADS_PROJECT: PROJECT, LINKI_ENRICH_APPROVED: ids.slice(0, 3).join(",") },
+      LINKI_OPENENRICH_URL: `http://127.0.0.1:${finderPort}`, LINKI_OPENENRICH_TOKEN: token, LINKI_LEADS_DB_HOST: "127.0.0.1", PGPORT: String(pgPort), LINKI_LEADS_DB_NAME: "postgres", LINKI_LEADS_DB_USER: "postgres", LINKI_LEADS_DB_PASSWORD: "fixture", LINKI_LEADS_PROJECT: PROJECT, LINKI_ENRICH_APPROVED: ids.slice(0, 3).join(","), ...more },
     stdio: ["ignore", "pipe", "pipe"],
   });
   for (const stream of [app.stdout, app.stderr]) stream.on("data", data => { log = (log + data).slice(-3500); });
+  down = true;
   for (let i = 0; i < 60 && down && app.exitCode === null; i++) { down = await fetch(`${base}/api/auth/csrf`, { signal: AbortSignal.timeout(800) }).then(r => !r.ok, () => true); if (down) await wait(300); }
   assert.ok(!down, "built app reached auth endpoint");
+  };
+  await boot();
   await fetch(`${base}/api/lists`); // opens the database once, so its tables exist
 
   browser = await chromium.launch(process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH ? { executablePath: process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH } : {});
@@ -87,10 +92,10 @@ try {
     db.prepare("INSERT INTO targets (id, linkedin_url, full_name, title, company, location) VALUES (?, ?, ?, ?, ?, 'London, England, United Kingdom')").run(ids[i], `https://www.linkedin.com/in/demo-${i}`, name, title, company); db.prepare("INSERT INTO list_targets (list_id, target_id) VALUES ('uk', ?)").run(ids[i]);
   });
 
-  await page.goto(base + "/setup"); await page.getByText("This pilot covers 3 approved contacts.").waitFor();
+  await page.goto(base + "/setup"); await page.getByText("3 contacts are approved for a lookup.").waitFor();
   await page.goto(base + "/lists/uk");
   const choose = async names => { for (const name of names) await page.getByRole("checkbox", { name: `Select ${name}` }).check(); await page.getByRole("button", { name: `Find emails for ${names.length}`, exact: true }).click(); };
-  await choose(["Lee Fourth"]); await page.getByText("Not one of the contacts approved for this pilot.").waitFor();
+  await choose(["Lee Fourth"]); await page.getByText("Not one of the contacts approved for a lookup.").waitFor();
   assert.ok(await page.getByRole("dialog").getByRole("button", { name: /^Find/ }).isDisabled(), "a contact outside the pilot cannot be started"); await page.getByRole("dialog").getByRole("button", { name: "Cancel" }).click();
   // Who is suggested is asked at that moment, not remembered from when the page was opened.
   db.prepare("DELETE FROM list_targets WHERE target_id = ?").run(ids[2]);
@@ -181,6 +186,34 @@ try {
   for (let i = 0; i < 10; i++) await login(secondEmail, "wrong");
   assert.equal(await login(secondEmail, password), 401, "too many wrong passwords");
   console.log("ok pilot limits, other sites, mailbox passwords and sign-in limits");
+
+  // The same limits without the pilot screens, after the server was killed in the middle of a lookup.
+  const stop = async signal => { const gone = new Promise(resolve => app.once("exit", resolve)); app.kill(signal); await gone; };
+  await stop("SIGTERM"); const cookieJar = (await page.context().cookies()).filter(c => c.name.includes("session"));
+  await boot({ LINKI_PILOT: "" }); await page.context().addCookies(cookieJar); await page.goto(base + "/setup");
+  await page.getByText("3 contacts are approved for a lookup.").waitFor(); assert.equal(await page.getByText(/pilot/i).filter({ visible: true }).count(), 0, "the full screens");
+  await page.getByText("1 list without", { exact: false }).or(page.getByText("A list without a LinkedIn account")).first().waitFor();
+  db.prepare("INSERT INTO integrations (key, api_key) VALUES ('apollo', 'saved') ON CONFLICT(key) DO UPDATE SET api_key = 'saved'").run();
+  for (const [path, body] of [["/lists/uk/apollo-enrich", {}], ["/lists/uk/import-apollo", { apollo_list_id: "x" }], ["/runs", {}], ["/runs/x/start", {}], ["/inbox/reply", {}], ["/email-accounts/box/test", {}], [`/targets/${ids[0]}/emails`, {}], ["/accounts/x/login", {}]]) assert.equal((await call(page, path, body)).status, 403, path);
+  assert.equal((await call(page, "/integrations/apollo-lists")).status, 403);
+  const fourth = { id: ids[3], domain: "acme.co.uk" }, jobs = () => db.prepare("SELECT count(*) n FROM enrichment_jobs").get().n, had = jobs();
+  assert.equal((await call(page, "/lists/uk/enrichment", { action: "preview", contacts: [fourth] })).body.contacts[0].problem, "not_approved");
+  assert.equal((await call(page, "/lists/uk/enrichment", { action: "start", request_key: "44444444-4444-4444-8444-444444444444", contacts: [fourth] })).status, 409); assert.equal(jobs(), had); assert.equal(asked, calls);
+  const finderNow = async () => (await call(page, "/setup")).body.finder;
+  assert.deepEqual((({ database, service, approved, last }) => [database, service, approved, last.checked])(await finderNow()), [true, "up", 3, 3]);
+  finderStatus = 503; let now = await finderNow(); assert.deepEqual([now.database, now.service], [true, "down"], "the service is down, the database is not"); await page.reload(); await page.getByText("The email finder does not answer.").waitFor(); finderStatus = 200;
+  await sockets.stop(); now = await finderNow(); assert.deepEqual([now.database, now.service], [false, "up"], "the database is down, the service is not"); await page.reload(); await page.getByText("The results database does not answer.").waitFor();
+  sockets = new PGLiteSocketServer({ db: pg, host: "127.0.0.1", port: pgPort, maxConnections: 5 }); await sockets.start(); for (let i = 0; i < 20 && !(await finderNow()).database; i++) await wait(250); assert.equal((await finderNow()).database, true, "it comes back by itself");
+  await page.goto(base + "/inbox"); await page.getByText("Sending is turned off on this server, so no email replies arrive.").waitFor(); await page.getByText("LinkedIn messages are not read or sent here.", { exact: false }).waitFor();
+  console.log("ok the limits hold without the pilot screens, and each part of the finder reports for itself");
+  db.prepare("UPDATE targets SET first_name = NULL, last_name = NULL, full_name = 'Zoë O''Neil' WHERE id = ?").run(ids[1]); holding = true;
+  const before = (await pg.query("SELECT count(*)::int n FROM ne.enrichment_results")).rows[0].n, again = { action: "start", request_key: "55555555-5555-4555-8555-555555555555", contacts: [{ id: ids[1], domain: "acme.co.uk" }] };
+  const held = (await call(page, "/lists/uk/enrichment", again)).body.job.id; for (let i = 0; i < 80 && asked === calls; i++) await wait(100); assert.equal(asked, calls + 1, "the lookup had begun"); await stop("SIGKILL"); holding = false;
+  await pg.query("UPDATE ne.job_items SET lease_until = clock_timestamp() WHERE lease_until IS NOT NULL"); // the three-minute lease of the killed worker, without the wait
+  await boot({ LINKI_PILOT: "" }); assert.equal((await call(page, "/lists/uk/enrichment", again)).body.job.id, held, "the repeated request finds the same job");
+  let job; for (let i = 0; i < 80; i++) { job = (await call(page, `/enrichment/${held}`)).body.job; if (job.status === "done") break; await wait(300); }
+  assert.equal(job.status, "done"); assert.equal(jobs(), had + 1, "one job"); assert.equal((await pg.query("SELECT count(*)::int n FROM ne.enrichment_results")).rows[0].n, before + 1, "one result"); assert.equal(asked, calls + 2, "the interrupted lookup and its one repeat");
+  console.log("ok a server killed during a lookup finishes the same job once");
   assert.doesNotMatch(log, /byrne|oneil|acme|Bearer/i, "no names, addresses or keys in the log");
   console.log("PASS enrichment in the application: preview, three outcomes, reload, PostgreSQL, CSV, XLSX, approved contacts only, second operator, anonymous, clean log");
 } catch (error) {

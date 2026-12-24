@@ -12,6 +12,7 @@ const ICON: Record<Tone, ReactNode> = {
   action: <RiErrorWarningFill size={18} className="text-warning" aria-label="Needs your attention" />,
   off: <RiIndeterminateCircleLine size={18} className="text-base-content/70" aria-label="Not used" />,
 };
+const FINDER_ANSWER = { up: "answers", down: "does not answer", unknown: "unknown" };
 const when = (utc: string) => new Date(utc.replace(" ", "T") + "Z").toLocaleString("en-GB", { day: "numeric", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit" });
 
 function Item({ tone, title, children }: { tone: Tone; title: string; children: ReactNode }) {
@@ -138,15 +139,41 @@ export default function Setup() {
               </dl>
             </Item>
           ))}
-          <Item tone={!state.finder.configured ? "off" : state.finder.reachable && state.finder.approved !== 0 ? "ready" : "action"} title="Email finder">
+          {state.unbound.length > 0 && (
+            <Item tone="off" title={state.unbound.length === 1 ? "A list without a LinkedIn account" : `${state.unbound.length} lists without a LinkedIn account`}>
+              <p>They were imported before Linki recorded which account a list belongs to. They work as they are, and Linki does not link them by itself.</p>
+              <details>
+                <summary className="cursor-pointer w-fit text-primary py-1">What is known about each</summary>
+                <ul className="mt-2 space-y-3">
+                  {state.unbound.map(list => (
+                    <li key={list.id} className="border-l-2 border-base-300 pl-3">
+                      <p className="font-medium text-base-content"><Link className="link" href={`/lists/${list.id}`}>{list.name}</Link>, <span className="tabular-nums">{list.members}</span> {list.members === 1 ? "person" : "people"}</p>
+                      <p>{list.last_read_at ? `Last read ${when(list.last_read_at)}${list.last_read_source === "browser" ? " in a browser" : ""}.` : "No completed read is recorded."} {list.has_link ? "Its LinkedIn link is saved." : "No LinkedIn link is saved."}</p>
+                      <p>{list.proposed ? `Could belong to ${list.proposed.name}: ${list.reason.toLowerCase().replace(/\.$/, "")}. That account would then have ${list.proposed.lists_after} lists instead of ${list.proposed.lists_now}.` : `No account is suggested. ${list.reason}`} The people in it would not change.</p>
+                      {list.conflicts.map(text => <p key={text} className="text-warning">{text}</p>)}
+                    </li>
+                  ))}
+                </ul>
+              </details>
+            </Item>
+          )}
+          <Item tone={!state.finder.configured ? "off" : state.finder.database && state.finder.service === "up" && state.finder.approved !== 0 ? "ready" : "action"} title="Email finder">
             {!state.finder.configured ? <p>OpenEnrich is not connected on this server.</p>
-              : !state.finder.reachable ? <><p>The email finder does not answer. Lists and imports still work.</p><button type="button" className="btn btn-sm" onClick={() => load().catch(() => setFailed(true))}>Check again</button></>
-              : state.finder.approved === 0 ? <p>Connected, but the three contacts for this pilot are not approved yet. Ask your Linki contact.</p>
-              : <p>Connected. Open a list and choose Find emails.{state.finder.approved ? ` This pilot covers ${state.finder.approved} approved contacts.` : ""}</p>}
+              : <>
+                {!state.finder.database || state.finder.service !== "up" ? <p>{state.finder.service === "down" ? "The email finder does not answer." : !state.finder.database ? "The results database does not answer." : "The email finder did not say whether it works."} Lists and imports still work. <button type="button" className="link link-primary" onClick={() => load().catch(() => setFailed(true))}>Check again</button></p>
+                  : state.finder.approved === 0 ? <p>It works, but no contact is approved for a lookup yet. Ask your Linki contact.</p>
+                  : <p>Open a list and choose Find emails.{state.finder.approved ? ` ${state.finder.approved} contacts are approved for a lookup.` : ""}</p>}
+                <dl className="grid sm:grid-cols-2 gap-x-6 gap-y-1 text-xs">
+                  <div><dt className="inline">Finder service: </dt><dd className="inline text-base-content">{FINDER_ANSWER[state.finder.service]}</dd></div>
+                  <div><dt className="inline">Results database: </dt><dd className="inline text-base-content">{state.finder.database ? "answers" : "does not answer"}</dd></div>
+                  <div className="sm:col-span-2"><dt className="inline">Last completed lookup: </dt><dd className="inline text-base-content">{state.finder.last ? `${when(state.finder.last.at)}, ${state.finder.last.checked} checked` : "none yet"}</dd></div>
+                </dl>
+              </>}
           </Item>
           {!state.pilot && (
-            <Item tone={state.mailboxes.tested ? "ready" : state.mailboxes.saved ? "action" : "off"} title="Mailbox for sending">
-              {state.mailboxes.tested ? <p>{state.mailboxes.tested} {state.mailboxes.tested === 1 ? "mailbox is" : "mailboxes are"} ready. Nothing is sent until you start a campaign or press Send yourself.</p>
+            <Item tone={!state.sending ? "off" : state.mailboxes.tested ? "ready" : state.mailboxes.saved ? "action" : "off"} title="Mailbox for sending">
+              {!state.sending ? <p>Sending is turned off on this server. Campaigns can be drafted and previewed, but nothing leaves Linki.</p>
+                : state.mailboxes.tested ? <p>{state.mailboxes.tested} {state.mailboxes.tested === 1 ? "mailbox is" : "mailboxes are"} ready. Nothing is sent until you start a campaign or press Send yourself.</p>
                 : state.mailboxes.saved ? <p>A mailbox is saved but not tested yet. <Link className="link link-primary" href="/settings?tab=email">Test it in Settings</Link>.</p>
                 : <p>Needed only to send email from Linki. <Link className="link link-primary" href="/settings?tab=email">Add one in Settings</Link>.</p>}
             </Item>

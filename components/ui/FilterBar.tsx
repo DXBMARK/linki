@@ -376,8 +376,8 @@ interface FilterBarProps {
 }
 
 export default function FilterBar({ filters, onChange, fieldSubset }: FilterBarProps) {
-  const pilot = useServerMode()?.pilot === true;
-  const visibleFields = FILTER_FIELDS.filter((f) => (!fieldSubset || fieldSubset.includes(f.key)) && !(pilot && f.key === "apollo_enriched_at"));
+  const providers = useServerMode()?.providers !== false;
+  const visibleFields = FILTER_FIELDS.filter((f) => (!fieldSubset || fieldSubset.includes(f.key)) && !(!providers && f.key === "apollo_enriched_at"));
 
   function addFilter(fieldKey: string) {
     const fieldDef = FILTER_FIELDS.find((f) => f.key === fieldKey)!;

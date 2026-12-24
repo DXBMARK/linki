@@ -3,7 +3,7 @@ import { listActivity } from "@/lib/activity";
 import { getDb } from "@/lib/db";
 import { latestJob } from "@/lib/linkedin/browser-jobs";
 import { linkedinBrowserAutomationAvailable } from "@/lib/linkedin/access-policy";
-import { enrichmentConfigured, enrichmentReachable } from "@/lib/openenrich/server";
+import { enrichmentConfigured, finderState } from "@/lib/openenrich/server";
 import { operatorId } from "@/lib/operator";
 import { pilotMode } from "@/lib/pilot";
 
@@ -30,8 +30,9 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     seen.add(key);
     latest.push({ list_id: a.list?.id ?? null, kind: a.kind, status: a.status, read: a.counts.read ?? a.counts.checked ?? null, total: a.counts.on_linkedin ?? a.counts.selected ?? null, at: a.finished_at ?? a.started_at, error: a.error });
   }
+  const finder = await finderState();
   const state: PanelState = {
-    reading: linkedinBrowserAutomationAvailable(), pilot: pilotMode(), finder: !enrichmentConfigured() ? "off" : await enrichmentReachable() ? "ready" : "unreachable",
+    reading: linkedinBrowserAutomationAvailable(), pilot: pilotMode(), finder: !enrichmentConfigured() ? "off" : finder.database && finder.service !== "down" ? "ready" : "unreachable",
     accounts: db.prepare("SELECT id, name, li_profile profile, li_stats_synced_at numbers_read_at FROM accounts ORDER BY name").all() as PanelState["accounts"],
     lists: (db.prepare(
       `SELECT l.id, l.name, l.account_id, l.sales_nav_url IS NOT NULL linked, (SELECT count(*) FROM list_targets lt WHERE lt.list_id = l.id) members FROM lists l ORDER BY l.created_at DESC LIMIT 200`

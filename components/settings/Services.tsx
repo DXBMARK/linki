@@ -30,19 +30,19 @@ export default function Services() {
   }, []);
   if (failed) return <p role="alert" className="text-sm">The services could not be checked. Reload the page to try again.</p>;
   if (!setup) return <p className="text-sm text-base-content/70"><span className="loading loading-spinner loading-xs" /> Checking the services…</p>;
-  const { finder, reading, server, pilot, mailboxes, keys } = setup;
+  const { finder, reading, server, pilot, mailboxes, keys, sending, providers } = setup;
   return (
     <section aria-label="Services">
       <p className="text-sm text-base-content/70 mb-3">Linki is the only place you work in. These services do their part behind it.</p>
       <ul className="bg-base-200 border border-base-300 rounded-xl">
-        <Service name="Email finder (OpenEnrich)" state={!finder.configured ? "Not connected" : finder.reachable ? "Working" : "No answer"} tone={!finder.configured ? "off" : finder.reachable ? "on" : "ask"}>
-          Looks for work addresses on the companies&apos; own websites. Start it from a list with Find emails. The results come back to that list.
+        <Service name="Email finder (OpenEnrich)" state={!finder.configured ? "Not connected" : { up: "Answers", down: "No answer", unknown: "Unknown" }[finder.service]} tone={!finder.configured ? "off" : finder.service === "up" ? "on" : "ask"}>
+          Looks for work addresses on the companies&apos; own websites. Start it from a list with Find emails. {finder.last ? `The last lookup finished on ${new Date(finder.last.at.replace(" ", "T") + "Z").toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" })}.` : "No lookup has finished yet."}
         </Service>
-        <Service name="Databases" state={!finder.configured ? "Linki only" : finder.reachable ? "Connected" : "Results not reachable"} tone={!finder.configured ? "off" : finder.reachable ? "on" : "ask"}>
+        <Service name="Databases" state={!finder.configured ? "Linki only" : finder.database ? "Connected" : "Results not reachable"} tone={!finder.configured ? "off" : finder.database ? "on" : "ask"}>
           Lists, contacts and campaigns are kept in Linki. The evidence behind each address is kept in the results database that the email finder uses.
         </Service>
-        {!pilot && <Service name="Email campaigns and inbox" state={mailboxes.tested ? `${mailboxes.tested} ${mailboxes.tested === 1 ? "mailbox" : "mailboxes"} ready` : mailboxes.saved ? "Mailbox not tested" : "Ready, needs a mailbox"} tone={mailboxes.tested ? "on" : mailboxes.saved ? "ask" : "off"}>
-          Sends from your own mailbox and brings the replies back. Nothing is sent until you start a campaign or press Send. <Link className="link link-primary" href="/settings?tab=email">Mailboxes</Link>.
+        {!pilot && <Service name="Email campaigns and inbox" state={!sending ? "Off on this server" : mailboxes.tested ? `${mailboxes.tested} ${mailboxes.tested === 1 ? "mailbox" : "mailboxes"} ready` : mailboxes.saved ? "Mailbox not tested" : "Ready, needs a mailbox"} tone={!sending ? "off" : mailboxes.tested ? "on" : mailboxes.saved ? "ask" : "off"}>
+          {sending ? "Sends from your own mailbox and brings the replies back. Nothing is sent until you start a campaign or press Send." : "Campaigns can be drafted and previewed. Nothing leaves Linki."} <Link className="link link-primary" href="/settings?tab=email">Mailboxes</Link>.
         </Service>}
         <Service name="Linki extension" state={!reading ? "Off on this server" : extension === undefined ? "Checking" : extension === null ? "Not in this browser" : extension.current ? `Version ${extension.version}` : `Version ${extension.version}, update needed`} tone={!reading || extension === undefined ? "off" : extension?.current ? "on" : "ask"}>
           Reads a Sales Navigator list or your account numbers in your own browser, when you ask. LinkedIn has not authorised it. <Link className="link link-primary" href="/setup#linkedin-rules">What that means</Link>.
@@ -53,7 +53,7 @@ export default function Services() {
         {!pilot && <Service name="Automatic LinkedIn actions" state={server ? "On" : "Off"} tone={server ? "ask" : "off"}>
           {server ? "Campaigns can visit profiles, invite and write through a session stored on this server." : "Visits, invitations and messages sent by the server through a stored LinkedIn session."} LinkedIn does not permit this and can restrict or close the account. {server ? "" : "Your administrator can turn it on for this server."}
         </Service>}
-        {pilot ? <Service name="Apollo" state="Off in this pilot" tone="off">The connection and any saved key are kept as they are. Nothing is sent to Apollo.</Service>
+        {!providers ? <Service name="Apollo" state={pilot ? "Off in this pilot" : "Off on this server"} tone="off">The connection and any saved key are kept as they are. Nothing is sent to Apollo.</Service>
           : <Service name="Apollo" state={keys.includes("apollo") ? "Key saved" : "Ready, needs a key"} tone={keys.includes("apollo") ? "on" : "off"}>
             Optional and paid by Apollo&apos;s own plan. {keys.includes("apollo") ? "Used when you import from it or enrich with it, and before an email step for a contact without an address." : "Nothing is sent to Apollo until a key is saved below."}
           </Service>}

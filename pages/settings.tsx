@@ -903,7 +903,7 @@ function EmailTab({ initialAccounts }: { initialAccounts: EmailAccount[] }) {
                     )}
                     <button
                       className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-medium bg-primary/10 text-primary border border-primary/20 hover:bg-primary/20 transition-colors disabled:opacity-50"
-                      data-linki-external="" data-pilot-off="" onClick={() => testConnection(a.id)}
+                      data-linki-external="" data-pilot-off="sending" onClick={() => testConnection(a.id)}
                       disabled={testingId === a.id}
                     >
                       {testingId === a.id ? <span className="loading loading-spinner loading-xs" /> : <RiShieldCheckLine size={12} />}
@@ -1371,7 +1371,7 @@ function EmailTab({ initialAccounts }: { initialAccounts: EmailAccount[] }) {
                     )}
                     <button
                       className="inline-flex items-center gap-1 px-2 py-1 rounded-md text-[11px] font-medium bg-primary/10 text-primary border border-primary/20 hover:bg-primary/20 transition-colors disabled:opacity-50"
-                      data-linki-external="" data-pilot-off="" onClick={() => testConnection(s.id)}
+                      data-linki-external="" data-pilot-off="sending" onClick={() => testConnection(s.id)}
                       disabled={testingId === s.id}
                     >
                       {testingId === s.id ? <span className="loading loading-spinner loading-xs" /> : <RiShieldCheckLine size={11} />}
@@ -1625,7 +1625,7 @@ function IntegrationsTab({ hasPremium }: { hasPremium: boolean }) {
         const isEditing = editingKey === intg.key;
 
         return (
-          <div key={intg.key} data-pilot-off={intg.key === "apollo" ? "" : undefined} className="bg-base-200 border border-base-300/50 rounded-xl overflow-hidden">
+          <div key={intg.key} data-pilot-off={intg.key === "apollo" ? "providers" : undefined} className="bg-base-200 border border-base-300/50 rounded-xl overflow-hidden">
             <div className="flex items-center gap-4 px-4 py-3.5">
               {/* Logo badge */}
               <div

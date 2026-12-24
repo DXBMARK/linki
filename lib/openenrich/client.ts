@@ -49,6 +49,20 @@ export async function publicWebsite(domain: string): Promise<boolean> {
   return addresses.length > 0 && !addresses.some(a => privateAddress(a.address));
 }
 
+export type FinderAnswer = "up" | "down" | "unknown";
+/** Asks the service for its own state. It looks nobody up and costs nothing. An answer that is not a clear yes or no is unknown. */
+export function finderAnswers(options: { url: string; token: string; timeoutMs?: number }): Promise<FinderAnswer> {
+  const base = new URL(options.url);
+  return new Promise(resolve => {
+    const request = http.request({
+      hostname: base.hostname, port: base.port || 80, path: "/api/status", method: "GET", signal: AbortSignal.timeout(options.timeoutMs ?? 3_000),
+      headers: { Host: "native-openenrich.internal", Authorization: `Bearer ${options.token}` },
+    }, response => { response.resume(); const code = response.statusCode ?? 0; resolve(code === 200 ? "up" : code >= 500 ? "down" : "unknown"); });
+    request.on("error", () => resolve("down"));
+    request.end();
+  });
+}
+
 export function openEnrich(options: { url: string; token: string; timeoutMs?: number }): OpenEnrich {
   const base = new URL(options.url);
   const post = (path: string, body: object) => new Promise<string>((resolve, reject) => {

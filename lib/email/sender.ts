@@ -1,6 +1,6 @@
 import nodemailer from "nodemailer";
 import Imap from "imap";
-import { pilotMode, PILOT_REASON } from "../pilot.ts";
+import { sendingAllowed, SENDING_OFF } from "../limits.ts";
 
 export interface EmailAccount {
   id: string;
@@ -21,7 +21,7 @@ export async function sendEmail(
   body: string
 ): Promise<void> {
   // The last stop before a message leaves, whichever way it was asked for.
-  if (pilotMode()) throw new Error(PILOT_REASON);
+  if (!sendingAllowed()) throw new Error(SENDING_OFF);
   const transporter = nodemailer.createTransport({
     host: account.smtp_host,
     port: account.smtp_port,

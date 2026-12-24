@@ -19,8 +19,8 @@ export interface EnrichmentJob { id: string; list_id: string; status: Enrichment
 export type Problem = "verified" | "not_approved" | "no_name" | "no_company" | "bad_website";
 export interface Preview { target_id: string; name: string; title: string | null; company: string | null; domain: string; problem: Problem | null }
 
-/** `approved` lists the only people the pilot may look up. Null means there is no such limit. */
-export interface Scope { approved: string[] | null; max: number }
+/** `approved` lists the only people who may be looked up. Null means there is no such limit. `max` is for one job, `total` for all of them, or null when the named contacts are the only limit. */
+export interface Scope { approved: string[] | null; max: number; total?: number | null }
 export class EnrichmentRefused extends Error {
   readonly status: number;
   constructor(status: number, message: string) { super(message); this.status = status; }
@@ -106,9 +106,10 @@ export function startEnrichment(db: DB, input: { listId: string; userId: string;
     if (known) return readEnrichment(db, known.id, input.userId);
     const preview = previewEnrichment(db, input.listId, input.chosen, input.scope);
     if (preview.some(p => p.problem)) throw new EnrichmentRefused(409, "Some of the selected contacts are not ready. Nothing was started.");
-    if (input.scope.approved) {
+    const total = input.scope.total === undefined ? input.scope.max : input.scope.total;
+    if (input.scope.approved && total !== null) {
       const used = (db.prepare("SELECT DISTINCT target_id FROM enrichment_items").all() as { target_id: string }[]).map(r => r.target_id);
-      if (new Set([...used, ...preview.map(p => p.target_id)]).size > input.scope.max) throw new EnrichmentRefused(409, `The pilot covers ${input.scope.max} contacts in total. Nothing was started.`);
+      if (new Set([...used, ...preview.map(p => p.target_id)]).size > total) throw new EnrichmentRefused(409, `The approval covers ${total} contacts in total. Nothing was started.`);
     }
     const busy = db.prepare("SELECT 1 FROM enrichment_items i JOIN enrichment_jobs j ON j.id = i.job_id WHERE i.target_id = ? AND j.status <> 'done'");
     if (preview.some(p => busy.get(p.target_id))) throw new EnrichmentRefused(409, "One of these contacts is already being looked up. Wait for it, or continue that job.");
@@ -132,6 +133,12 @@ export function readEnrichment(db: DB, id: string, userId: string): EnrichmentJo
      FROM enrichment_items i JOIN targets t ON t.id = i.target_id WHERE i.job_id = ? ORDER BY i.rowid`).all(id) as (Omit<EnrichmentItem, "evidence"> & { evidence: string | null })[];
   const { id: jobId, list_id, status, remote_id, error, started_at, finished_at } = job;
   return { id: jobId, list_id, status, remote_id, error, started_at, finished_at, items: items.map(i => ({ ...i, evidence: i.evidence ? JSON.parse(i.evidence) as Evidence : null })) };
+}
+/** The last lookup that went all the way: asked, answered and stored. */
+export function lastLookup(db: DB): { at: string; checked: number } | null {
+  const row = db.prepare(`SELECT j.finished_at at, count(i.target_id) checked FROM enrichment_jobs j JOIN enrichment_items i ON i.job_id = j.id AND i.outcome IS NOT NULL AND i.outcome <> 'failed'
+    WHERE j.status = 'done' AND j.finished_at IS NOT NULL GROUP BY j.id ORDER BY j.finished_at DESC LIMIT 1`).get() as { at: string; checked: number } | undefined;
+  return row ?? null;
 }
 export function latestEnrichment(db: DB, listId: string, userId: string): EnrichmentJob | null {
   const row = db.prepare("SELECT id FROM enrichment_jobs WHERE list_id = ? AND user_id = ? ORDER BY started_at DESC, rowid DESC LIMIT 1").get(listId, userId) as { id: string } | undefined;

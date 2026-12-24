@@ -48,6 +48,6 @@ test("guards precede browser reuse, work scheduling, and authenticated route dis
   assert.match(read("lib/import-jobs.ts"),/function processScheduledImports[^\n]*\{\s*if \(!linkedinServerAvailable\(\)\) return/);
   assert.match(read("lib/linkedin/runner.ts"),/if \(!linkedinBrowserAutomationAvailable\(\)\) return;[\s\S]*?globalLoop\(\)/);
   assert.match(read("pages/api/runs/[id]/index.ts"),/if \(status !== "paused" && status !== "completed"\) return res\.status\(400\)/);
-  assert.match(read("proxy.ts"),/if \(blockedInPilot\(req\.method, path\)\) return [^\n]*\n\s*if \(blockedServerSession\(req\.method, path\)\) return denied\(403, LINKEDIN_SERVER_OFF\)/);
+  assert.match(read("proxy.ts"),/if \(blockedInPilot\(req\.method, path\)\) return [^\n]*\n\s*const refused = refusedHere\(req\.method, path\);\n\s*if \(refused\) return denied\(403, refused\);\n\s*if \(blockedServerSession\(req\.method, path\)\) return denied\(403, LINKEDIN_SERVER_OFF\)/);
   assert.match(read("proxy.ts"),/if \(await isAuthenticated\(req\)\) \{\s*if \(fromAnotherSite\(req\)\) return denied\(403, [^\n]*\s*if \(blockedLinkedInOperation\(req.method, path\)\) return denied\(403/);
 });
