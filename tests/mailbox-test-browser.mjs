@@ -39,7 +39,13 @@ try {
   for (const tour of ["dashboard", "settings", "workflows"]) db.prepare("INSERT OR REPLACE INTO app_settings (key, value) VALUES (?, '1')").run(`tour_seen_${tour}`);
   for (const [id, name] of [["one", "First mailbox"], ["two", "Second mailbox"]])
     db.prepare("INSERT INTO email_accounts (id, name, from_email, smtp_host, smtp_port, imap_host, imap_port, username, imap_username, password) VALUES (?, ?, ?, '127.0.0.1', 1, '127.0.0.1', 1, 'u', 'inbox-user', 'p')").run(id, name, `${id}@fixture.example`);
-  await page.goto(base + "/settings?tab=email");
+  // A first-visit tour that is closed at once stays closed.
+  const tour = page.locator(".driver-popover"), seen = () => db.prepare("SELECT 1 FROM app_settings WHERE key = 'tour_seen_settings'").get();
+  db.prepare("DELETE FROM app_settings WHERE key = 'tour_seen_settings'").run(); await page.goto(base + "/settings?tab=email");
+  await page.evaluate(() => new Promise(done => { const look = () => { const x = document.querySelector(".driver-popover-close-btn"); if (x) { x.click(); done(); } else requestAnimationFrame(look); }; look(); }));
+  for (let i = 0; i < 40 && !seen(); i++) await wait(50); assert.ok(seen(), "a tour closed at once is remembered"); assert.equal(await tour.count(), 0);
+  await page.reload(); await page.getByText("Not tested", { exact: true }).nth(1).waitFor(); await wait(1200); assert.equal(await tour.count(), 0, "the tour does not come back");
+  console.log("ok a closed tour stays closed");
   const box = name => { const result = page.getByRole("status", { name: `Connection test for ${name}` }), row = page.locator("div.rounded-xl", { has: result }).last(); return { result, row, press: row.locator("button[data-pilot-off=sending]") }; };
   const first = box("First mailbox"), second = box("Second mailbox");
   await page.getByText("Not tested", { exact: true }).nth(1).waitFor();

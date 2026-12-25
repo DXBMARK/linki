@@ -251,8 +251,11 @@ function buildAndRun(page: TourPage, persist: boolean) {
     prevBtnText: "Back",
     doneBtnText: "Done",
     steps,
-    onDestroyed: () => {
+    // Not onDestroyed: driver.js leaves that out when the tour is closed before its opening movement has ended, and the
+    // tour would come back on the next visit.
+    onDestroyStarted: () => {
       if (persist) markSeen(page);
+      d.destroy();
     },
   });
 
