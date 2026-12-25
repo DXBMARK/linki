@@ -35,8 +35,8 @@ export default function handler(req: NextApiRequest, res: NextApiResponse) {
 
   if (req.method === "POST") {
     const { workflow_id, list_id, email_account_id, email_account_ids, target_ids } = req.body;
-    // An email campaign uses the account only for its name and working hours, so the first one will do.
-    const account_id = req.body.account_id || (db.prepare("SELECT id FROM accounts ORDER BY name LIMIT 1").get() as { id: string } | undefined)?.id;
+    // An email campaign works without a LinkedIn account. If there is one, it gives the campaign its name on the page.
+    const account_id = req.body.account_id || (db.prepare("SELECT id FROM accounts ORDER BY name LIMIT 1").get() as { id: string } | undefined)?.id || null;
     if (!workflow_id || !list_id)
       return res.status(400).json({ error: "workflow_id and list_id required" });
 
@@ -57,7 +57,7 @@ export default function handler(req: NextApiRequest, res: NextApiResponse) {
     }
 
     // Before anyone is enrolled: contacts of a campaign that cannot start could not be enrolled again
-    const problem = campaignStartProblem(db, { workflowId: workflow_id, accountId: account_id ?? null, hasMailbox: emailAccountPool.length > 0 });
+    const problem = campaignStartProblem(db, { workflowId: workflow_id, accountId: account_id, hasMailbox: emailAccountPool.length > 0 });
     if (problem) return res.status(409).json({ error: "campaign_cannot_start", message: problem });
 
     const runId = randomUUID();

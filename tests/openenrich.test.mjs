@@ -128,6 +128,9 @@ test("three contacts end with three outcomes, the same in PostgreSQL, Linki, CSV
   const table = exportRows(job.items), csv = Papa.parse(Papa.unparse({ fields: [...EXPORT_FIELDS], data: table }, { escapeFormulae: true })).data;
   assert.equal(csv[1][2], "'=HYPERLINK(\"https://x\")", "a formula in a title stays text"); assert.equal(csv[2][0], "Zoë");
   const sheet = workbook("Enrichment", [[...EXPORT_FIELDS], ...table]).toString("utf8");
+  // Opens ready to read: headings in bold and in view, a filter, and columns as wide as their text.
+  assert.match(sheet, /<c r="A1" s="1"/); assert.doesNotMatch(sheet, /<c r="A2" s="1"/); assert.match(sheet, /ySplit="1"[^>]*state="frozen"/); assert.match(sheet, /<autoFilter ref="A1:/);
+  assert.equal([...sheet.matchAll(/<col min=/g)].length, EXPORT_FIELDS.length); assert.ok([...sheet.matchAll(/ width="(\d+)"/g)].every(m => +m[1] >= 10 && +m[1] <= 48));
   assert.deepEqual([...sheet.matchAll(/<row r="\d+">(.*?)<\/row>/g)].map(m => [...m[1].matchAll(/preserve">(.*?)<\/t>/g)].map(c => c[1].replaceAll("&quot;", '"').replaceAll("&amp;", "&"))), [[...EXPORT_FIELDS], ...table]);
   assert.doesNotMatch(sheet, /<f>/);
 

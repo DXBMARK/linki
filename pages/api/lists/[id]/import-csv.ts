@@ -1,11 +1,13 @@
 import { signedReference } from "@/lib/operator-local";
 import type { NextApiRequest, NextApiResponse } from "next";
 import { getDb } from "@/lib/db";
-import { importCsv } from "@/lib/csv-import";
+import { importCsv, recordCsvImport } from "@/lib/csv-import";
+import { operatorId } from "@/lib/operator";
+import { appRevision } from "@/lib/release";
 
 export const config = { api: { bodyParser: { sizeLimit: "3mb" } } };
 
-export default function handler(req: NextApiRequest, res: NextApiResponse) {
+export default async function handler(req: NextApiRequest, res: NextApiResponse) {
   if (req.method !== "POST") {
     res.setHeader("Allow", ["POST"]);
     return res.status(405).end();
@@ -24,6 +26,8 @@ export default function handler(req: NextApiRequest, res: NextApiResponse) {
   }
 
   if (Buffer.byteLength(csv, "utf8") > 2 * 1024 * 1024) return res.status(413).json({ error: "CSV exceeds 2 MiB limit" });
+  const userId = await operatorId(req);
   const result = importCsv(db, listId, csv);
+  if (userId) recordCsvImport(db, listId, userId, result, appRevision());
   res.json(result);
 }

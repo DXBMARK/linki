@@ -4,6 +4,7 @@ import { simpleParser } from "mailparser";
 import { getDb } from "@/lib/db";
 import { sendEmail, type EmailAccount } from "@/lib/email/sender";
 import { decryptSecret } from "@/lib/crypto";
+import { keepSent, withSent, type EmailMessage } from "@/lib/email/sent";
 import { randomUUID } from "crypto";
 
 // Email conversation for one contact, account-resolved automatically so callers (incl. the MCP)
@@ -67,7 +68,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     for (let attempt = 1; attempt <= 2; attempt++) {
       try {
         const messages = await fetchThread(cfg, target.email.toLowerCase());
-        return res.json({ email_account_id: account.id, contact_email: target.email, messages });
+        return res.json({ email_account_id: account.id, contact_email: target.email, messages: withSent(db, targetId, account.id, messages) });
       } catch (err) {
         lastErr = err;
         console.warn(`[targets/emails] IMAP attempt ${attempt} failed:`, err instanceof Error ? err.message : err);
@@ -106,10 +107,11 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     }
 
     try {
-      await sendEmail(
+      const messageId = await sendEmail(
         { ...account, password: decryptSecret(account.password)! } as EmailAccount,
         target.email, finalSubject, body
       );
+      keepSent(db, { targetId, emailAccountId: account.id, subject: finalSubject, body, messageId });
       // Record it on the contact's timeline (best-effort; the email already went out).
       try {
         db.prepare("INSERT INTO activity_logs (id, target_id, type, body, logged_at) VALUES (?, ?, 'email', ?, ?)")
@@ -127,10 +129,6 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
 }
 
 interface ImapConfig { host: string; port: number; user: string; password: string; }
-interface EmailMessage {
-  uid: number; from: string; to: string; subject: string; date: string;
-  text: string; messageId: string | null;
-}
 
 async function fetchThread(cfg: ImapConfig, contactEmail: string): Promise<EmailMessage[]> {
   return new Promise((resolve, reject) => {
@@ -173,6 +171,7 @@ async function fetchThread(cfg: ImapConfig, contactEmail: string): Promise<Email
                       subject: parsed.subject ?? "(no subject)",
                       date: parsed.date?.toISOString() ?? new Date().toISOString(),
                       text: parsed.text ?? "",
+                      html: null,
                       messageId: parsed.messageId ?? null,
                     });
                   } catch { /* skip malformed */ }

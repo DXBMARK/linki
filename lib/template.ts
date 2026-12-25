@@ -11,6 +11,11 @@ export interface TemplateContact {
   salutation?: string | null; // "Anrede": Herr / Frau / Herr Dr. …
 }
 
+// What /api/targets/[id] returns: its `company` is the linked company record, not the name an email uses.
+export function contactForTemplate<T extends { company_name?: string | null; company?: unknown }>(record: T): Omit<T, "company"> & { company: string | null } {
+  return { ...record, company: record.company_name ?? null };
+}
+
 export const TEMPLATE_VARIABLES = ["first_name", "last_name", "full_name", "salutation", "company", "title", "location"] as const;
 export type TemplateVariable = (typeof TEMPLATE_VARIABLES)[number];
 

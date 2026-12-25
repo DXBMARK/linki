@@ -34,6 +34,7 @@ const RESULT = { done: ["complete", "good"], running: ["running", "warn"], queue
 
 function show(data, chosen) {
   const list = data.lists.find(l => l.id === chosen) ?? data.lists[0];
+  if (!list) state("Connected", "good");
   if (!list) return message("No lists yet", "Make a list in Linki, then bring people into it.", "Make a list", () => go("/lists?do=new"));
   const account = data.accounts.find(a => a.id === list.account_id) ?? (data.accounts.length === 1 && data.accounts[0]) ?? null;
   const running = data.latest.find(j => j.status === "running" && j.kind !== "email_lookup"), looking = data.latest.find(j => j.kind === "email_lookup" && ["running", "queued"].includes(j.status) && j.list_id === list.id);

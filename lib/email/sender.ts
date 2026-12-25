@@ -14,12 +14,14 @@ export interface EmailAccount {
   password: string;
 }
 
+/** Sends one message and returns its Message-ID. inReplyTo keeps it in the same conversation. */
 export async function sendEmail(
   account: EmailAccount,
   to: string,
   subject: string,
-  body: string
-): Promise<void> {
+  body: string,
+  inReplyTo?: string | null
+): Promise<string | null> {
   // The last stop before a message leaves, whichever way it was asked for.
   if (!sendingAllowed()) throw new Error(SENDING_OFF);
   const transporter = nodemailer.createTransport({
@@ -44,10 +46,12 @@ export async function sendEmail(
     : account.from_email;
 
   try {
-    await transporter.sendMail({
+    const { messageId } = await transporter.sendMail({
       from, to, subject, text: body,
       ...(account.reply_to ? { replyTo: account.reply_to } : {}),
+      ...(inReplyTo ? { inReplyTo, references: inReplyTo } : {}),
     });
+    return messageId ?? null;
   } finally { transporter.close(); }
 }
 
@@ -60,7 +64,8 @@ const problem = (err: unknown, host: string, port: number) => {
   const { code, message } = err as { code?: string; message?: string };
   return code === "ETIMEDOUT" || /timed? ?out/i.test(message ?? "")
     ? `${host} did not answer on port ${port}. Check the server name and the port. If both are right, the network of this Linki server does not allow this mail port.`
-    : message ?? String(err);
+    // A refused connection to a name with several addresses comes without a message. It must never read as success.
+    : message || `${host} did not accept the connection on port ${port}${code ? ` (${code})` : ""}. Check the server name and the port.`;
 };
 
 export async function testSmtpConnection(account: Omit<EmailAccount, "id">): Promise<string | null> {

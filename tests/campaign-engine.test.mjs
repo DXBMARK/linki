@@ -100,7 +100,7 @@ before(async () => {
   const load = async path => { const m = await import(new URL(path, root)); return m.default?.default ?? m.default ?? m; };
   db = (await import(new URL("lib/db.ts", root))).getDb();
   runner = await import(new URL("lib/linkedin/runner.ts", root)); tick = () => runner.tick(db);
-  routes = { create: await load("pages/api/runs/index.ts"), run: await load("pages/api/runs/[id]/index.ts"), start: await load("pages/api/runs/[id]/start.ts"), retry: await load("pages/api/runs/[id]/retry.ts"), unenroll: await load("pages/api/runs/[id]/unenroll.ts") };
+  routes = { create: await load("pages/api/runs/index.ts"), run: await load("pages/api/runs/[id]/index.ts"), start: await load("pages/api/runs/[id]/start.ts"), retry: await load("pages/api/runs/[id]/retry.ts"), unenroll: await load("pages/api/runs/[id]/unenroll.ts"), workflow: await load("pages/api/workflows/[id]/index.ts"), check: await load("pages/api/inbox/check.ts"), thread: await load("pages/api/inbox/thread.ts"), reply: await load("pages/api/inbox/reply.ts"), mailbox: await load("pages/api/email-accounts/[id]/test.ts") };
 });
 after(() => { server?.close(); imapServer?.close(); db?.close(); rmSync(tmp, { recursive: true, force: true }); assert.deepEqual(world.outside, [], "nothing connected outside this machine"); });
 
@@ -113,7 +113,7 @@ const steps = (workflow, list) => {
 };
 beforeEach(() => {
   // The database is this test's own, in a temporary folder.
-  for (const table of ["logs", "run_profile_tracks", "run_profiles", "runs", "workflow_steps", "workflows", "list_targets", "lists", "targets", "email_accounts", "accounts", "email_replies", "integrations"]) db.prepare(`DELETE FROM ${table}`).run();
+  for (const table of ["logs", "run_profile_tracks", "run_profiles", "runs", "workflow_steps", "workflows", "list_targets", "lists", "targets", "email_accounts", "accounts", "email_replies", "sent_emails", "integrations"]) db.prepare(`DELETE FROM ${table}`).run();
   Object.assign(sink, { mail: [], refuse: false, onMail: null }); world.linkedin = []; world.provider = []; world.onLinkedin = null; Object.assign(inbox, { letters: [], asked: [] });
   for (const [id, signedIn] of [["li", 1], ["li-out", 0]]) db.prepare("INSERT INTO accounts (id, name, email, is_authenticated, active_hours_start, active_hours_end, working_days, timezone) VALUES (?, ?, ?, ?, 0, 24, '1,2,3,4,5,6,7', 'UTC')").run(id, id, id + "@example.invalid", signedIn);
   db.prepare("INSERT INTO email_accounts (id, name, from_email, smtp_host, smtp_port, smtp_secure, imap_host, imap_port, username, password, daily_email_limit, active_hours_start, active_hours_end, working_days, timezone) VALUES ('mail', 'mail', 'demo@example.invalid', 'localhost', ?, 1, 'localhost', 1, 'demo', 'fixture', 50, 0, 24, '1,2,3,4,5,6,7', 'UTC')").run(server.address().port);
@@ -244,4 +244,57 @@ test("a reply is kept and stops the rest of the sequence for that person only", 
   assert.deepEqual(db.prepare("SELECT target_id, from_email, body_text FROM email_replies").all(), [{ target_id: "ada", from_email: "ada@example.invalid", body_text: "Please call me." }]);
   assert.deepEqual(tracks().filter(t => t.who === "ada").map(t => [t.state, t.error, t.next]), [["skipped", "Lead replied", null]]);
   assert.ok(inbox.asked.some(line => line.startsWith("EXAMINE")) && !inbox.asked.some(line => /STORE|EXPUNGE|APPEND|COPY/.test(line)), "the mailbox is read and never changed"); assert.equal(status(id), "running");
+});
+
+// NE-OPS-047: what a customer meets who only sends email.
+/** As call, for a handler that answers later, and with the query it is asked with. */
+const ask = async (route, method, query, body) => { let status = 200, sent; const res = { status(s) { status = s; return res; }, json(b) { sent = b; return res; }, end() { return res; }, setHeader() {} }; await routes[route]({ method, query, body }, res); return { status, body: sent }; };
+const letter = (from, body, at = "10:00", more = "") => `From: ${from}\r\nTo: demo@example.invalid\r\nSubject: Re: Hello\r\nDate: Thu, 24 Dec 2026 ${at}:00 +0000\r\n${more}\r\n${body}\r\n`;
+const readFrom = at => db.prepare("UPDATE email_accounts SET inbox_synced_at = ?, imap_port = ?").run(at, imapServer.address().port);
+const minutesAgo = n => new Date(Date.now() - n * 60_000).toISOString().slice(0, 19).replace("T", " ");
+
+test("an email campaign runs where no LinkedIn account was ever added", async () => {
+  db.prepare("DELETE FROM accounts").run(); const made = create({ account_id: undefined }); assert.equal(made.status, 201, JSON.stringify(made.body)); const id = made.body.id;
+  db.prepare("UPDATE runs SET status = 'running' WHERE id = ?").run(id); due(); await tick(); assert.deepEqual(received(), people); await tick(); assert.equal(status(id), "completed");
+  steps("wf2", ["message"]); const refused = create({ workflow_id: "wf2", account_id: undefined }); assert.equal(refused.status, 409); assert.match(refused.body.message, /Choose an account/, "LinkedIn steps still need one");
+});
+test("the inbox is read again before a follow-up leaves, so nobody who answered gets one", async () => {
+  steps("wf", ["email", "email"]); launch({ target_ids: ["ada", "ben"] }); due(); await tick(); assert.deepEqual(received(), ["ada", "ben"]);
+  inbox.letters = [letter("Ada Demo <ada@example.invalid>", "Yes please.")]; readFrom(minutesAgo(60)); due(); await tick();
+  assert.deepEqual(received(), ["ada", "ben", "ben"]); assert.deepEqual(tracks().filter(t => t.who === "ada").map(t => t.error), ["Lead replied"]);
+  assert.equal(inbox.asked.filter(line => line === "LOGIN").length, 1); inbox.asked = []; await tick(); assert.deepEqual(inbox.asked, [], "and it is not read over and over");
+});
+test("replies are fetched when asked for, also after the campaign has finished", async () => {
+  const id = launch({ target_ids: ["ada", "ben"] }); due(); await tick(); await tick(); assert.equal(status(id), "completed");
+  inbox.letters = [letter("Ada Demo <ada@example.invalid>", "Call me on Monday.")]; readFrom(minutesAgo(1));
+  const first = await ask("check", "POST", {}); assert.deepEqual([first.status, first.body.mailboxes, first.body.replies, first.body.problems], [200, 1, 1, []]);
+  assert.deepEqual(db.prepare("SELECT body_text FROM email_replies").all(), [{ body_text: "Call me on Monday." }]);
+  assert.equal((await ask("check", "POST", {})).body.replies, 0); assert.equal(db.prepare("SELECT count(*) n FROM email_replies").get().n, 1, "the same reply is kept once");
+  db.prepare("UPDATE email_accounts SET imap_port = 1").run(); const failed = await ask("check", "POST", {}); assert.equal(failed.body.problems.length, 1, "a mailbox that cannot be read is named"); assert.equal(failed.body.problems[0].mailbox, "mail");
+});
+test("a conversation shows what was sent as well as the answer, and a reply stays in the same thread", async () => {
+  launch({ target_ids: ["ada"] }); due(); await tick(); const sentAt = db.prepare("SELECT sent_at, message_id FROM sent_emails").get(); assert.match(sentAt.message_id, /^<.+@.+>$/);
+  db.prepare("UPDATE sent_emails SET sent_at = '2026-12-24T09:00:00.000Z'").run();
+  inbox.letters = [letter("Ada Demo <ada@example.invalid>", "Yes please.", "10:00", "Message-ID: <answer@example.invalid>\r\n")]; readFrom(minutesAgo(1)); await ask("check", "POST", {});
+  const read = async () => (await ask("thread", "GET", { targetId: "ada", emailAccountId: "mail" })).body.messages; let thread = await read();
+  assert.deepEqual(thread.map(m => [m.text.trim(), m.subject]), [["Body 1", "Hello ada"], ["Yes please.", "Re: Hello"]]);
+  const sent = await ask("reply", "POST", {}, { emailAccountId: "mail", targetId: "ada", to: "ada@example.invalid", subject: "Re: Hello", body: "Thank you.", inReplyTo: thread[1].messageId }); assert.equal(sent.status, 200);
+  assert.match(sink.mail.at(-1).text, /In-Reply-To: <answer@example\.invalid>/); thread = await read(); assert.equal(thread.length, 3); assert.equal(thread.at(-1).text, "Thank you.");
+});
+test("a draft keeps its list, its people and its mailbox until it starts", () => {
+  const kept = { list_id: "list", target_ids: ["ada"], account_id: null, email_account_ids: ["mail"] };
+  assert.equal(call("workflow", "PUT", "wf", { draft: { ...kept, anything: "else" } }).status, 200); const read = () => JSON.parse(db.prepare("SELECT draft_json FROM workflows WHERE id = 'wf'").get().draft_json);
+  assert.deepEqual(read(), kept, "only what is known is kept"); call("workflow", "PUT", "wf", { name: "Renamed" }); assert.deepEqual(read(), kept, "renaming does not lose it");
+  assert.equal(call("workflow", "PUT", "wf", { draft: "x" }).status, 400); call("workflow", "PUT", "wf", { draft: null }); assert.equal(db.prepare("SELECT draft_json FROM workflows WHERE id = 'wf'").get().draft_json, null);
+});
+test("a mailbox that stops working is no longer shown as tested", async () => {
+  readFrom(minutesAgo(1)); const verified = () => db.prepare("SELECT is_verified FROM email_accounts").get().is_verified; db.prepare("UPDATE email_accounts SET is_verified = 0").run();
+  const good = await ask("mailbox", "POST", { id: "mail" }); assert.equal(good.status, 200, JSON.stringify(good.body)); assert.equal(verified(), 1);
+  db.prepare("UPDATE email_accounts SET imap_port = 1").run(); const bad = await ask("mailbox", "POST", { id: "mail" }); assert.equal(bad.status, 400); assert.match(bad.body.imap.error, /did not accept the connection/, "a refusal without words is still a failure"); assert.equal(verified(), 0);
+});
+test("every planned time lies in the working hours of the mailbox, in its own time zone", async () => {
+  steps("wf", ["email"]); for (const zone of ["Asia/Dubai", "Pacific/Auckland", "America/Los_Angeles", "Europe/London"]) {
+    db.prepare("DELETE FROM runs").run(); db.prepare("UPDATE email_accounts SET timezone = ?, active_hours_start = 9, active_hours_end = 18").run(zone); launch(); await tick();
+    for (const { next } of tracks()) { const hour = Number(new Intl.DateTimeFormat("en-GB", { timeZone: zone, hour: "2-digit", hourCycle: "h23" }).format(new Date(next))); assert.ok(hour >= 9 && hour < 18, `${zone}: ${next} is ${hour} o'clock there`); }
+  }
 });

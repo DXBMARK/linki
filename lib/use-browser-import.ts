@@ -10,7 +10,8 @@ export const EXTENSION_PROTOCOL = 2;
 const SILENCE_LIMIT_MS = 400_000;
 
 export interface ReadProgress { step: "sign-in" | "contract" | "reading" | "checking"; count?: number; total?: number; page?: number }
-export interface LinkiExtension { version: string; current: boolean }
+/** `on`: whether the person has agreed to it. Versions before 1.4.1 do not say, so it stays undefined. */
+export interface LinkiExtension { version: string; current: boolean; on?: boolean }
 export interface AccountNumbers { profile: string; profile_after: string; connections: number; pending: number; profile_views: number; period: string | null }
 
 type Incoming = { from: "linki-extension"; id?: string } & Record<string, unknown>;
@@ -33,7 +34,7 @@ export function useLinkiExtension(): { extension: LinkiExtension | null | undefi
   const [extension, setExtension] = useState<LinkiExtension | null | undefined>(undefined);
   useEffect(() => {
     const stop = listen(message => {
-      if (message.type === "ready" && typeof message.version === "string") { installed = message.version; setExtension({ version: message.version, current: message.protocol === EXTENSION_PROTOCOL }); }
+      if (message.type === "ready" && typeof message.version === "string") { installed = message.version; setExtension({ version: message.version, current: message.protocol === EXTENSION_PROTOCOL, on: typeof message.on === "boolean" ? message.on : undefined }); }
     });
     tell({ type: "ping" });
     const silent = setTimeout(() => setExtension(known => known ?? null), 1_500);

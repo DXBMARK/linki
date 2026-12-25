@@ -15,14 +15,17 @@ export interface UnboundList {
 }
 const linkedInList = (url: string | null) => /\/people\/(\d+)/.exec(url ?? "")?.[1] ?? null;
 
-/** What linking would change, without changing it. An account is proposed only when the list's own records name it. */
+/** What linking would change, without changing it. An account is proposed only when the list's own records name it.
+ * A list that never came from LinkedIn, such as one from a file, needs no account and is left out. */
 export function unboundLists(db: DB): UnboundList[] {
   const accounts = new Map((db.prepare("SELECT a.id, a.name, (SELECT count(*) FROM lists l WHERE l.account_id = a.id) lists FROM accounts a").all() as { id: string; name: string; lists: number }[]).map(a => [a.id, a]));
   const bound = db.prepare("SELECT name, sales_nav_url url FROM lists WHERE account_id IS NOT NULL").all() as { name: string; url: string | null }[];
   const rows = db.prepare(
     `SELECT l.id, l.name, l.created_at, l.sales_nav_url url, (SELECT count(*) FROM list_targets t WHERE t.list_id = l.id) members,
             (SELECT count(DISTINCT t.target_id) FROM list_targets t JOIN list_targets o ON o.target_id = t.target_id AND o.list_id <> t.list_id WHERE t.list_id = l.id) shared
-     FROM lists l WHERE l.account_id IS NULL ORDER BY l.created_at, l.id`).all() as { id: string; name: string; created_at: string | null; url: string | null; members: number; shared: number }[];
+     FROM lists l WHERE l.account_id IS NULL
+       AND (COALESCE(l.sales_nav_url, '') <> '' OR EXISTS (SELECT 1 FROM list_imports i WHERE i.list_id = l.id) OR EXISTS (SELECT 1 FROM browser_jobs j WHERE j.list_id = l.id))
+     ORDER BY l.created_at, l.id`).all() as { id: string; name: string; created_at: string | null; url: string | null; members: number; shared: number }[];
   const reads = db.prepare(
     `SELECT account_id, status, source, COALESCE(finished_at, started_at) at FROM list_imports WHERE list_id = ?
      UNION ALL SELECT account_id, status, 'browser', COALESCE(finished_at, started_at) FROM browser_jobs WHERE list_id = ? ORDER BY at DESC`);

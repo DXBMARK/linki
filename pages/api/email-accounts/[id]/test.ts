@@ -54,9 +54,8 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
 
   const ok = !smtpError && !imapError;
 
-  if (ok) {
-    db.prepare("UPDATE email_accounts SET is_verified = 1 WHERE id = ?").run(id);
-  }
+  // The mark on the page is the result of the last test, so a mailbox that stopped working loses it.
+  db.prepare("UPDATE email_accounts SET is_verified = ? WHERE id = ?").run(ok ? 1 : 0, id);
 
   return res.status(ok ? 200 : 400).json({
     ok,

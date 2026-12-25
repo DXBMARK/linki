@@ -3,6 +3,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import Database from "better-sqlite3";
+import { importCsv, recordCsvImport } from "../lib/csv-import.ts";
 import { listActivity, redacted } from "../lib/activity.ts";
 import { confirmJob, jobReport, openJob, pauseJob, stageBatch } from "../lib/linkedin/browser-jobs.ts";
 import { extensionVersion, readBrowserBatch } from "../lib/linkedin/browser-leads.ts";
@@ -11,7 +12,7 @@ import { ENRICHMENT_TABLES } from "../lib/openenrich/jobs.ts";
 
 const LIST = "https://www.linkedin.com/sales/lists/people/7000000000000000001", SHA = "a".repeat(40);
 const source = readFileSync(new URL("../lib/db.ts", import.meta.url), "utf8");
-const tables = [...source.matchAll(/`(CREATE TABLE IF NOT EXISTS (?:browser_job|account_re)[^`]+)`/g)].map(m => m[1]);
+const tables = [...source.matchAll(/`(CREATE TABLE IF NOT EXISTS (?:browser_job|account_re|csv_imports)[^`]+)`/g)].map(m => m[1]);
 function open() {
   const db = new Database(":memory:");
   db.exec(`CREATE TABLE lists (id TEXT PRIMARY KEY, name TEXT, sales_nav_url TEXT, account_id TEXT);
@@ -71,4 +72,17 @@ test("the download carries no names", () => {
   const db = open(); read(db, "import", [lead(1)]);
   const { job } = openJob(db, { kind: "sync", listId: "l", accountId: "a", userId: "u", url: LIST }); pauseJob(db, job.id, "u", "Signed in as linkedin.com/in/someone-else, which is not this account.");
   assert.doesNotMatch(JSON.stringify(listActivity(db, "u").map(redacted)), /Demo|demo-owner|someone-else|7000000000000000001|Lead 1/);
+});
+test("a file import leaves a receipt, and a repeat of the same file adds nobody", () => {
+  const db = open();
+  db.exec("ALTER TABLE targets ADD COLUMN email TEXT; " + ["city", "country", "phone", "headline", "notes"].map(c => `ALTER TABLE targets ADD COLUMN ${c} TEXT;`).join(""));
+  const file = "linkedin_url,first_name,last_name\nhttps://www.linkedin.com/in/demo-one,Demo,One\nhttps://www.linkedin.com/in/demo-two,Demo,Two\n";
+  const load = csv => { recordCsvImport(db, "l", "u", importCsv(db, "l", csv), SHA); db.exec("UPDATE csv_imports SET imported_at = datetime(imported_at, '-1 minute')"); return listActivity(db, "u")[0]; };
+  const first = load(file);
+  assert.deepEqual([first.kind, first.source, first.status, first.error, first.counts], ["import", "csv_file", "done", null, { read: 2, added: 2, known_added: 0, already: 0, rejected: 0 }]);
+  assert.deepEqual(load(file).counts, { read: 2, added: 0, known_added: 0, already: 2, rejected: 0 });
+  const partly = load(file + ",No,Address\n");
+  assert.deepEqual([partly.status, partly.counts.rejected, partly.now], ["incomplete", 1, { members: 2, duplicates: 0 }]);
+  assert.match(partly.error, /^Row 4: needs at least a linkedin_url or an email/);
+  assert.deepEqual(listActivity(db, "someone else"), []);
 });

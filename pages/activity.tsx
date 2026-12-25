@@ -8,7 +8,7 @@ import type { Activity, ActivityKind, ActivitySource } from "@/lib/activity";
 const KIND: Record<ActivityKind, string> = { import: "Import", list_sync: "List sync", account_sync: "Account numbers", email_lookup: "Email lookup" };
 const SOURCE: Record<ActivitySource, string> = {
   browser_extension: "LinkedIn, in the operator's browser", server_session: "LinkedIn, by the server (no longer used)", apollo: "Apollo",
-  company_websites: "Company websites, through OpenEnrich", unknown: "Not recorded",
+  company_websites: "Company websites, through OpenEnrich", csv_file: "CSV file", unknown: "Not recorded",
 };
 const STATUS: Record<string, [string, string]> = {
   done: ["Complete", "bg-success/15 text-success"], running: ["Running", "bg-info/15 text-info"], queued: ["Waiting", "bg-info/15 text-info"], scheduled: ["Scheduled", "bg-info/15 text-info"],
@@ -16,7 +16,7 @@ const STATUS: Record<string, [string, string]> = {
 };
 const COUNT: Record<string, string> = {
   on_linkedin: "On LinkedIn", read: "Read", added: "Added", matched: "Already known or matched", first_seen: "Status recorded first time", changed: "Status changed", unchanged: "Status unchanged", skipped: "Not in this list", unknown: "Without a status",
-  accepted: "Invitation accepted", connections: "Connections", pending: "Invitations sent", profile_views: "Profile viewers", selected: "Selected", checked: "Checked", confirmed: "Confirmed", candidates: "Candidates",
+  known_added: "Known, added to list", already: "Already in list", rejected: "Rejected rows", accepted: "Invitation accepted", connections: "Connections", pending: "Invitations sent", profile_views: "Profile viewers", selected: "Selected", checked: "Checked", confirmed: "Confirmed", candidates: "Candidates",
 };
 const when = (utc: string) => new Date(utc.replace(" ", "T") + "Z").toLocaleString("en-GB", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
 const FAILED = new Set(["error", "incomplete", "paused"]);
@@ -88,7 +88,7 @@ export default function ActivityPage() {
                       </dl>
                       <dl className="grid sm:grid-cols-2 gap-x-6 gap-y-1 text-xs text-base-content/70">
                         <div><dt className="inline">Source: </dt><dd className="inline text-base-content">{SOURCE[item.source]}{item.period ? `, ${item.period.toLowerCase()}` : ""}</dd></div>
-                        {item.kind !== "email_lookup" && <div><dt className="inline">LinkedIn account: </dt><dd className="inline text-base-content">{item.account ? `${item.account.name}${item.account.profile ? ` (linkedin.com/in/${item.account.profile})` : ""}` : "not recorded"}</dd></div>}
+                        {item.kind !== "email_lookup" && item.source !== "csv_file" && <div><dt className="inline">LinkedIn account: </dt><dd className="inline text-base-content">{item.account ? `${item.account.name}${item.account.profile ? ` (linkedin.com/in/${item.account.profile})` : ""}` : "not recorded"}</dd></div>}
                         <div><dt className="inline">Finished: </dt><dd className="inline text-base-content">{item.finished_at ? when(item.finished_at) : "not yet"}</dd></div>
                         {item.extension_version && <div><dt className="inline">Extension: </dt><dd className="inline text-base-content">{item.extension_version}</dd></div>}
                         {item.app_revision && <div><dt className="inline">Linki: </dt><dd className="inline text-base-content font-mono">{item.app_revision.split(", ").map(r => r.slice(0, 7)).join(", ")}</dd></div>}

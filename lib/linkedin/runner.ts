@@ -13,6 +13,7 @@ import { sendMessage, NotConnectedError } from "@/lib/linkedin/message";
 import { shouldSyncAccepted, syncAcceptedConnections } from "@/lib/linkedin/sync-accepted";
 import { sendEmail } from "@/lib/email/sender";
 import { shouldSyncEmailInbox, syncEmailInbox } from "@/lib/email/inbox";
+import { keepSent } from "@/lib/email/sent";
 import { enrichProfile } from "@/lib/linkedin/enrich";
 import { matchPerson } from "@/lib/apollo";
 import { premium } from "@/lib/premium";
@@ -91,12 +92,17 @@ function isWithinSchedule(account: ScheduleConfig): boolean {
   return frac >= (account.active_hours_start ?? 9) && frac < (account.active_hours_end ?? 18);
 }
 
+/** The moment the day began in this time zone. The server itself may be in another one. */
+function dayStart(tz: string, date = new Date()): number {
+  const { hour, minute } = getLocalParts(tz, date);
+  return Math.floor(date.getTime() / 60_000) * 60_000 - (hour * 60 + minute) * 60_000;
+}
+
 function randomSlotInActiveWindow(account: ScheduleConfig, targetDate?: Date): string {
   const start = account.active_hours_start ?? 9;
   const end = account.active_hours_end ?? 18;
-  const base = targetDate ? new Date(targetDate) : new Date();
-  const startMs = new Date(base.getFullYear(), base.getMonth(), base.getDate(), start, 0, 0).getTime();
-  const endMs   = new Date(base.getFullYear(), base.getMonth(), base.getDate(), end,   0, 0).getTime();
+  const midnight = dayStart(account.timezone || "UTC", targetDate);
+  const startMs = midnight + start * 3600_000, endMs = midnight + end * 3600_000;
   return new Date(startMs + Math.random() * (endMs - startMs)).toISOString();
 }
 
@@ -905,7 +911,8 @@ async function executeStep(
       const finalEmailBody = sig ? `${emailBody}\n\n--\n${sig}` : emailBody;
       trSending(db, tr);
       log(db, runId, target.id, "info", `Sending email to ${name} <${freshTarget.email}>`);
-      await sendEmail({ ...emailAccount, password: decryptSecret(emailAccount.password)! }, freshTarget.email, emailSubject, finalEmailBody);
+      const messageId = await sendEmail({ ...emailAccount, password: decryptSecret(emailAccount.password)! }, freshTarget.email, emailSubject, finalEmailBody);
+      keepSent(db, { targetId: target.id, emailAccountId, subject: emailSubject, body: finalEmailBody, messageId });
       trRecordContext(db, tr, { emailSubject, emailBody });
       trAdvance(db, tr, steps);
       log(db, runId, target.id, "info", `Email sent to ${name}`);
@@ -1001,20 +1008,27 @@ async function globalLoop(): Promise<void> {
 
 type ActiveRun = { run_id: string; workflow_id: string; account_id: string; email_account_id: string | null; signed_in: number } & AccountLimits;
 
-/** Campaigns that can work now. One whose LinkedIn steps cannot work is paused and says so. */
+/** Campaigns that can work now. One whose LinkedIn steps cannot work is paused and says so. An email campaign may have no LinkedIn account. */
 function activeRunsNow(db: ReturnType<typeof getDb>): ActiveRun[] {
   pauseBlockedCampaigns(db);
   return db.prepare(`
-    SELECT r.id as run_id, r.workflow_id, r.account_id, r.email_account_id, a.is_authenticated as signed_in,
-           a.daily_connection_limit, a.daily_message_limit, a.daily_inmail_limit,
-           a.active_hours_start, a.active_hours_end, a.timezone, a.working_days
+    SELECT r.id as run_id, r.workflow_id, COALESCE(r.account_id, '') as account_id, r.email_account_id, COALESCE(a.is_authenticated, 0) as signed_in,
+           COALESCE(a.daily_connection_limit, 20) daily_connection_limit, COALESCE(a.daily_message_limit, 50) daily_message_limit, COALESCE(a.daily_inmail_limit, 15) daily_inmail_limit,
+           COALESCE(a.active_hours_start, 0) active_hours_start, COALESCE(a.active_hours_end, 24) active_hours_end, COALESCE(a.timezone, 'UTC') timezone, COALESCE(a.working_days, '1,2,3,4,5,6,7') working_days
     FROM runs r
-    JOIN accounts a ON a.id = r.account_id
+    LEFT JOIN accounts a ON a.id = r.account_id
     WHERE r.status = 'running'
   `).all() as ActiveRun[];
 }
 
 /** One round of work. Exported for tests. */
+/** Whether someone who was already written to from this mailbox is about to get the next email. */
+const followUpDue = (db: ReturnType<typeof getDb>, emailAccountId: string): boolean => db.prepare(
+  `SELECT 1 FROM run_profile_tracks t JOIN run_profiles p ON p.id = t.run_profile_id JOIN runs r ON r.id = p.run_id
+   WHERE p.email_account_id = ? AND r.status = 'running' AND t.track = 'email' AND t.state = 'in_progress' AND t.last_step_at IS NOT NULL
+     AND (t.next_step_at IS NULL OR datetime(t.next_step_at) <= datetime('now')) LIMIT 1`
+).get(emailAccountId) !== undefined;
+
 export async function tick(db: ReturnType<typeof getDb>): Promise<void> {
   if (!sendingAllowed()) { pauseUnsent(db); return; }
   const activeRuns = activeRunsNow(db);
@@ -1082,10 +1096,11 @@ export async function tick(db: ReturnType<typeof getDb>): Promise<void> {
   for (const emailAccId of activeEmailAccountIds) {
     if (seenEmailAccounts.has(emailAccId)) continue;
     seenEmailAccounts.add(emailAccId);
-    if (shouldSyncEmailInbox(emailAccId)) {
+    if (shouldSyncEmailInbox(emailAccId, followUpDue(db, emailAccId))) {
       try {
         console.log(`[runner] Starting IMAP sync for email account ${emailAccId}`);
-        const { replies, bounces } = await syncEmailInbox(emailAccId);
+        const { replies, bounces, error } = await syncEmailInbox(emailAccId);
+        if (error) for (const runId of activeRunIds) log(db, runId, null, "warn", `The inbox could not be read for replies: ${error}`);
         console.log(`[runner] IMAP sync complete — ${replies} replies, ${bounces} bounces`);
         for (const runId of activeRunIds) {
           if (replies > 0) log(db, runId, null, "info", `Email inbox sync: ${replies} new repl${replies === 1 ? "y" : "ies"} detected`);
@@ -1216,7 +1231,7 @@ export async function tick(db: ReturnType<typeof getDb>): Promise<void> {
             rt.error_message, rt.last_email_subject, rt.last_email_body, rt.last_linkedin_message,
             rt.pending_reply_context, rt.sending_step,
             rp.run_id, rp.target_id, rp.email_account_id,
-            r.account_id, r.workflow_id,
+            COALESCE(r.account_id, '') as account_id, r.workflow_id,
             t.connection_requested_at
      FROM run_profile_tracks rt
      JOIN run_profiles rp ON rp.id = rt.run_profile_id
@@ -1458,7 +1473,7 @@ function spreadEnrollBatch(
   const nowFrac = hour + minute / 60;
   const windowMs = (end - start) * 3600_000;
   const bucketMs = windowMs / batchSize;
-  const dayStartMs = new Date().setHours(start, 0, 0, 0);
+  const dayStartMs = dayStart(limits.timezone || "UTC") + start * 3600_000;
 
   for (let i = 0; i < pending.length; i++) {
     const row = pending[i];

@@ -50,8 +50,9 @@ export const STATS = { connections: 2315, pending: 8, profile_views: 197 };
 /** appPort: a running Linki that answers for the Linki host instead of the empty fixture page. */
 /** agree: whether the person turns the extension on after it is installed. */
 /** extension: the unpacked folder, and worker: whether it has a background part. linkiAnswer: [status, JSON] for each path of the Linki host. */
+/** ownPage: what /in/me/ does. "moves" to the profile's address, "stays" and shows the owner's edit link, "silent" stays without one. */
 /** profile: who is signed in, asked on every look. onList: called for each list page; "signed-out" ends the session there. */
-export async function browserWith({ total, signIn = "ready", appPort, profile = () => "meridian-owner", degree = () => "2nd", onList = () => {}, counter = path => counters[path], agree = true, extension = source, worker = true, linkiAnswer }) {
+export async function browserWith({ total, signIn = "ready", appPort, profile = () => "meridian-owner", degree = () => "2nd", onList = () => {}, counter = path => counters[path], agree = true, extension = source, worker = true, linkiAnswer, ownPage = "moves" }) {
   let signedIn = signIn === "ready";
   const answer = url => {
     if (url.hostname === new URL(LINKI).hostname) return html("<h1>Linki fixture</h1>");
@@ -60,6 +61,7 @@ export async function browserWith({ total, signIn = "ready", appPort, profile = 
       if (onList(Number(url.searchParams.get("page") ?? 1)) === "signed-out") return html("<script>location.replace('/login?again')</script>");
       return signedIn ? listPage(Number(url.searchParams.get("page") ?? 1), typeof total === "function" ? total() : total, degree()) : forward("/sales/login", 0);
     }
+    if (url.pathname === "/in/me/" && signedIn && ownPage !== "moves") return html(`<main><a href="/in/somebody-else/">Somebody else</a><a href="/in/somebody-else/overlay/contact-info/">Contact</a></main><script>setTimeout(() => { if (${ownPage === "stays"}) document.querySelector("main").insertAdjacentHTML("beforeend", '<a href="/in/${profile()}/edit/intro/">Edit</a>'); }, 1500)</script>`);
     if (url.pathname === "/in/me/") return signedIn ? forward(`/in/${profile()}/`, 300) : forward("/login", 0);
     if (url.pathname === "/login") { signedIn = true; return forward("/feed/", 3000); }
     if (url.pathname.startsWith("/in/")) return html("<h1>Profile</h1>");
@@ -91,14 +93,15 @@ export async function browserWith({ total, signIn = "ready", appPort, profile = 
   const welcomeUrl = new URL("/welcome.html", context.serviceWorkers()[0].url()).href;
   const welcomePages = () => context.pages().filter(page => page.url() === welcomeUrl);
   if (agree) {
-    // The extension opens this page by itself once, and may do so in the very tab that is opening it here.
-    const welcome = await context.newPage();
-    await welcome.goto(welcomeUrl).catch(error => { if (!error.message.includes(`interrupted by another navigation to "${welcomeUrl}"`)) throw error; });
-    await welcome.waitForURL(welcomeUrl);
+    // The extension opens this page by itself once and takes over any empty tab for it. A tab opened here at the same moment
+    // can be lost to that, so nothing is opened until the page is there, or the extension had no window to open it in.
+    for (let i = 0; i < 100 && !welcomePages().length; i++) await new Promise(done => setTimeout(done, 100));
+    if (!welcomePages().length) await (await context.newPage()).goto(welcomeUrl);
+    const [welcome] = welcomePages();
     await welcome.getByRole("button", { name: "Agree and turn on" }).click(); await welcome.getByText("The extension is on.").waitFor();
-    for (const page of welcomePages()) await page.close();
   }
   const linki = await context.newPage();
+  if (agree) for (const page of welcomePages()) await page.close();
   if (!appPort) await linki.goto(LINKI);
   /** One request to the extension as the Linki page makes it. `answer` stands in for the Linki server. */
   const ask = (request, answer = "ok") => linki.evaluate(([request, answer]) => new Promise(resolve => {

@@ -9,7 +9,10 @@ window.addEventListener("message", event => {
   if (event.source !== window || event.origin !== location.origin || message?.from !== "linki-page") return;
   if (message.type === "ping") {
     // An updated extension leaves this script behind without a runtime; stay silent so Linki asks for a reload.
-    if (chrome.runtime?.id) reply({ type: "ready", version: chrome.runtime.getManifest().version, protocol: PROTOCOL });
+    if (!chrome.runtime?.id) return;
+    const ready = { type: "ready", version: chrome.runtime.getManifest().version, protocol: PROTOCOL };
+    // Installed is not the same as turned on: until the person has agreed, nothing can be read.
+    chrome.storage.local.get("agreed").then(({ agreed }) => reply({ ...ready, on: agreed === true }), () => reply(ready));
     return;
   }
   // A Linki page from before this version.

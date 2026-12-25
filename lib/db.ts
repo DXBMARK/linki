@@ -468,6 +468,19 @@ function runMigrations(db: Database.Database) {
       created_at    TEXT NOT NULL DEFAULT (datetime('now')),
       PRIMARY KEY (filter_type, id)
     )`,
+    // The list, people and mailbox chosen for a campaign that has not started.
+    "ALTER TABLE workflows ADD COLUMN draft_json TEXT",
+    // Copies of what was sent. A mailbox shows only what arrived, so the conversation needs them.
+    `CREATE TABLE IF NOT EXISTS sent_emails (
+      id TEXT PRIMARY KEY,
+      target_id TEXT NOT NULL REFERENCES targets(id) ON DELETE CASCADE,
+      email_account_id TEXT NOT NULL REFERENCES email_accounts(id) ON DELETE CASCADE,
+      subject TEXT NOT NULL,
+      body TEXT NOT NULL,
+      message_id TEXT,
+      sent_at TEXT NOT NULL
+    )`,
+    "CREATE INDEX IF NOT EXISTS idx_sent_emails_target ON sent_emails(target_id, email_account_id)",
     "CREATE INDEX IF NOT EXISTS idx_sfc_type_query ON search_filter_cache(filter_type, query)",
     "CREATE INDEX IF NOT EXISTS idx_sfc_type_display ON search_filter_cache(filter_type, display_value)",
     // CSV import: lists can be flagged as linkedin- or email-only, so the runner/UI
@@ -568,6 +581,17 @@ function runMigrations(db: Database.Database) {
       read_at TEXT NOT NULL DEFAULT (datetime('now'))
     )`,
     "CREATE INDEX IF NOT EXISTS idx_account_reads_account ON account_reads(account_id, read_at)",
+    // What each file import did, for the Activity page.
+    `CREATE TABLE IF NOT EXISTS csv_imports (
+      id TEXT PRIMARY KEY,
+      list_id TEXT NOT NULL,
+      user_id TEXT NOT NULL,
+      row_count INTEGER NOT NULL, added INTEGER NOT NULL, updated INTEGER NOT NULL, already INTEGER NOT NULL, rejected INTEGER NOT NULL,
+      error TEXT,
+      app_revision TEXT,
+      imported_at TEXT NOT NULL DEFAULT (datetime('now'))
+    )`,
+    "CREATE INDEX IF NOT EXISTS idx_csv_imports_user ON csv_imports(user_id, imported_at)",
     `CREATE TABLE IF NOT EXISTS browser_job_leads (
       job_id TEXT NOT NULL REFERENCES browser_jobs(id) ON DELETE CASCADE,
       lead_key TEXT NOT NULL,

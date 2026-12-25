@@ -51,7 +51,7 @@ export default function Setup() {
 
   // Whoever turns the extension on in another tab comes back to a page that knows it.
   useEffect(() => {
-    if (extension !== null || !state?.reading) return;
+    if ((extension !== null && extension?.on !== false) || !state?.reading) return;
     const back = () => { if (document.visibilityState === "visible") ask(); };
     document.addEventListener("visibilitychange", back);
     return () => document.removeEventListener("visibilitychange", back);
@@ -92,7 +92,7 @@ export default function Setup() {
             {state.operator ? <p>You are signed in as {state.operator.email}.</p> : <p>This is a service connection, not a person. Sign in to use Linki.</p>}
           </Item>
 
-          <Item tone={!state.reading ? "off" : extension?.current ? "ready" : "action"} title="Linki extension in this browser">
+          <Item tone={!state.reading ? "off" : extension?.current && extension.on !== false ? "ready" : "action"} title="Linki extension in this browser">
             {!state.reading ? <p>Reading LinkedIn is turned off on this server.</p>
               : extension === undefined ? <p>Looking for the extension…</p>
               : extension === null ? <>
@@ -107,6 +107,10 @@ export default function Setup() {
               : !extension.current ? <>
                 <p>Version {extension.version} is too old for this version of Linki. Update the extension on the Extensions page of Chrome, then reload this page.</p>
                 <button type="button" className="btn btn-sm" onClick={() => location.reload()}>Reload page</button>
+              </>
+              : extension.on === false ? <>
+                <p>Version {extension.version} is installed but turned off. It reads nothing until you agree to it.</p>
+                <p>Choose the Linki icon in Chrome&apos;s toolbar, then Read and decide. Linki looks again when you come back to this tab.</p>
               </>
               : <p>Version {extension.version} is running.</p>}
           </Item>

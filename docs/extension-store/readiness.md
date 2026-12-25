@@ -4,8 +4,8 @@ Checked on 24 December 2026 against the pages linked below. Nothing has been sub
 
 | Package | What it does | Verdict |
 |---|---|---|
-| Linki for Sales Navigator 1.4.0 | The panel, and reading a lead list, relationships and account numbers from the user's own LinkedIn tab | **Do not submit** without LinkedIn's written authorisation |
-| Linki Companion 1.4.0 | The panel only. It asks the organisation's Linki and nothing else | **Can be prepared for submission.** Four steps by the owner remain |
+| Linki for Sales Navigator 1.4.2 | The panel, and reading a lead list, relationships and account numbers from the user's own LinkedIn tab | **Do not submit** without LinkedIn's written authorisation |
+| Linki Companion 1.4.2 | The panel only. It asks the organisation's Linki and nothing else | **Can be prepared for submission.** Four steps by the owner remain |
 
 `python3 scripts/package-extension.py` builds both. The same source always gives the same bytes and SHA-256.
 

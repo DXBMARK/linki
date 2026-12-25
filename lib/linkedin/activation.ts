@@ -19,9 +19,9 @@ export function campaignStartProblem(db: Database.Database, campaign: { workflow
     return "An email step has no subject or no text. Complete it first.";
   if (!linkedin && !campaign.hasMailbox) return "Choose a mailbox to send from first. Mailboxes are added under Settings, Email.";
   if (linkedin && !linkedinServerAvailable()) return `${SERVER_OFF} Remove the LinkedIn steps to run this as an email campaign.`;
+  if (!linkedin) return null;
   const account = db.prepare("SELECT name, is_authenticated FROM accounts WHERE id = ?").get(campaign.accountId) as { name: string; is_authenticated: number } | undefined;
   if (!account) return "Choose an account for this campaign first. Accounts are added under Settings, LinkedIn.";
-  if (!linkedin) return null;
   return account.is_authenticated ? null : `${account.name} is not signed in to LinkedIn on this server. Sign in under Settings, then start the campaign.`;
 }
 

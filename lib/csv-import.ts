@@ -191,3 +191,13 @@ export function importCsv(db: DB, listId: string, csvText: string): CsvImportRes
 
   return { imported, updated, skipped, errors };
 }
+
+/** Keeps what one file import did, so the Activity page can show it. Row numbers only, never names. */
+export function recordCsvImport(db: DB, listId: string, userId: string, result: CsvImportResult, appRevision: string | null): void {
+  const rejected = result.errors.filter((e) => e.startsWith("Row ")).length;
+  const more = result.errors.length > 3 ? ` And ${result.errors.length - 3} more.` : "";
+  db.prepare(
+    `INSERT INTO csv_imports (id, list_id, user_id, row_count, added, updated, already, rejected, error, app_revision) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+  ).run(randomUUID(), listId, userId, result.imported + result.updated + result.skipped + rejected, result.imported, result.updated, result.skipped, rejected,
+    result.errors.length ? `${result.errors.slice(0, 3).join(". ")}.${more}` : null, appRevision);
+}

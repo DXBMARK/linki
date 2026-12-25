@@ -9,7 +9,7 @@ const pilot = work => { process.env.LINKI_PILOT = "enabled"; try { work(); } fin
 const server = ["/api/accounts/a/login", "/api/accounts/a/authenticate", "/api/accounts/a/li-stats", "/api/accounts/a/sync-accepted", "/api/lists/a/import", "/api/lists/a/enrich", "/api/lists/a/sync-status", "/api/targets/a/profile-scrape"];
 const providers = ["/api/lists/a/import-apollo", "/api/lists/a/apollo-enrich", "/api/integrations/apollo-lists"];
 const sends = ["/api/targets/a/emails", "/api/runs", "/api/runs/a/start", "/api/runs/a/retry", "/api/runs/a/enroll",
-  "/api/inbox/reply", "/api/email-accounts/a/send-test", "/api/email-accounts/a/test"], outward = [...server, ...providers, ...sends];
+  "/api/inbox/reply", "/api/inbox/check", "/api/email-accounts/a/send-test", "/api/email-accounts/a/test"], outward = [...server, ...providers, ...sends];
 const SWITCHES = { LINKI_SENDING: sendingAllowed, LINKI_PROVIDERS: providersAllowed, LINKI_ENRICH_EVERYONE: everyoneAllowed };
 const refused = (method, path) => blockedInPilot(method, path) || refusedHere(method, path) !== null;
 const turnOff = () => { for (const name of Object.keys(SWITCHES)) delete process.env[name]; };

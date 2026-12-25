@@ -19,7 +19,7 @@ const SENDS: Array<[RegExp, RegExp]> = [
   [/^\/api\/runs$/, /^POST$/],
   [/^\/api\/runs\/[^/]+\/(start|retry|enroll)$/, /./],
   [/^\/api\/targets\/[^/]+\/emails$/, /^POST$/],
-  [/^\/api\/inbox\/reply$/, /./],
+  [/^\/api\/inbox\/(reply|check)$/, /./],
   [/^\/api\/email-accounts\/[^/]+\/(send-test|test)$/, /./],
 ];
 const ASKS_PROVIDERS = [/^\/api\/lists\/[^/]+\/(import-apollo|apollo-enrich)$/, /^\/api\/integrations\/apollo-lists$/];
