@@ -1,4 +1,5 @@
 import { linkiFetch } from "@/lib/app-path";
+import Busy from "@/components/ui/Busy";
 import Head from "next/head";
 import { useState, useEffect, useRef } from "react";
 import { GetServerSideProps } from "next";
@@ -559,7 +560,7 @@ export default function ContactsPage({ lists: initialLists, total: initialTotal 
                   className="inline-flex items-center gap-1.5 px-4 py-1.5 rounded-lg text-sm font-medium bg-primary text-primary-content hover:bg-primary/90 transition-colors disabled:opacity-50"
                   disabled={newContactLoading}
                 >
-                  {newContactLoading ? <span className="loading loading-spinner loading-xs" /> : "Create"}
+                  <Busy when={newContactLoading}>Create</Busy>
                 </button>
               </div>
             </form>
@@ -594,7 +595,7 @@ export default function ContactsPage({ lists: initialLists, total: initialTotal 
                 disabled={!addToListId || addToListLoading}
                 onClick={addSelectedToList}
               >
-                {addToListLoading ? <span className="loading loading-spinner loading-xs" /> : "Add"}
+                <Busy when={addToListLoading}>Add</Busy>
               </button>
             </div>
           </div>
@@ -618,7 +619,7 @@ export default function ContactsPage({ lists: initialLists, total: initialTotal 
                 disabled={deleteLoading}
                 onClick={deleteSelected}
               >
-                {deleteLoading ? <span className="loading loading-spinner loading-xs" /> : "Delete permanently"}
+                <Busy when={deleteLoading}>Delete permanently</Busy>
               </button>
             </div>
           </div>

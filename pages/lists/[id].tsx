@@ -1,4 +1,5 @@
 import { linkiFetch, linkiPath } from "@/lib/app-path";
+import Busy from "@/components/ui/Busy";
 import { useServerMode } from "@/lib/use-linkedin-automation";
 import { useLinkiExtension } from "@/lib/use-browser-import";
 import { leadListUrl } from "@/lib/linkedin/browser-leads";
@@ -1078,7 +1079,7 @@ export default function ListDetailPage({
                   className="inline-flex items-center gap-1.5 px-4 py-1.5 rounded-lg text-sm font-medium bg-primary text-primary-content hover:bg-primary/90 transition-colors disabled:opacity-50"
                   disabled={creatingContact}
                 >
-                  {creatingContact ? <span className="loading loading-spinner loading-xs" /> : "Create"}
+                  <Busy when={creatingContact}>Create</Busy>
                 </button>
               </div>
             </form>

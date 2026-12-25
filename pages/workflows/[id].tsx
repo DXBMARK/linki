@@ -1,4 +1,5 @@
 import { lacksAddress, prospectStatus, prospectStep } from "@/lib/prospect-labels";
+import Busy from "@/components/ui/Busy";
 import { useServerMode } from "@/lib/use-linkedin-automation";
 import { linkiFetch, managementOnlyUi } from "@/lib/app-path";
 import Head from "next/head";
@@ -1840,7 +1841,7 @@ function Wizard({
                   onClick={saveDraft}
                   disabled={saving || launching}
                 >
-                  {saving ? <span className="loading loading-spinner loading-xs" /> : "Save draft"}
+                  <Busy when={saving}>Save draft</Busy>
                 </button>
               )}
             </div>
@@ -1851,7 +1852,7 @@ function Wizard({
                 onClick={saveAndClose}
                 disabled={saving || wizardSteps.length === 0}
               >
-                {saving ? <span className="loading loading-spinner loading-xs" /> : "Save"}
+                <Busy when={saving}>Save</Busy>
               </button>
             ) : isAddContacts ? (
               <button
@@ -1869,7 +1870,7 @@ function Wizard({
                 onClick={saveAndClose}
                 disabled={saving || wizardSteps.length === 0}
               >
-                {saving ? <span className="loading loading-spinner loading-xs" /> : "Save changes"}
+                <Busy when={saving}>Save changes</Busy>
               </button>
             ) : page !== "summary" ? (
               <button
