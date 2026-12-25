@@ -64,6 +64,19 @@ await withBrowser({ total: 5, agree: false }, async ({ ask, welcomePages, linked
 });
 console.log("ok nothing is read before the person agrees");
 
+// LinkedIn may leave /in/me/ in the address bar. Then only the owner's own edit link names the profile.
+await Promise.all([
+  withBrowser({ total: 5, ownPage: "stays" }, async ({ ask }) => {
+    assert.equal((await ask({ op: "identify" })).profile, OWNER);
+    const read = await ask(list()); assert.equal(read.error, undefined); assert.equal(read.batches.flatMap(b => b.leads).length, 5);
+    const other = await ask(list({ profile: "somebody-else" })); assert.equal(other.code, "other-account"); assert.equal(other.batches.length, 0, "another person's profile is still refused");
+  }),
+  withBrowser({ total: 5, ownPage: "silent" }, async ({ ask }) => {
+    const unknown = await ask(list()); assert.equal(unknown.code, "unreadable"); assert.equal(unknown.batches.length, 0, "nothing is read for a profile that cannot be named");
+  }),
+]);
+console.log("ok the profile page that keeps its /in/me/ address");
+
 let current = OWNER;
 await withBrowser({ total: 27, profile: () => current, onList: page => { if (page === 2) current = "someone-else"; } }, async ({ ask }) => {
   const switched = await ask(list());

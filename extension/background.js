@@ -100,11 +100,12 @@ async function inTab(request, job, work) {
 function identify() {}
 function refuse(code, message) { return Object.assign(new Error(message), { code }); }
 
-/** /in/me/ leads to the profile of whoever is signed in. Only the first look may wait for a person to sign in. */
+/** /in/me/ is the profile of whoever is signed in. LinkedIn used to replace the address with the profile's own; since
+ *  December 2026 it may stay, and then the page's edit link says whose it is. Only the first look may wait for a person to sign in. */
 async function whoIsSignedIn(tabId, job, first = false) {
   if (!first) { await pause(STAT_GAP_MS); await chrome.tabs.update(tabId, { url: OWN_PROFILE }); }
-  const own = await watch(tabId, OWN_PROFILE, { func: () => ({ path: location.pathname }) },
-    seen => (/^\/in\/me\/?$/.test(seen.path) ? null : seen), "LinkedIn did not show whose profile is signed in to this browser.", job, first, /^\/in\/[^/]+\/?$/);
+  const own = await watch(tabId, OWN_PROFILE, { func: readOwner },
+    seen => (/^\/in\/me\/?$/.test(seen.path) ? seen.owner && { path: `/in/${seen.owner}/` } : seen), "LinkedIn did not show whose profile is signed in to this browser.", job, first, /^\/in\/[^/]+\/?$/);
   return decodeURIComponent(own.path.split("/")[2]).toLowerCase();
 }
 
@@ -223,7 +224,13 @@ async function watch(tabId, url, script, accept, nothing, job, maySignIn = false
   throw stop;
 }
 
-// The two readers below run inside the LinkedIn page, so they must not use anything defined outside themselves.
+// The three readers below run inside the LinkedIn page, so they must not use anything defined outside themselves.
+/** LinkedIn offers "edit" only to the owner of a profile. Links that disagree, or none, name nobody. */
+function readOwner() {
+  const owners = new Set([...document.querySelectorAll('main a[href*="/edit/intro"]')].map(link => /^\/in\/([^/]+)\/edit\/intro\/?$/.exec(new URL(link.href, location.href).pathname)?.[1]).filter(name => name && name !== "me"));
+  return { path: location.pathname, owner: owners.size === 1 ? [...owners][0] : null };
+}
+
 function readCounter(selector, pattern) {
   const wanted = new RegExp(pattern, "i");
   const texts = [...document.querySelectorAll(selector)].map(node => (node.innerText ?? "").trim());

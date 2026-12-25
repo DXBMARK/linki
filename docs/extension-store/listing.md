@@ -1,4 +1,4 @@
-# Chrome Web Store listing: Linki for Sales Navigator 1.4.1
+# Chrome Web Store listing: Linki for Sales Navigator 1.4.2
 
 **Status: prepared, not submitted.** See [Before submitting](#before-submitting) and the [readiness review](readiness.md), which also covers the Linki Companion package.
 
@@ -8,7 +8,7 @@
 | Category | Workflow and planning |
 | Language | English (United Kingdom) |
 | Visibility | Private, trusted testers only |
-| Package | `python3 scripts/package-extension.py` writes `dist/linki-extension-1.4.1.zip`, `dist/linki-companion-1.4.1.zip` and their SHA-256 |
+| Package | `python3 scripts/package-extension.py` writes `dist/linki-extension-1.4.2.zip`, `dist/linki-companion-1.4.2.zip` and their SHA-256 |
 | Icon | `extension/icons/128.png` |
 | Screenshots | 1280 x 800, taken from the test application with invented people: `SCREENSHOTS=<folder> node tests/extension-import-app.mjs` |
 | Privacy policy, support page | To be published by DXBMARK. Draft: [privacy-policy.md](privacy-policy.md) |
@@ -50,6 +50,9 @@ LinkedIn does not permit extensions that copy data from its pages without its au
 2. Open the Linki address and sign in with the demo operator. **[Account to be created by DXBMARK and entered in the dashboard only, never in this file.]** It holds invented people.
 3. Open **Setup**. The extension is shown as running.
 4. Importing needs a LinkedIn account with Sales Navigator. The screenshots show the result with invented data.
+
+## Release notes 1.4.2
+- The linked account is recognised again after LinkedIn changed the address of the own profile page. Reading a list and the account's numbers works as before.
 
 ## Release notes 1.4.1
 - Setup in Linki says when the extension is installed but not turned on yet.
