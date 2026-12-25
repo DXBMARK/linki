@@ -81,6 +81,18 @@ try {
   await page.reload(); await first.row.getByText("Test failed", { exact: true }).waitFor(); assert.equal(await failures(), 2, "the result outlives the page");
   console.log("ok the server's answer is kept");
 
+  // A new or copied mailbox has no password to keep: the form asks for one and says what an empty field means.
+  const form = page.locator(".modal-open form"), lock = form.getByRole("button", { name: /^(Lock|Unlock to edit)$/ });
+  const asks = async () => { assert.equal(await lock.count(), 0); assert.equal(await form.getByText(/password kept|blank = keep/).count(), 0); assert.equal(await form.getByPlaceholder(/unchanged/).count(), 0); await form.getByText("IMAP password (blank = same as SMTP)").waitFor(); };
+  await page.getByRole("button", { name: "Add Account" }).click(); await asks(); await form.getByRole("button", { name: "Cancel" }).click();
+  await second.row.getByRole("button", { name: "Duplicate" }).click(); await asks();
+  await page.getByPlaceholder("you@gmail.com").first().fill("copy@fixture.example"); await form.locator("button[type=submit]").click();
+  assert.ok(await form.getByPlaceholder("xxxx xxxx xxxx xxxx").evaluate(node => node.validity.valueMissing), "the copy asks for its password");
+  await form.getByPlaceholder("xxxx xxxx xxxx xxxx").fill("another"); await form.locator("button[type=submit]").click(); await page.getByText("Account added").waitFor();
+  assert.deepEqual(db.prepare("SELECT imap_username, imap_password FROM email_accounts WHERE from_email = 'copy@fixture.example'").get(), { imap_username: "inbox-user", imap_password: null });
+  await second.row.getByRole("button", { name: "Edit" }).click(); assert.equal(await lock.count(), 2); assert.equal(await form.getByText(/password kept/).count(), 2); await form.getByRole("button", { name: "Cancel" }).click();
+  console.log("ok a copy asks for its password");
+
   // Saving another setting right after the page opened keeps the separate sign-in name for receiving.
   await first.row.getByRole("button", { name: "Edit" }).click(); await page.getByPlaceholder("My Gmail").fill("Renamed mailbox"); await page.locator(".modal-open button[type=submit]").click(); await page.getByText("Account updated").waitFor();
   assert.deepEqual(db.prepare("SELECT name, imap_username FROM email_accounts WHERE id = 'one'").get(), { name: "Renamed mailbox", imap_username: "inbox-user" });
