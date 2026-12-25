@@ -93,15 +93,15 @@ export async function browserWith({ total, signIn = "ready", appPort, profile = 
   const welcomeUrl = new URL("/welcome.html", context.serviceWorkers()[0].url()).href;
   const welcomePages = () => context.pages().filter(page => page.url() === welcomeUrl);
   if (agree) {
-    // The extension opens this page by itself once, and may do so in the very tab that is opening it here.
-    const welcome = await context.newPage();
-    // Chrome reports the losing request in either of these words; the wait below still insists on the page itself.
-    await welcome.goto(welcomeUrl).catch(error => { if (![`interrupted by another navigation to "${welcomeUrl}"`, "net::ERR_ABORTED"].some(words => error.message.includes(words))) throw error; });
-    await welcome.waitForURL(welcomeUrl);
+    // The extension opens this page by itself once and takes over any empty tab for it. A tab opened here at the same moment
+    // can be lost to that, so nothing is opened until the page is there, or the extension had no window to open it in.
+    for (let i = 0; i < 100 && !welcomePages().length; i++) await new Promise(done => setTimeout(done, 100));
+    if (!welcomePages().length) await (await context.newPage()).goto(welcomeUrl);
+    const [welcome] = welcomePages();
     await welcome.getByRole("button", { name: "Agree and turn on" }).click(); await welcome.getByText("The extension is on.").waitFor();
-    for (const page of welcomePages()) await page.close();
   }
   const linki = await context.newPage();
+  if (agree) for (const page of welcomePages()) await page.close();
   if (!appPort) await linki.goto(LINKI);
   /** One request to the extension as the Linki page makes it. `answer` stands in for the Linki server. */
   const ask = (request, answer = "ok") => linki.evaluate(([request, answer]) => new Promise(resolve => {
