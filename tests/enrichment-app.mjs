@@ -193,7 +193,10 @@ try {
   await stop("SIGTERM"); const cookieJar = (await page.context().cookies()).filter(c => c.name.includes("session"));
   await boot({ LINKI_PILOT: "" }); await page.context().addCookies(cookieJar); await page.goto(base + "/setup");
   await page.getByText("3 contacts are approved for a lookup.").waitFor(); assert.equal(await page.getByText(/pilot/i).filter({ visible: true }).count(), 0, "the full screens");
-  await page.getByText("1 list without", { exact: false }).or(page.getByText("A list without a LinkedIn account")).first().waitFor();
+  // A list from a file needs no LinkedIn account; one that came from LinkedIn without saying whose is still listed.
+  const unlinked = page.getByText("1 list without", { exact: false }).or(page.getByText("A list without a LinkedIn account")).first(); assert.equal(await unlinked.isVisible(), false);
+  db.prepare("INSERT INTO lists (id, name, sales_nav_url) VALUES ('older', 'Older list', 'https://www.linkedin.com/sales/lists/people/7000000000000000001')").run(); await page.reload(); await unlinked.waitFor();
+  db.prepare("DELETE FROM lists WHERE id = 'older'").run();
   db.prepare("INSERT INTO integrations (key, api_key) VALUES ('apollo', 'saved') ON CONFLICT(key) DO UPDATE SET api_key = 'saved'").run();
   for (const [path, body] of [["/lists/uk/apollo-enrich", {}], ["/lists/uk/import-apollo", { apollo_list_id: "x" }], ["/runs", {}], ["/runs/x/start", {}], ["/inbox/reply", {}], ["/email-accounts/box/test", {}], [`/targets/${ids[0]}/emails`, {}], ["/accounts/x/login", {}]]) assert.equal((await call(page, path, body)).status, 403, path);
   assert.equal((await call(page, "/integrations/apollo-lists")).status, 403);
