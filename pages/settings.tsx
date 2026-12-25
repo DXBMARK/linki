@@ -1,4 +1,5 @@
 import Services from "@/components/settings/Services";
+import Busy from "@/components/ui/Busy";
 import { linkiFetch, linkiPath, managementOnlyUi } from "@/lib/app-path";
 import { useServerMode } from "@/lib/use-linkedin-automation";
 import { browserZone, zoneChoices } from "@/lib/timezones";
@@ -485,7 +486,7 @@ function LinkedInTab({ initialAccounts }: { initialAccounts: LiAccount[] }) {
               <div className="modal-action mt-2">
                 <button type="button" className="inline-flex items-center px-3 py-1.5 rounded-lg text-sm text-base-content/70 hover:text-base-content hover:bg-base-300/50 transition-colors" onClick={() => { setShowModal(false); setEditingAccount(null); }}>Cancel</button>
                 <button type="submit" className="inline-flex items-center gap-1.5 px-4 py-1.5 rounded-lg text-sm font-medium bg-primary text-primary-content hover:bg-primary/90 transition-colors disabled:opacity-50" disabled={loading}>
-                  {loading ? <span className="loading loading-spinner loading-xs" /> : editingAccount ? "Save Changes" : "Add Account"}
+                  <Busy when={loading}>{editingAccount ? "Save Changes" : "Add Account"}</Busy>
                 </button>
               </div>
             </form>
@@ -1251,7 +1252,7 @@ function EmailTab({ initialAccounts }: { initialAccounts: EmailAccount[] }) {
                   Cancel
                 </button>
                 <button type="submit" className="inline-flex items-center gap-1.5 px-4 py-1.5 rounded-lg text-sm font-medium bg-primary text-primary-content hover:bg-primary/90 transition-colors disabled:opacity-50" disabled={loading}>
-                  {loading ? <span className="loading loading-spinner loading-xs" /> : editingAccount ? "Save changes" : <><RiMailLine size={14} /> Add Account</>}
+                  <Busy when={loading}>{editingAccount ? "Save changes" : <><RiMailLine size={14} /> Add Account</>}</Busy>
                 </button>
               </div>
             </form>
@@ -1305,7 +1306,7 @@ function EmailTab({ initialAccounts }: { initialAccounts: EmailAccount[] }) {
                   Cancel
                 </button>
                 <button type="submit" className="inline-flex items-center gap-1.5 px-4 py-1.5 rounded-lg text-sm font-medium bg-primary text-primary-content hover:bg-primary/90 transition-colors disabled:opacity-50" disabled={senderLoading}>
-                  {senderLoading ? <span className="loading loading-spinner loading-xs" /> : <><RiAddLine size={14} /> Add sender</>}
+                  <Busy when={senderLoading}><RiAddLine size={14} /> Add sender</Busy>
                 </button>
               </div>
             </form>
@@ -1495,7 +1496,7 @@ function TemplatesTab({ initialTemplates }: { initialTemplates: Template[] }) {
               <div className="modal-action mt-1">
                 <button type="button" className="inline-flex items-center px-3 py-1.5 rounded-lg text-sm text-base-content/70 hover:text-base-content hover:bg-base-300/50 transition-colors" onClick={() => setShowModal(false)}>Cancel</button>
                 <button type="submit" className="inline-flex items-center gap-1.5 px-4 py-1.5 rounded-lg text-sm font-medium bg-primary text-primary-content hover:bg-primary/90 transition-colors disabled:opacity-50" disabled={loading}>
-                  {loading ? <span className="loading loading-spinner loading-xs" /> : "Save"}
+                  <Busy when={loading}>Save</Busy>
                 </button>
               </div>
             </form>
@@ -1663,7 +1664,7 @@ function IntegrationsTab({ hasPremium }: { hasPremium: boolean }) {
                   required
                 />
                 <button type="submit" disabled={saving} className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium bg-primary text-primary-content hover:bg-primary/90 transition-colors disabled:opacity-50">
-                  {saving ? <span className="loading loading-spinner loading-xs" /> : "Save"}
+                  <Busy when={saving}>Save</Busy>
                 </button>
               </form>
             )}
@@ -1827,7 +1828,7 @@ function GeneralTab({ hasPremium }: { hasPremium: boolean }) {
             <input type="number" min={1} className="input input-bordered input-sm w-full bg-base-300/50" placeholder="1500" value={importCap} onChange={(e) => setImportCap(e.target.value === "" ? "" : Number(e.target.value))} required />
           </div>
           <button type="submit" disabled={capSaving} className="inline-flex items-center gap-1.5 px-4 py-1.5 rounded-lg text-sm font-medium bg-primary text-primary-content hover:bg-primary/90 transition-colors disabled:opacity-50">
-            {capSaving ? <span className="loading loading-spinner loading-xs" /> : "Save"}
+            <Busy when={capSaving}>Save</Busy>
           </button>
         </form>
       </div>
@@ -1891,7 +1892,7 @@ function GeneralTab({ hasPremium }: { hasPremium: boolean }) {
           </div>
           <div className="flex justify-end pt-1">
             <button type="submit" disabled={loading} className="inline-flex items-center gap-1.5 px-4 py-1.5 rounded-lg text-sm font-medium bg-primary text-primary-content hover:bg-primary/90 transition-colors disabled:opacity-50">
-              {loading ? <span className="loading loading-spinner loading-xs" /> : "Update password"}
+              <Busy when={loading}>Update password</Busy>
             </button>
           </div>
         </form>

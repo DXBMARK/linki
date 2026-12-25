@@ -1,4 +1,5 @@
 import { linkiFetch } from "@/lib/app-path";
+import Busy from "@/components/ui/Busy";
 import Head from "next/head";
 import { useState } from "react";
 import { GetServerSideProps } from "next";
@@ -235,7 +236,7 @@ export default function CompaniesPage({ initialCompanies }: { initialCompanies: 
                 <div className="modal-action mt-1">
                   <button type="button" className="inline-flex items-center px-3 py-1.5 rounded-lg text-sm text-base-content/70 hover:text-base-content hover:bg-base-300/50 transition-colors" onClick={() => setShowModal(false)}>Cancel</button>
                   <button type="submit" className="inline-flex items-center gap-1.5 px-4 py-1.5 rounded-lg text-sm font-medium bg-primary text-primary-content hover:bg-primary/90 transition-colors disabled:opacity-50" disabled={loading}>
-                    {loading ? <span className="loading loading-spinner loading-xs" /> : (editId ? "Save Changes" : "Add Company")}
+                    <Busy when={loading}>{editId ? "Save Changes" : "Add Company"}</Busy>
                   </button>
                 </div>
               </form>

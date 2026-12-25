@@ -88,7 +88,13 @@ try {
   await second.row.getByRole("button", { name: "Duplicate" }).click(); await asks();
   await page.getByPlaceholder("you@gmail.com").first().fill("copy@fixture.example"); await form.locator("button[type=submit]").click();
   assert.ok(await form.getByPlaceholder("xxxx xxxx xxxx xxxx").evaluate(node => node.validity.valueMissing), "the copy asks for its password");
-  await form.getByPlaceholder("xxxx xxxx xxxx xxxx").fill("another"); await form.locator("button[type=submit]").click(); await page.getByText("Account added").waitFor();
+  await form.getByPlaceholder("xxxx xxxx xxxx xxxx").fill("another");
+  // While it saves, the buttons keep their places: a second click must not land on Cancel.
+  const save = form.locator("button[type=submit]"), cancel = form.getByRole("button", { name: "Cancel" }), places = async () => [await save.boundingBox(), await cancel.boundingBox()].map(({ x, width }) => [x, width]);
+  let go; const pause = new Promise(done => { go = done; }), create = url => url.pathname.endsWith("/api/email-accounts");
+  await page.route(create, async route => { if (route.request().method() === "POST") await pause; await route.continue(); });
+  await save.scrollIntoViewIfNeeded(); const before = await places(); await save.click(); await save.locator(".loading").waitFor(); assert.ok(await save.isDisabled()); assert.deepEqual(await places(), before);
+  go(); await page.getByText("Account added").waitFor(); await page.unroute(create);
   assert.deepEqual(db.prepare("SELECT imap_username, imap_password FROM email_accounts WHERE from_email = 'copy@fixture.example'").get(), { imap_username: "inbox-user", imap_password: null });
   await second.row.getByRole("button", { name: "Edit" }).click(); assert.equal(await lock.count(), 2); assert.equal(await form.getByText(/password kept/).count(), 2); await form.getByRole("button", { name: "Cancel" }).click();
   console.log("ok a copy asks for its password");
@@ -111,6 +117,6 @@ try {
   const boxes = await page.locator("[data-sonner-toast]").evaluateAll(all => all.map(node => node.getBoundingClientRect()).map(({ top, bottom }) => [top, bottom]).sort((a, b) => a[0] - b[0]));
   assert.equal(boxes.length, 2); assert.ok(boxes[0][1] <= boxes[1][0], `notifications overlap: ${JSON.stringify(boxes)}`);
   assert.deepEqual(errors, []); db.close();
-  console.log("PASS mailbox test: no result, broken answers, expired session, both halves, two at once, kept, renamed, gone, archive, notifications");
+  console.log("PASS mailbox test: no result, broken answers, expired session, both halves, two at once, kept, copied, steady buttons, renamed, gone, archive, notifications");
 } catch (error) { console.error(log); throw error; }
 finally { await browser?.close(); if (app && app.exitCode === null) { app.kill("SIGTERM"); await Promise.race([new Promise(done => app.once("exit", done)), wait(5_000)]); } await rm(tmp, { recursive: true, force: true }); }

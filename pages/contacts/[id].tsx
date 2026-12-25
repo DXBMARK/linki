@@ -1,4 +1,5 @@
 import { linkiFetch } from "@/lib/app-path";
+import Busy from "@/components/ui/Busy";
 import Head from "next/head";
 import Link from "next/link";
 import { useState, useRef, useEffect } from "react";
@@ -1042,7 +1043,7 @@ export default function ContactDetailPage({
                   disabled={!addListId || addListLoading}
                   onClick={addToList}
                 >
-                  {addListLoading ? <span className="loading loading-spinner loading-xs" /> : "Add"}
+                  <Busy when={addListLoading}>Add</Busy>
                 </button>
               </div>
             </div>
