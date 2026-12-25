@@ -119,9 +119,12 @@ export async function testImapConnection(account: ImapTestAccount): Promise<stri
       resolve(null);
     });
 
-    imap.once("error", (err: Error) => {
+    // Stays for later errors too: one that nobody listens to would end the whole server.
+    imap.on("error", (err: Error) => {
       resolve(problem(err, account.imap_host, account.imap_port));
     });
+    // A server may also just hang up. After "ready" this changes nothing.
+    for (const over of ["end", "close"]) imap.once(over, () => resolve(problem({}, account.imap_host, account.imap_port)));
 
     imap.connect();
   });

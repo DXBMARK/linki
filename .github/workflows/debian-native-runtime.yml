@@ -41,6 +41,12 @@ on:
       - 'tests/extension-import-app.mjs'
       - 'tests/extension-panel.mjs'
       - 'tests/light-theme-browser.mjs'
+      - 'tests/mailbox-test-browser.mjs'
+      - 'lib/mailbox-test.ts'
+      - 'lib/app-path.ts'
+      - 'pages/settings.tsx'
+      - 'components/settings/**'
+      - 'pages/api/email-accounts/**'
       - 'tests/fixtures/extension-browser.mjs'
       - 'extension/**'
       - 'extension-companion/**'
@@ -104,6 +110,12 @@ on:
       - 'tests/extension-import-app.mjs'
       - 'tests/extension-panel.mjs'
       - 'tests/light-theme-browser.mjs'
+      - 'tests/mailbox-test-browser.mjs'
+      - 'lib/mailbox-test.ts'
+      - 'lib/app-path.ts'
+      - 'pages/settings.tsx'
+      - 'components/settings/**'
+      - 'pages/api/email-accounts/**'
       - 'tests/fixtures/extension-browser.mjs'
       - 'extension/**'
       - 'extension-companion/**'
@@ -214,6 +226,7 @@ jobs:
           docker run --rm "${desktop[@]}" linki-debian:candidate node tests/extension-import-browser.mjs
           docker run --rm "${desktop[@]}" linki-debian:candidate node tests/extension-panel.mjs
           docker run --rm "${desktop[@]}" linki-debian:candidate node tests/extension-import-app.mjs
+          docker run --rm "${desktop[@]}" linki-debian:candidate node tests/mailbox-test-browser.mjs
           docker run --rm "${desktop[@]}" linki-debian:candidate node tests/light-theme-browser.mjs
           docker run --rm -e MODE=production "${desktop[@]}" linki-debian:candidate node tests/light-theme-browser.mjs
           runtime=$(docker run -d "${flags[@]}" --mount "type=volume,source=$state,target=/data" -e LINKI_BASE_PATH=/leadops/linki -e LINKI_DEPLOYMENT_PROFILE=normal -e LINKI_DB_PATH=/data/linki.db -e NEXTAUTH_URL=http://127.0.0.1:3000/leadops/linki/api/auth -e NEXTAUTH_SECRET="$(openssl rand -hex 32)" linki-debian:candidate node node_modules/next/dist/bin/next start --hostname 127.0.0.1)

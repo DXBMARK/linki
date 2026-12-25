@@ -1,0 +1,104 @@
+// The Test button of a mailbox in the built application: whatever the server answers, only an explicit success reads as one,
+// both halves stay on the page, and the button comes back. Nothing listens at the mail addresses used here.
+import assert from "node:assert/strict";
+import { spawn } from "node:child_process";
+import { randomBytes, randomUUID } from "node:crypto";
+import { mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { setTimeout as wait } from "node:timers/promises";
+import Database from "better-sqlite3";
+import bcrypt from "bcryptjs";
+import { chromium } from "playwright";
+
+const tmp = await mkdtemp(join(tmpdir(), "linki-mailbox-")), dbPath = join(tmp, "app.db"), port = 3977, base = `http://127.0.0.1:${port}/leadops/linki`;
+const email = "operator@example.invalid", password = randomBytes(24).toString("hex");
+let app, browser, log = "";
+try {
+  const seed = new Database(dbPath);
+  seed.exec("CREATE TABLE users (id TEXT PRIMARY KEY, email TEXT NOT NULL UNIQUE, password_hash TEXT NOT NULL, created_at TEXT DEFAULT (datetime('now')))");
+  seed.prepare("INSERT INTO users(id,email,password_hash) VALUES(?,?,?)").run(randomUUID(), email, bcrypt.hashSync(password, 10));
+  seed.close();
+  app = spawn(process.execPath, ["node_modules/next/dist/bin/next", "start", "--hostname", "127.0.0.1", "--port", String(port)], {
+    env: { PATH: process.env.PATH, HOME: process.env.HOME, NODE_ENV: "production", LINKI_BASE_PATH: "/leadops/linki", LINKI_DEPLOYMENT_PROFILE: "normal", LINKI_SENDING: "enabled",
+      LINKI_DB_PATH: dbPath, NEXTAUTH_URL: base + "/api/auth", NEXTAUTH_SECRET: randomBytes(32).toString("hex"), NEXT_TELEMETRY_DISABLED: "1", APP_VERSION: "dev" },
+    stdio: ["ignore", "pipe", "pipe"],
+  });
+  for (const stream of [app.stdout, app.stderr]) stream.on("data", data => { log = (log + data).slice(-3500); });
+  let ready = false;
+  for (let i = 0; i < 60 && !ready && app.exitCode === null; i++) { ready = await fetch(`${base}/api/auth/csrf`, { signal: AbortSignal.timeout(800) }).then(r => r.ok, () => false); if (!ready) await wait(300); }
+  assert.ok(ready, "built app reached auth endpoint");
+  browser = await chromium.launch(process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH ? { executablePath: process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH } : {});
+  const page = await browser.newPage({ viewport: { width: 1280, height: 800 }, reducedMotion: "reduce" }), errors = [];
+  page.setDefaultTimeout(10_000);
+  page.on("pageerror", error => errors.push(error.message));
+  await page.route(url => url.hostname !== "127.0.0.1", route => route.abort());
+  await page.goto(base + "/login"); await page.getByPlaceholder("you@example.com", { exact: true }).fill(email); await page.getByPlaceholder("Your password", { exact: true }).fill(password);
+  await Promise.all([page.waitForURL(url => !url.pathname.endsWith("/login")), page.locator("button[type=submit]").click()]);
+  const db = new Database(dbPath);
+  for (const tour of ["dashboard", "settings", "workflows"]) db.prepare("INSERT OR REPLACE INTO app_settings (key, value) VALUES (?, '1')").run(`tour_seen_${tour}`);
+  for (const [id, name] of [["one", "First mailbox"], ["two", "Second mailbox"]])
+    db.prepare("INSERT INTO email_accounts (id, name, from_email, smtp_host, smtp_port, imap_host, imap_port, username, imap_username, password) VALUES (?, ?, ?, '127.0.0.1', 1, '127.0.0.1', 1, 'u', 'inbox-user', 'p')").run(id, name, `${id}@fixture.example`);
+  await page.goto(base + "/settings?tab=email");
+  const box = name => { const result = page.getByRole("status", { name: `Connection test for ${name}` }), row = page.locator("div.rounded-xl", { has: result }).last(); return { result, row, press: row.locator("button[data-pilot-off=sending]") }; };
+  const first = box("First mailbox"), second = box("Second mailbox");
+  await page.getByText("Not tested", { exact: true }).nth(1).waitFor();
+  const answers = "**/api/email-accounts/*/test"; let claimed = 0;
+  /** The button is free again. */
+  const free = async ({ press }) => { for (let i = 0; i < 40 && !await press.isEnabled(); i++) await wait(50); assert.ok(await press.isEnabled(), "the button comes back"); assert.equal(await press.locator(".loading").count(), 0); };
+  /** One press, answered as given. */
+  const tried = async (answer, expected) => {
+    await page.route(answers, answer); await first.press.click(); await first.result.getByText(expected).first().waitFor(); await free(first); await page.unroute(answers);
+    claimed += await page.getByText(/SMTP verified|IMAP verified/).count(); return first.result.innerText();
+  };
+  const json = (body, status = 200) => route => route.fulfill({ status, json: body });
+
+  // Answers without a result, a broken line and an expired session.
+  for (const [answer, words] of [[json({ error: "This mailbox could not be found." }, 404), /This mailbox could not be found\./], [json({}), /The test gave no result/], [json({ ok: true }), /The test gave no result/],
+    [route => route.fulfill({ status: 502, contentType: "text/html", body: "<h1>Bad gateway</h1>" }), /usable answer \(502\)/], [route => route.abort(), /could not be reached/],
+    [json({ error: "Not authenticated" }, 401), /session has expired/], [route => route.fulfill({ contentType: "text/html", body: "<form>Sign in</form>" }), /session has expired/]]) {
+    const text = await tried(answer, words); assert.match(text, /^Not tested\./); assert.doesNotMatch(text, /Connected/); assert.equal(await first.row.getByText("Verified", { exact: true }).count(), 0);
+  }
+  console.log("ok nothing but a result is a result");
+
+  // Each half keeps its own words, on the page and never in a passing notification.
+  let text = await tried(json({ ok: false, smtp: { ok: true }, imap: { ok: false, error: "Invalid credentials" } }, 400), /Invalid credentials/);
+  assert.match(text, /Sending \(SMTP\)\s+Connected to 127\.0\.0\.1 on port 1/); assert.match(text, /Receiving \(IMAP\)\s+Failed\. Invalid credentials/);
+  text = await tried(json({ ok: true, smtp: { ok: true }, imap: null }), /Not set up/); assert.match(text, /Connected/);
+  assert.equal(claimed, 0); assert.equal(await page.locator("[data-sonner-toast]").count(), 0, "no notification covers the page");
+  console.log("ok both halves are shown apart");
+
+  // Two tests at once: the first to finish does not free the other's button.
+  let finish; const held = new Promise(done => { finish = done; });
+  await page.route(answers, async route => { if (route.request().url().includes("/one/")) await held; await route.fulfill({ json: { ok: true, smtp: { ok: true }, imap: { ok: true } } }); });
+  await first.press.click(); await second.press.click(); await second.result.getByText("Receiving (IMAP)").waitFor(); await free(second);
+  await first.result.getByText(/Signing in to the mail servers/).waitFor(); assert.ok(await first.press.isDisabled()); finish(); await first.result.getByText("Receiving (IMAP)").waitFor(); await free(first); await page.unroute(answers);
+
+  // The real answer of the server: refused, kept, and still there after a reload. A mark from earlier is lost.
+  const failures = async () => (await first.result.innerText()).match(/Failed\./g)?.length;
+  db.prepare("UPDATE email_accounts SET is_verified = 1 WHERE id = 'one'").run(); await page.reload(); await first.row.getByText("Verified", { exact: true }).waitFor();
+  await first.press.click(); await first.row.getByText("Test failed", { exact: true }).waitFor(); assert.equal(await failures(), 2);
+  await page.reload(); await first.row.getByText("Test failed", { exact: true }).waitFor(); assert.equal(await failures(), 2, "the result outlives the page");
+  console.log("ok the server's answer is kept");
+
+  // Saving another setting right after the page opened keeps the separate sign-in name for receiving.
+  await first.row.getByRole("button", { name: "Edit" }).click(); await page.getByPlaceholder("My Gmail").fill("Renamed mailbox"); await page.locator(".modal-open button[type=submit]").click(); await page.getByText("Account updated").waitFor();
+  assert.deepEqual(db.prepare("SELECT name, imap_username FROM email_accounts WHERE id = 'one'").get(), { name: "Renamed mailbox", imap_username: "inbox-user" });
+
+  // The mailbox is gone: its row goes, and the page says why.
+  const renamed = box("Renamed mailbox"); await renamed.press.waitFor(); db.prepare("DELETE FROM email_accounts WHERE id = 'one'").run();
+  await renamed.press.click(); await page.getByText("This mailbox no longer exists.").waitFor(); assert.equal(await renamed.result.count(), 0);
+
+  // The same rule elsewhere: a campaign that could not be archived is not called archived.
+  db.prepare("INSERT INTO workflows (id, name) VALUES ('wf', 'Demo campaign')").run(); await page.goto(base + "/workflows"); await page.getByText("Demo campaign").first().waitFor();
+  await page.route("**/api/workflows/wf", route => route.request().method() === "PATCH" ? route.abort() : route.continue());
+  const archive = page.locator("button[title='Archive']").first(); await archive.click();
+  await page.getByText(/could not be reached/).waitFor(); assert.equal(await page.getByText("Campaign archived").count(), 0);
+  // Several notifications lie one above the other, never on top of each other.
+  await archive.click(); await page.locator("[data-sonner-toast]").nth(1).waitFor(); await wait(600);
+  const boxes = await page.locator("[data-sonner-toast]").evaluateAll(all => all.map(node => node.getBoundingClientRect()).map(({ top, bottom }) => [top, bottom]).sort((a, b) => a[0] - b[0]));
+  assert.equal(boxes.length, 2); assert.ok(boxes[0][1] <= boxes[1][0], `notifications overlap: ${JSON.stringify(boxes)}`);
+  assert.deepEqual(errors, []); db.close();
+  console.log("PASS mailbox test: no result, broken answers, expired session, both halves, two at once, kept, renamed, gone, archive, notifications");
+} catch (error) { console.error(log); throw error; }
+finally { await browser?.close(); if (app && app.exitCode === null) { app.kill("SIGTERM"); await Promise.race([new Promise(done => app.once("exit", done)), wait(5_000)]); } await rm(tmp, { recursive: true, force: true }); }

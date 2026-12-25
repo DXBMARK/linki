@@ -14,3 +14,7 @@ test("a server that answers keeps its own words", async t => {
   const port = await listen(t, s => s.end("554 no service here\r\n"));
   const message = await testSmtpConnection(box(port)); assert.ok(message); assert.doesNotMatch(message, /did not answer/);
 });
+test("a server that hangs up without a word is a failure, not a wait without end", { timeout: 8_000 }, async t => {
+  const port = await listen(t, s => s.end()); const [smtp, imap] = await Promise.all([testSmtpConnection(box(port)), testImapConnection(box(port))]);
+  for (const message of [smtp, imap]) assert.ok(message);
+});

@@ -19,6 +19,8 @@ export default function handler(req: NextApiRequest, res: NextApiResponse) {
     const existing = db.prepare("SELECT parent_account_id, smtp_host, imap_host, imap_password FROM email_accounts WHERE id = ?").get(id) as { parent_account_id: string | null; smtp_host: string; imap_host: string | null; imap_password: string | null } | undefined;
     if (!existing) return res.status(404).json({ error: "not found" });
     const isSubAccount = !!existing.parent_account_id;
+    const connection = () => JSON.stringify(db.prepare("SELECT smtp_host, smtp_port, smtp_secure, imap_host, imap_port, username, imap_username FROM email_accounts WHERE id = ?").get(id));
+    const tested = connection();
 
     const {
       name, from_email, from_name, reply_to,
@@ -109,6 +111,9 @@ export default function handler(req: NextApiRequest, res: NextApiResponse) {
         parent.imap_username, parent.imap_password,
         id
       );
+      // A test speaks for the settings it was made with. After a change the mailbox has to be tested again.
+      if (password || imap_password || connection() !== tested)
+        db.prepare("UPDATE email_accounts SET is_verified = 0, connection_test = NULL WHERE id = ? OR parent_account_id = ?").run(id, id);
     }
 
     return res.json({ ok: true });
