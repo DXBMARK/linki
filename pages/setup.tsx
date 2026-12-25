@@ -99,7 +99,7 @@ export default function Setup() {
                 <p>The extension is not running in this browser. It reads lists and account numbers from your own LinkedIn tab, only when you ask.</p>
                 <ol className="list-decimal pl-5 space-y-1">
                   <li>Open the Extensions page of Chrome from the menu: Extensions, then Manage Extensions.</li>
-                  <li>If Linki is listed, turn it on. If it is not, install it with the link from your Linki contact.</li>
+                  <li>If Linki is listed, turn it on. If it is not, turn on Developer mode, choose Load unpacked and select the Linki extension folder from your Linki contact.</li>
                   <li>Come back to this tab. Linki looks again by itself.</li>
                 </ol>
                 <button type="button" className="btn btn-sm" onClick={ask}>Look again</button>

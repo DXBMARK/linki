@@ -89,8 +89,8 @@ export default function ListsPage({ initialLists }: { initialLists: List[] }) {
     try {
       const res = await linkiFetch(`/api/imports/${id}/cancel`, { method: "POST" });
       if (!res.ok) throw new Error("Cancel failed");
-      toast.success("Import canceled");
-    } catch { toast.error("Import could not be canceled"); }
+      toast.success("Import cancelled");
+    } catch { toast.error("Import could not be cancelled"); }
   }
 
   const activeJobs = jobs.filter((j) => j.status === "running" || j.status === "scheduled");
@@ -124,7 +124,7 @@ export default function ListsPage({ initialLists }: { initialLists: List[] }) {
     <>
     <Head>
       <title>Lists — Linki</title>
-      <meta name="description" content="Local lead lists from authorized sources." />
+      <meta name="description" content="Local lead lists from authorised sources." />
       <meta name="robots" content="noindex, nofollow" />
     </Head>
     <div>

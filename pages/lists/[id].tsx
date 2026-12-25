@@ -1120,7 +1120,7 @@ export default function ListDetailPage({
                     <RiDownloadLine size={18} className="text-primary mt-0.5" />
                     <span>
                       <span className="block text-sm font-medium">CSV file</span>
-                      <span className="block text-xs text-base-content/70 mt-0.5">Upload contacts you are authorized to import. This does not sync LinkedIn.</span>
+                      <span className="block text-xs text-base-content/70 mt-0.5">Upload contacts you are authorised to import. This does not sync LinkedIn.</span>
                     </span>
                   </button>
                   {apolloConfigured && providers && (

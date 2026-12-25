@@ -86,7 +86,7 @@ function getLocalParts(tz: string, date = new Date()): { hour: number; minute: n
 
 function isWithinSchedule(account: ScheduleConfig): boolean {
   const { hour, minute, isoWeekday } = getLocalParts(account.timezone || "UTC");
-  const allowedDays = (account.working_days || "1,2,3,4,5").split(",").map(Number);
+  const allowedDays = workingDays(account);
   if (!allowedDays.includes(isoWeekday)) return false;
   const frac = hour + minute / 60;
   return frac >= (account.active_hours_start ?? 9) && frac < (account.active_hours_end ?? 18);
@@ -106,15 +106,23 @@ function randomSlotInActiveWindow(account: ScheduleConfig, targetDate?: Date): s
   return new Date(startMs + Math.random() * (endMs - startMs)).toISOString();
 }
 
-function rescheduleToTomorrow(account: ScheduleConfig): string {
-  const tomorrow = new Date();
-  tomorrow.setDate(tomorrow.getDate() + 1);
-  return randomSlotInActiveWindow(account, tomorrow);
+function workingDays(account: ScheduleConfig): number[] {
+  return (account.working_days || "1,2,3,4,5").split(",").map(Number);
+}
+
+/** The next day this account or mailbox works, tomorrow at the earliest, at some time within its hours. */
+function nextWorkingDaySlot(account: ScheduleConfig): string {
+  const candidate = new Date();
+  for (let i = 1; i <= 14; i++) {
+    candidate.setDate(candidate.getDate() + 1);
+    if (workingDays(account).includes(getLocalParts(account.timezone || "UTC", candidate).isoWeekday)) return randomSlotInActiveWindow(account, candidate);
+  }
+  return new Date(Date.now() + 86_400_000).toISOString();
 }
 
 function nextScheduledSlot(account: ScheduleConfig): string {
   const tz = account.timezone || "UTC";
-  const allowedDays = (account.working_days || "1,2,3,4,5").split(",").map(Number);
+  const allowedDays = workingDays(account);
   const end = account.active_hours_end ?? 18;
   const { hour: nowHour, minute: nowMin, isoWeekday: nowDay } = getLocalParts(tz);
   const nowFrac = nowHour + nowMin / 60;
@@ -122,13 +130,7 @@ function nextScheduledSlot(account: ScheduleConfig): string {
     const remaining = (end - nowFrac) * 3600_000;
     return new Date(Date.now() + Math.random() * remaining).toISOString();
   }
-  const candidate = new Date();
-  for (let i = 1; i <= 14; i++) {
-    candidate.setDate(candidate.getDate() + 1);
-    const { isoWeekday } = getLocalParts(tz, candidate);
-    if (allowedDays.includes(isoWeekday)) return randomSlotInActiveWindow(account, candidate);
-  }
-  return new Date(Date.now() + 86_400_000).toISOString();
+  return nextWorkingDaySlot(account);
 }
 
 interface WorkflowStep {
@@ -166,6 +168,7 @@ interface TrackRun {
   last_email_body: string | null;
   last_linkedin_message: string | null;
   pending_reply_context: string | null;
+  has_address?: number;
   sending_step: number | null;
   // joined from run_profiles / runs
   run_id: string;
@@ -902,7 +905,7 @@ async function executeStep(
       const hardLimit = effectiveEmailLimit(emailAccountLimits);
       if (sentTodayActual >= hardLimit) {
         log(db, runId, target.id, "warn", `Daily limit guard tripped for ${emailAccountId} (${sentTodayActual}/${hardLimit}) — rescheduling ${name} to tomorrow`);
-        trReschedule(db, tr, rescheduleToTomorrow(emailAccountLimits));
+        trReschedule(db, tr, nextWorkingDaySlot(emailAccountLimits));
         return;
       }
 
@@ -939,7 +942,7 @@ async function executeStep(
     }
     if (msg.includes("No InMail credits left")) {
       inmailCreditsExhaustedOn[accountId] = todayLocalDate();
-      const slot = rescheduleToTomorrow(accountLimits);
+      const slot = nextWorkingDaySlot(accountLimits);
       log(db, runId, target.id, "warn", `No InMail credits left on this account — pausing InMail sends until tomorrow, rescheduled ${name} to ${slot}`);
       trReschedule(db, tr, slot);
       return;
@@ -1232,7 +1235,7 @@ export async function tick(db: ReturnType<typeof getDb>): Promise<void> {
             rt.pending_reply_context, rt.sending_step,
             rp.run_id, rp.target_id, rp.email_account_id,
             COALESCE(r.account_id, '') as account_id, r.workflow_id,
-            t.connection_requested_at
+            t.connection_requested_at, COALESCE(t.email, '') <> '' AS has_address
      FROM run_profile_tracks rt
      JOIN run_profiles rp ON rp.id = rt.run_profile_id
      JOIN runs r ON r.id = rp.run_id
@@ -1323,7 +1326,8 @@ export async function tick(db: ReturnType<typeof getDb>): Promise<void> {
           const emailScheduledToday = (db.prepare(
             `SELECT COUNT(*) as c FROM run_profile_tracks rt
              JOIN run_profiles rp ON rp.id = rt.run_profile_id
-             WHERE rp.email_account_id = ? AND rt.track = 'email' AND rt.state = 'in_progress'
+             JOIN targets t ON t.id = rp.target_id
+             WHERE rp.email_account_id = ? AND rt.track = 'email' AND rt.state = 'in_progress' AND COALESCE(t.email, '') <> ''
              AND date(datetime(rt.next_step_at)) = date('now')`
           ).get(emailAccId) as { c: number }).c;
           const emailSlotsLeft = Math.max(0, emailsLeft - emailScheduledToday);
@@ -1331,8 +1335,9 @@ export async function tick(db: ReturnType<typeof getDb>): Promise<void> {
             const pendingEmail = db.prepare(
               `SELECT rt.id, rt.run_profile_id, rt.track FROM run_profile_tracks rt
                JOIN run_profiles rp ON rp.id = rt.run_profile_id
+               JOIN targets t ON t.id = rp.target_id
                WHERE rp.run_id = ? AND rp.email_account_id = ? AND rt.track = 'email' AND rt.state = 'pending'
-               ORDER BY rt.id LIMIT ?`
+               ORDER BY COALESCE(t.email, '') = '', rt.id LIMIT ?`
             ).all(run.run_id, emailAccId, Math.min(emailSlotsLeft, 5)) as Array<{ id: string; run_profile_id: string; track: string }>;
             spreadEnrollBatch(db, run.run_id, pendingEmail, emailLimits, "email");
           }
@@ -1398,7 +1403,8 @@ export async function tick(db: ReturnType<typeof getDb>): Promise<void> {
       }
     } else if (step.step_type === "email") {
       const profileEmailAccountId = tr.email_account_id;
-      if (!profileEmailAccountId) {
+      // Someone without an address sends nothing, so they take no place in the day's limit.
+      if (!profileEmailAccountId || !tr.has_address) {
         toExecute.push(tr);
       } else {
         const emailLimits = emailAccountLimitsMap.get(profileEmailAccountId);
@@ -1431,10 +1437,10 @@ export async function tick(db: ReturnType<typeof getDb>): Promise<void> {
     }
   }
 
-  // Reschedule overflow to tomorrow, in the hours of the account or mailbox that sends
+  // Reschedule overflow to the next working day, in the hours of the account or mailbox that sends
   for (const tr of toReschedule) {
     const limits: ScheduleConfig = (tr.track === "email" && tr.email_account_id ? emailAccountLimitsMap.get(tr.email_account_id) : undefined) ?? accountLimitsMap.get(tr.account_id)!;
-    const slot = rescheduleToTomorrow(limits);
+    const slot = nextWorkingDaySlot(limits);
     db.prepare("UPDATE run_profile_tracks SET next_step_at = ? WHERE id = ?").run(slot, tr.id);
     log(db, tr.run_id, tr.target_id, "info", `Daily limit reached — rescheduled to ${slot}`);
   }
@@ -1469,7 +1475,8 @@ function spreadEnrollBatch(
   if (batchSize === 0) return;
   const start = limits.active_hours_start ?? 9;
   const end = limits.active_hours_end ?? 18;
-  const { hour, minute } = getLocalParts(limits.timezone || "UTC");
+  const { hour, minute, isoWeekday } = getLocalParts(limits.timezone || "UTC");
+  const worksToday = workingDays(limits).includes(isoWeekday);
   const nowFrac = hour + minute / 60;
   const windowMs = (end - start) * 3600_000;
   const bucketMs = windowMs / batchSize;
@@ -1482,7 +1489,7 @@ function spreadEnrollBatch(
     ).run(row.id);
     if (claimed.changes === 0) continue;
     const slot = (() => {
-      if (nowFrac >= end - 0.25) return rescheduleToTomorrow(limits);
+      if (!worksToday || nowFrac >= end - 0.25) return nextWorkingDaySlot(limits);
       const bucketStart = dayStartMs + i * bucketMs;
       const bucketEnd = bucketStart + bucketMs;
       return new Date(bucketStart + Math.random() * (bucketEnd - bucketStart)).toISOString();

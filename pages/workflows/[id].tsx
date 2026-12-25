@@ -1,3 +1,4 @@
+import { dayLabel } from "@/lib/day-label";
 import { lacksAddress, prospectStatus, prospectStep } from "@/lib/prospect-labels";
 import Busy from "@/components/ui/Busy";
 import { useServerMode } from "@/lib/use-linkedin-automation";
@@ -1008,7 +1009,7 @@ function Wizard({
       toast.error(`Failed to send: ${err.error}`);
     } else {
       toast.success(`Test email sent to ${testEmailTo}`);
-      setTestEmailIdx(null);
+      setTestEmailIdx(null); setConfigIdx(testEmailIdx);
       setTestEmailTo("");
     }
   }
@@ -2244,7 +2245,7 @@ function Wizard({
       {/* ── Email Preview Modal ── */}
       {emailPreviewIdx !== null && (() => {
         const ws = wizardSteps[emailPreviewIdx];
-        const SAMPLE_CONTACT: TemplateContact = { salutation: "Herr", first_name: "Alex", last_name: "Johnson", full_name: "Alex Johnson", company: "Acme Corp", title: "Head of Growth", location: "Berlin" };
+        const SAMPLE_CONTACT: TemplateContact = { salutation: "Ms", first_name: "Alex", last_name: "Johnson", full_name: "Alex Johnson", company: "Acme Ltd", title: "Head of Growth", location: "London" };
         const previewContact: TemplateContact = emailPreviewTarget ?? SAMPLE_CONTACT;
         const previewData = templateData(previewContact);
         const previewSubject = renderTemplate(ws.emailSubject, previewContact);
@@ -2266,7 +2267,7 @@ function Wizard({
                 </div>
                 <p className="text-xs text-gray-500 font-medium">Email Preview — {emailPreviewTarget ? "real contact data" : "sample data"}</p>
                 <button aria-label="Close"
-                  onClick={() => setEmailPreviewIdx(null)}
+                  onClick={() => { setEmailPreviewIdx(null); setConfigIdx(emailPreviewIdx); }} // back to the email it shows
                   className="text-gray-600 hover:text-gray-600 transition-colors w-6 h-6 flex items-center justify-center rounded"
                 >✕</button>
               </div>
@@ -2493,7 +2494,7 @@ function Wizard({
             <div className="flex items-center justify-end gap-2 mt-5">
               <button
                 type="button"
-                onClick={() => { setTestEmailIdx(null); setTestEmailTo(""); }}
+                onClick={() => { setTestEmailIdx(null); setTestEmailTo(""); setConfigIdx(testEmailIdx); }}
                 className="inline-flex items-center px-3 py-1.5 rounded-lg text-sm text-base-content/70 hover:text-base-content hover:bg-base-300/50 transition-colors"
               >
                 Cancel
@@ -2655,7 +2656,7 @@ function AnalyticsPanel({ workflowId, days: initialDays }: { workflowId: string;
                   return (
                     <div key={d.day} className="flex flex-col items-center flex-1 group relative h-full justify-end">
                       <div className="absolute bottom-full mb-2 left-1/2 -translate-x-1/2 bg-base-300 border border-base-300 rounded-lg px-2.5 py-2 text-xs whitespace-nowrap opacity-0 group-hover:opacity-100 pointer-events-none z-10 shadow-xl">
-                        <div className="text-base-content/70 mb-1 font-medium">{d.day}</div>
+                        <div className="text-base-content/70 mb-1 font-medium">{dayLabel(d.day)}</div>
                         {ANALYTICS_SERIES.map(s => (
                           <div key={s.key} className="flex items-center gap-2">
                             <span className="w-1.5 h-1.5 rounded-full" style={{ background: s.color }} />
@@ -2677,7 +2678,7 @@ function AnalyticsPanel({ workflowId, days: initialDays }: { workflowId: string;
                         ))}
                       </div>
                       {showLabel && (
-                        <span className="text-[11px] text-base-content/70 mt-1 leading-none shrink-0">{d.day.slice(5)}</span>
+                        <span className="text-[11px] text-base-content/70 mt-1 leading-none shrink-0">{dayLabel(d.day)}</span>
                       )}
                     </div>
                   );
@@ -2713,13 +2714,13 @@ function AnalyticsPanel({ workflowId, days: initialDays }: { workflowId: string;
                     return (
                       <div key={d.day} className="flex flex-col items-center flex-1 group relative justify-end" style={{ height: "100%" }}>
                         <div className="absolute bottom-full mb-1.5 left-1/2 -translate-x-1/2 bg-base-300 border border-base-300 rounded-lg px-2.5 py-1.5 text-xs whitespace-nowrap opacity-0 group-hover:opacity-100 pointer-events-none z-10 shadow-xl">
-                          <div className="text-base-content/70 mb-1">{d.day}</div>
+                          <div className="text-base-content/70 mb-1">{dayLabel(d.day)}</div>
                           <div style={{ color: "#6d28d9" }}>${(d.cost_usd ?? 0).toFixed(5)}</div>
                           <div className="text-base-content/70">{((d.input_tokens ?? 0) + (d.output_tokens ?? 0)).toLocaleString()} tok</div>
                         </div>
                         <div className="w-full rounded-t-sm" style={{ height, background: "#6d28d9", opacity: (d.cost_usd ?? 0) === 0 ? 0.08 : 0.65 }} />
                         {showLabel && (
-                          <span className="text-[11px] text-base-content/70 mt-1 leading-none">{d.day.slice(5)}</span>
+                          <span className="text-[11px] text-base-content/70 mt-1 leading-none">{dayLabel(d.day)}</span>
                         )}
                       </div>
                     );
