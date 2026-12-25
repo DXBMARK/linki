@@ -191,11 +191,12 @@ export default function WorkflowsPage({ initialWorkflows }: { initialWorkflows: 
   }
 
   async function toggleArchive(id: string, archive: boolean) {
-    await linkiFetch(`/api/workflows/${id}`, {
+    const res = await linkiFetch(`/api/workflows/${id}`, {
       method: "PATCH",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ is_archived: archive }),
     });
+    if (!res.ok) { toast.error((await res.json().catch(() => ({}))).error ?? "The campaign could not be changed"); return; }
     setWorkflows((prev) => prev.map((w) => w.id === id ? { ...w, is_archived: archive ? 1 : 0 } : w));
     toast.success(archive ? "Campaign archived" : "Campaign restored");
   }

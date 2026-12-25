@@ -100,7 +100,7 @@ before(async () => {
   const load = async path => { const m = await import(new URL(path, root)); return m.default?.default ?? m.default ?? m; };
   db = (await import(new URL("lib/db.ts", root))).getDb();
   runner = await import(new URL("lib/linkedin/runner.ts", root)); tick = () => runner.tick(db);
-  routes = { create: await load("pages/api/runs/index.ts"), run: await load("pages/api/runs/[id]/index.ts"), start: await load("pages/api/runs/[id]/start.ts"), retry: await load("pages/api/runs/[id]/retry.ts"), unenroll: await load("pages/api/runs/[id]/unenroll.ts"), workflow: await load("pages/api/workflows/[id]/index.ts"), check: await load("pages/api/inbox/check.ts"), thread: await load("pages/api/inbox/thread.ts"), reply: await load("pages/api/inbox/reply.ts"), mailbox: await load("pages/api/email-accounts/[id]/test.ts") };
+  routes = { create: await load("pages/api/runs/index.ts"), account: await load("pages/api/email-accounts/[id]/index.ts"), run: await load("pages/api/runs/[id]/index.ts"), start: await load("pages/api/runs/[id]/start.ts"), retry: await load("pages/api/runs/[id]/retry.ts"), unenroll: await load("pages/api/runs/[id]/unenroll.ts"), workflow: await load("pages/api/workflows/[id]/index.ts"), check: await load("pages/api/inbox/check.ts"), thread: await load("pages/api/inbox/thread.ts"), reply: await load("pages/api/inbox/reply.ts"), mailbox: await load("pages/api/email-accounts/[id]/test.ts") };
 });
 after(() => { server?.close(); imapServer?.close(); db?.close(); rmSync(tmp, { recursive: true, force: true }); assert.deepEqual(world.outside, [], "nothing connected outside this machine"); });
 
@@ -291,6 +291,16 @@ test("a mailbox that stops working is no longer shown as tested", async () => {
   readFrom(minutesAgo(1)); const verified = () => db.prepare("SELECT is_verified FROM email_accounts").get().is_verified; db.prepare("UPDATE email_accounts SET is_verified = 0").run();
   const good = await ask("mailbox", "POST", { id: "mail" }); assert.equal(good.status, 200, JSON.stringify(good.body)); assert.equal(verified(), 1);
   db.prepare("UPDATE email_accounts SET imap_port = 1").run(); const bad = await ask("mailbox", "POST", { id: "mail" }); assert.equal(bad.status, 400); assert.match(bad.body.imap.error, /did not accept the connection/, "a refusal without words is still a failure"); assert.equal(verified(), 0);
+});
+test("both halves of a mailbox test are kept until the mail settings change", async () => {
+  readFrom(minutesAgo(1)); const kept = () => { const row = db.prepare("SELECT is_verified, connection_test FROM email_accounts WHERE id = 'mail'").get(); return [row.is_verified, JSON.parse(row.connection_test)]; };
+  await ask("mailbox", "POST", { id: "mail" }); let [mark, found] = kept(); assert.equal(mark, 1); assert.deepEqual([found.smtp, found.imap], [{ ok: true }, { ok: true }]); assert.ok(Date.parse(found.at));
+  const saved = db.prepare("SELECT name, from_email, smtp_host, smtp_port, smtp_secure, imap_host, imap_port, username, imap_username FROM email_accounts WHERE id = 'mail'").get();
+  assert.equal(call("account", "PUT", "mail", { ...saved, signature: "Kind regards" }).status, 200); assert.equal(kept()[0], 1, "other settings leave the result alone");
+  assert.equal(call("account", "PUT", "mail", { ...saved, imap_port: 1 }).status, 200); assert.deepEqual(kept(), [0, null], "a new port has not been tested");
+  assert.equal((await ask("mailbox", "POST", { id: "mail" })).status, 400); [mark, found] = kept(); assert.equal(mark, 0); assert.deepEqual([found.smtp.ok, found.imap.ok], [true, false], "one side can work without the other");
+  assert.equal(call("account", "PUT", "mail", { ...saved, password: "another" }).status, 200); assert.deepEqual(kept(), [0, null], "a new password has not been tested");
+  const missing = await ask("mailbox", "POST", { id: "gone" }); assert.deepEqual([missing.status, Boolean(missing.body.error), missing.body.smtp], [404, true, undefined]);
 });
 test("every planned time lies in the working hours of the mailbox, in its own time zone", async () => {
   steps("wf", ["email"]); for (const zone of ["Asia/Dubai", "Pacific/Auckland", "America/Los_Angeles", "Europe/London"]) {

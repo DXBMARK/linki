@@ -10,6 +10,9 @@ import { useRouter } from "next/router";
 import { GetServerSideProps } from "next";
 import { useSession } from "next-auth/react";
 import { getDb } from "@/lib/db";
+import { listEmailAccounts } from "@/lib/email/accounts";
+import { readMailboxTest, storedMailboxTest, type MailboxTest } from "@/lib/mailbox-test";
+import MailboxTestResult from "@/components/settings/MailboxTestResult";
 import { toast } from "sonner";
 import {
   RiAddLine, RiDeleteBinLine, RiEditLine, RiMailLine,
@@ -41,7 +44,7 @@ interface EmailAccount {
   imap_host: string | null; imap_port: number; username: string; imap_username: string | null;
   daily_email_limit: number; active_hours_start: number; active_hours_end: number;
   timezone: string; working_days: string;
-  is_verified: number; signature: string | null;
+  is_verified: number; connection_test: string | null; signature: string | null;
   ramp_up_enabled: number; ramp_start_date: string | null;
   created_at: string;
   active_run_count: number;
@@ -63,9 +66,7 @@ export const getServerSideProps: GetServerSideProps = async ({ query }) => {
        FROM accounts a ORDER BY a.created_at DESC`
     )
     .all();
-  const emailAccounts = db
-    .prepare("SELECT id, parent_account_id, name, from_email, from_name, reply_to, smtp_host, smtp_port, smtp_secure, imap_host, imap_port, username, daily_email_limit, active_hours_start, active_hours_end, timezone, working_days, is_verified, signature, ramp_up_enabled, ramp_start_date, created_at FROM email_accounts ORDER BY created_at DESC")
-    .all();
+  const emailAccounts = listEmailAccounts(db);
   const templates = db.prepare("SELECT * FROM templates ORDER BY created_at DESC").all();
   const validTabs: Tab[] = ["linkedin", "email", "templates", "integrations", "general"];
   const tab: Tab = validTabs.includes(query.tab as Tab) ? (query.tab as Tab) : "linkedin";
@@ -583,7 +584,8 @@ function EmailTab({ initialAccounts }: { initialAccounts: EmailAccount[] }) {
   const [editingAccount, setEditingAccount] = useState<EmailAccount | null>(null);
   const [form, setForm] = useState(BLANK_EMAIL_FORM);
   const [loading, setLoading] = useState(false);
-  const [testingId, setTestingId] = useState<string | null>(null);
+  const [testing, setTesting] = useState<string[]>([]);
+  const [tests, setTests] = useState<Record<string, { test?: MailboxTest; problem?: string }>>({});
   // Separate unlock states for SMTP and IMAP credential sections
   const [smtpUnlocked, setSmtpUnlocked] = useState(false);
   const [imapUnlocked, setImapUnlocked] = useState(false);
@@ -605,12 +607,14 @@ function EmailTab({ initialAccounts }: { initialAccounts: EmailAccount[] }) {
   const pageParents = parents.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE);
 
   async function refresh() {
-    const res = await linkiFetch("/api/email-accounts");
-    const data = await res.json() as EmailAccount[];
+    const res = await linkiFetch("/api/email-accounts").catch(() => null);
+    const data = res?.ok ? await res.json().catch(() => null) as EmailAccount[] | null : null;
+    if (!data) return null; // what is on the page stays
     setAccounts(data);
     setViewingParent((parent) => parent && data.some((a) => a.parent_account_id === parent.id) ? parent : null);
     const newParentCount = data.filter((a) => !a.parent_account_id).length;
     setPage((p) => Math.min(p, Math.max(1, Math.ceil(newParentCount / PAGE_SIZE))));
+    return data;
   }
 
   function openAddSender(parent: EmailAccount) {
@@ -780,6 +784,7 @@ function EmailTab({ initialAccounts }: { initialAccounts: EmailAccount[] }) {
     setLoading(false);
     if (!res.ok) { toast.error((await res.json()).error ?? "Failed"); return; }
     toast.success(editingAccount ? "Account updated" : "Account added");
+    setTests({}); // what the server kept still counts
     setShowModal(false);
     setEditingAccount(null);
     refresh();
@@ -787,24 +792,23 @@ function EmailTab({ initialAccounts }: { initialAccounts: EmailAccount[] }) {
 
   async function testConnection(id: string) {
     if (managementOnlyUi()) { toast.info("External email connections are disabled."); return; }
-    setTestingId(id);
-    const res = await linkiFetch(`/api/email-accounts/${id}/test`, { method: "POST" });
-    setTestingId(null);
-    const data = await res.json();
-    if (data.smtp?.ok === false) {
-      toast.error(`SMTP failed: ${data.smtp.error}`);
-    } else {
-      toast.success("SMTP verified");
+    setTesting((now) => [...now, id]);
+    try {
+      const found = await readMailboxTest(await linkiFetch(`/api/email-accounts/${id}/test`, { method: "POST" }));
+      setTests((now) => ({ ...now, [id]: "problem" in found ? found : { test: { at: new Date().toISOString(), ...found } } }));
+      // Also after a failure: the mailbox may have lost its mark, or be gone.
+      const left = await refresh();
+      if ("problem" in found && left && !left.some((a) => a.id === id)) toast.error(found.problem);
+    } finally {
+      setTesting((now) => now.filter((other) => other !== id));
     }
-    if (data.imap !== null && data.imap !== undefined) {
-      if (data.imap?.ok === false) {
-        toast.error(`IMAP failed: ${data.imap.error}`);
-      } else {
-        toast.success("IMAP verified");
-      }
-    }
-    if (data.ok) refresh();
   }
+
+  const testResult = (a: EmailAccount) => {
+    const now = tests[a.id];
+    return <MailboxTestResult name={a.name} testing={testing.includes(a.id)} problem={now?.problem} test={now?.test ?? storedMailboxTest(a.connection_test)}
+      smtp={`${a.smtp_host} on port ${a.smtp_port}`} imap={`${a.imap_host} on port ${a.imap_port}`} />;
+  };
 
   async function deleteAccount(a: EmailAccount) {
     const kids = childrenOf(a.id).length;
@@ -862,7 +866,7 @@ function EmailTab({ initialAccounts }: { initialAccounts: EmailAccount[] }) {
                       </span>
                     ) : (
                       <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-xs font-medium bg-base-300 text-base-content/70">
-                        <RiCloseLine size={10} /> Unverified
+                        <RiCloseLine size={10} /> {a.connection_test ? "Test failed" : "Not tested"}
                       </span>
                     )}
                     {a.active_run_count > 0 ? (
@@ -877,9 +881,9 @@ function EmailTab({ initialAccounts }: { initialAccounts: EmailAccount[] }) {
                     <button
                       className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-medium bg-primary/10 text-primary border border-primary/20 hover:bg-primary/20 transition-colors disabled:opacity-50"
                       data-linki-external="" data-pilot-off="sending" onClick={() => testConnection(a.id)}
-                      disabled={testingId === a.id}
+                      disabled={testing.includes(a.id)}
                     >
-                      {testingId === a.id ? <span className="loading loading-spinner loading-xs" /> : <RiShieldCheckLine size={12} />}
+                      {testing.includes(a.id) ? <span className="loading loading-spinner loading-xs" /> : <RiShieldCheckLine size={12} />}
                       Test
                     </button>
                     <button
@@ -910,6 +914,8 @@ function EmailTab({ initialAccounts }: { initialAccounts: EmailAccount[] }) {
                     </button>
                   </div>
                 </div>
+
+                {testResult(a)}
 
                 {senders.length > 0 && (
                   <div className="border-t border-base-300/40 px-4 py-2">
@@ -1328,7 +1334,8 @@ function EmailTab({ initialAccounts }: { initialAccounts: EmailAccount[] }) {
 
             <div className="flex flex-col gap-1.5">
               {childrenOf(viewingParent.id).map((s) => (
-                <div key={s.id} className="flex items-center gap-3 px-3 py-2 bg-base-300/30 border border-base-300/50 rounded-lg">
+                <div key={s.id} className="bg-base-300/30 border border-base-300/50 rounded-lg">
+                <div className="flex items-center gap-3 px-3 py-2">
                   <div className="flex-1 min-w-0">
                     <p className="text-xs font-medium">{s.name}</p>
                     <p className="text-[11px] text-base-content/70 truncate">
@@ -1345,9 +1352,9 @@ function EmailTab({ initialAccounts }: { initialAccounts: EmailAccount[] }) {
                     <button
                       className="inline-flex items-center gap-1 px-2 py-1 rounded-md text-[11px] font-medium bg-primary/10 text-primary border border-primary/20 hover:bg-primary/20 transition-colors disabled:opacity-50"
                       data-linki-external="" data-pilot-off="sending" onClick={() => testConnection(s.id)}
-                      disabled={testingId === s.id}
+                      disabled={testing.includes(s.id)}
                     >
-                      {testingId === s.id ? <span className="loading loading-spinner loading-xs" /> : <RiShieldCheckLine size={11} />}
+                      {testing.includes(s.id) ? <span className="loading loading-spinner loading-xs" /> : <RiShieldCheckLine size={11} />}
                       Test
                     </button>
                     <button aria-label="Edit"
@@ -1363,6 +1370,8 @@ function EmailTab({ initialAccounts }: { initialAccounts: EmailAccount[] }) {
                       <RiDeleteBinLine size={11} />
                     </button>
                   </div>
+                </div>
+                {testResult(s)}
                 </div>
               ))}
               {childrenOf(viewingParent.id).length === 0 && (

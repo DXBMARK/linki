@@ -2,6 +2,9 @@ import type { NextApiRequest, NextApiResponse } from "next";
 import { getDb } from "@/lib/db";
 import { testSmtpConnection, testImapConnection } from "@/lib/email/sender";
 import { decryptSecret } from "@/lib/crypto";
+import type { MailboxTest, Side } from "@/lib/mailbox-test";
+
+const side = (error: string | null): Side => error ? { ok: false, error } : { ok: true };
 
 interface AccountRow {
   from_email: string;
@@ -30,38 +33,29 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     .prepare("SELECT * FROM email_accounts WHERE id = ?")
     .get(id) as AccountRow | undefined;
 
-  if (!row) return res.status(404).json({ error: "not found" });
+  if (!row) return res.status(404).json({ error: "This mailbox no longer exists." });
 
-  const account: AccountRow = {
-    ...row,
-    password: decryptSecret(row.password)!,
-    imap_password: decryptSecret(row.imap_password),
-  };
+  let account: AccountRow | null = null;
+  try { account = { ...row, password: decryptSecret(row.password)!, imap_password: decryptSecret(row.imap_password) }; }
+  catch { /* saved under another key */ }
+  const locked = "The saved password could not be read. Open Edit, enter it again and save.";
 
-  const smtpError = await testSmtpConnection(account);
-
-  let imapError: string | null = null;
-  if (account.imap_host) {
-    imapError = await testImapConnection({
+  // The two sides do not depend on each other, so a silent sending server does not hold up the other answer.
+  const [smtpError, imapError] = !account ? [locked, locked] : await Promise.all([testSmtpConnection(account),
+    account.imap_host ? testImapConnection({
       imap_host: account.imap_host,
       imap_port: account.imap_port ?? 993,
       username: account.username,
       password: account.password,
       imap_username: account.imap_username,
       imap_password: account.imap_password,
-    });
-  }
+    }) : null]);
 
-  const ok = !smtpError && !imapError;
+  const result: MailboxTest = { at: new Date().toISOString(), smtp: side(smtpError), imap: row.imap_host ? side(imapError) : null };
+  const ok = result.smtp.ok && result.imap?.ok !== false;
 
   // The mark on the page is the result of the last test, so a mailbox that stopped working loses it.
-  db.prepare("UPDATE email_accounts SET is_verified = ? WHERE id = ?").run(ok ? 1 : 0, id);
+  db.prepare("UPDATE email_accounts SET is_verified = ?, connection_test = ? WHERE id = ?").run(ok ? 1 : 0, JSON.stringify(result), id);
 
-  return res.status(ok ? 200 : 400).json({
-    ok,
-    smtp: smtpError ? { ok: false, error: smtpError } : { ok: true },
-    imap: account.imap_host
-      ? (imapError ? { ok: false, error: imapError } : { ok: true })
-      : null,
-  });
+  return res.status(ok ? 200 : 400).json({ ok, ...result });
 }

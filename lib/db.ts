@@ -536,6 +536,8 @@ function runMigrations(db: Database.Database) {
     "ALTER TABLE accounts ADD COLUMN li_stats_source TEXT",
     "ALTER TABLE accounts ADD COLUMN li_views_period TEXT",
     "ALTER TABLE lists ADD COLUMN account_id TEXT",
+    // Both halves of the last mailbox test, as JSON (lib/mailbox-test.ts). NULL: not tested since the settings changed
+    "ALTER TABLE email_accounts ADD COLUMN connection_test TEXT",
     // Lists read in the operator's own browser: the job, its pages (staged, then applied) and the leads it has seen
     `CREATE TABLE IF NOT EXISTS browser_jobs (
       id TEXT PRIMARY KEY,
