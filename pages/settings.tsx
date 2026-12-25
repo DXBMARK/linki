@@ -653,14 +653,11 @@ function EmailTab({ initialAccounts }: { initialAccounts: EmailAccount[] }) {
   function openCreate() {
     setEditingAccount(null);
     setForm({ ...BLANK_EMAIL_FORM, timezone: browserZone() });
-    setSmtpUnlocked(true);
-    setImapUnlocked(true);
     setShowModal(true);
   }
 
+  // Passwords never leave the server, so a copy starts without them and the form asks again.
   function openDuplicate(a: EmailAccount) {
-    setSmtpUnlocked(false);
-    setImapUnlocked(false);
     setEditingAccount(null);
     setForm({
       preset: "custom",
@@ -1042,16 +1039,16 @@ function EmailTab({ initialAccounts }: { initialAccounts: EmailAccount[] }) {
                     </div>
                     <div className="flex items-center justify-between mb-2">
                       <p className="text-xs font-medium text-base-content/70 uppercase tracking-wide">Credentials</p>
-                      <button
+                      {editingAccount && <button
                         type="button"
                         onClick={() => setSmtpUnlocked((v) => !v)}
                         className="inline-flex items-center gap-1 px-2 py-1 rounded-md text-xs text-base-content/70 hover:text-base-content hover:bg-base-300/50 transition-colors"
                       >
                         {smtpUnlocked ? <RiLockUnlockLine size={12} /> : <RiLockLine size={12} />}
                         {smtpUnlocked ? "Lock" : "Unlock to edit"}
-                      </button>
+                      </button>}
                     </div>
-                    {!smtpUnlocked ? (
+                    {editingAccount && !smtpUnlocked ? (
                       <div className="px-3 py-2.5 rounded-lg bg-base-300/40 border border-base-300/50 text-xs text-base-content/70">
                         {form.username
                           ? <span><span className="text-base-content/70 font-mono">{form.username}</span> · password kept</span>
@@ -1102,16 +1099,16 @@ function EmailTab({ initialAccounts }: { initialAccounts: EmailAccount[] }) {
                     </div>
                     <div className="flex items-center justify-between mb-2 mt-3">
                       <p className="text-xs font-medium text-base-content/70 uppercase tracking-wide">Credentials</p>
-                      <button
+                      {editingAccount && <button
                         type="button"
                         onClick={() => setImapUnlocked((v) => !v)}
                         className="inline-flex items-center gap-1 px-2 py-1 rounded-md text-xs text-base-content/70 hover:text-base-content hover:bg-base-300/50 transition-colors"
                       >
                         {imapUnlocked ? <RiLockUnlockLine size={12} /> : <RiLockLine size={12} />}
                         {imapUnlocked ? "Lock" : "Unlock to edit"}
-                      </button>
+                      </button>}
                     </div>
-                    {!imapUnlocked ? (
+                    {editingAccount && !imapUnlocked ? (
                       <div className="px-3 py-2.5 rounded-lg bg-base-300/40 border border-base-300/50 text-xs text-base-content/70">
                         {form.imap_username
                           ? <span><span className="text-base-content/70 font-mono">{form.imap_username}</span> · password kept</span>
@@ -1124,18 +1121,18 @@ function EmailTab({ initialAccounts }: { initialAccounts: EmailAccount[] }) {
                           <input
                             autoComplete="new-password"
                             className="input input-bordered input-sm w-full bg-base-300/50 font-mono text-xs"
-                            placeholder="IMAP username"
+                            placeholder={editingAccount ? "IMAP username" : "Same as SMTP"}
                             value={form.imap_username}
                             onChange={(e) => setForm({ ...form, imap_username: e.target.value })}
                           />
                         </div>
                         <div>
-                          <label className="label text-xs text-base-content/70 pb-1">IMAP password <span className="text-base-content/70">(blank = keep)</span></label>
+                          <label className="label text-xs text-base-content/70 pb-1">IMAP password <span className="text-base-content/70">{editingAccount ? "(blank = keep)" : "(blank = same as SMTP)"}</span></label>
                           <input
                             type="password"
                             autoComplete="new-password"
                             className="input input-bordered input-sm w-full bg-base-300/50"
-                            placeholder="•••••••• (unchanged)"
+                            placeholder={editingAccount ? "•••••••• (unchanged)" : "Same as SMTP"}
                             value={form.imap_password}
                             onChange={(e) => setForm({ ...form, imap_password: e.target.value })}
                           />
