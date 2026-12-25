@@ -3,17 +3,9 @@ import Imap from "imap";
 import { simpleParser } from "mailparser";
 import { getDb } from "@/lib/db";
 import { decryptSecret } from "@/lib/crypto";
+import { withSent, type EmailMessage } from "@/lib/email/sent";
 
-export interface EmailMessage {
-  uid: number;
-  from: string;
-  to: string;
-  subject: string;
-  date: string;
-  text: string;
-  html: string | null;
-  messageId: string | null;
-}
+export type { EmailMessage };
 
 export default async function handler(req: NextApiRequest, res: NextApiResponse) {
   if (req.method !== "GET") {
@@ -48,7 +40,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       { host: account.imap_host, port: account.imap_port ?? 993, user: imapUser, password: imapPass },
       targetEmail
     );
-    return res.json({ messages });
+    return res.json({ messages: withSent(db, targetId, emailAccountId, messages) });
   } catch (err) {
     console.error("[inbox/thread] IMAP error:", err);
     return res.status(500).json({ error: "IMAP fetch failed" });

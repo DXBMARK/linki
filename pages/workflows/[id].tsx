@@ -1,13 +1,14 @@
+import { lacksAddress, prospectStatus, prospectStep } from "@/lib/prospect-labels";
 import { useServerMode } from "@/lib/use-linkedin-automation";
 import { linkiFetch, managementOnlyUi } from "@/lib/app-path";
 import Head from "next/head";
-import { useState, useEffect, useCallback } from "react";
+import { useState, useRef, useEffect, useCallback } from "react";
 import { GetServerSideProps } from "next";
 import { useRouter } from "next/router";
 import Link from "next/link";
 import { getDb } from "@/lib/db";
 import { toast } from "sonner";
-import { renderTemplate, templateData, type TemplateContact } from "@/lib/template";
+import { contactForTemplate, renderTemplate, templateData, type TemplateContact } from "@/lib/template";
 import { OrModel } from "@/components/ui/ModelPicker";
 import FilterBar, { ActiveFilter, filtersToParams, FILTER_FIELDS } from "@/components/ui/FilterBar";
 import {
@@ -58,8 +59,12 @@ interface Step {
   email_body: string | null;
 }
 
+/** Who a campaign that has not started is for, and which mailbox sends it. */
+interface Draft { list_id: string | null; target_ids: string[] | null; account_id: string | null; email_account_ids: string[] }
+
 interface WorkflowData {
   id: string;
+  draft_json: string | null;
   name: string;
   description: string | null;
   prompt: string | null;
@@ -108,6 +113,7 @@ interface Prospect {
   li_step_type: string | null;
   em_step_type: string | null;
   next_step_at: string | null;
+  has_email: number;
   error_message: string | null;
   degree: number | null;
   connection_requested_at: string | null;
@@ -145,6 +151,21 @@ interface EmailAccount {
   is_verified: number;
   signature?: string | null;
   active_run_count: number;
+  reads_replies: number;
+  daily_email_limit: number;
+  ramp_up_enabled: number | null;
+  active_hours_start: number;
+  active_hours_end: number;
+  timezone: string | null;
+  working_days: string | null;
+}
+
+const DAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
+/** When and how much a mailbox sends, in one line. */
+function timetable(e: EmailAccount): string {
+  const days = (e.working_days || "1,2,3,4,5").split(",").map(Number).sort((a, b) => a - b), clock = (h: number) => `${String(h % 24).padStart(2, "0")}:00`;
+  const run = days.length > 2 && days.every((d, i) => i === 0 || d === days[i - 1] + 1);
+  return `${run ? `${DAYS[days[0] - 1]} to ${DAYS[days[days.length - 1] - 1]}` : days.map(d => DAYS[d - 1]).join(", ")}, ${clock(e.active_hours_start)} to ${clock(e.active_hours_end)} (${(e.timezone || "UTC").replace(/_/g, " ")}). Up to ${e.daily_email_limit} a day${e.ramp_up_enabled ? ", starting with 2 and rising by 2 each day" : ""}.`;
 }
 
 // ─── Constants ────────────────────────────────────────────────────────────────
@@ -171,9 +192,7 @@ const STEP_LABELS: Record<string, string> = {
 function getEmailStepLabel(wizardSteps: Array<{ type: string }>, idx: number): string {
   const emailIndices = wizardSteps.map((s, i) => s.type === "email" ? i : -1).filter(i => i !== -1);
   const emailPos = emailIndices.indexOf(idx);
-  if (emailPos === 0) return "Cold Email";
-  const ordinals = ["1st", "2nd", "3rd", "4th", "5th", "6th", "7th", "8th", "9th", "10th"];
-  return `Follow-up ${ordinals[emailPos] ?? `#${emailPos + 1}`}`;
+  return emailPos === 0 ? "Cold Email" : `Follow-up ${emailPos}`;
 }
 
 // Returns dynamic label for a message step based on its position among all message steps
@@ -281,6 +300,8 @@ export const getServerSideProps: GetServerSideProps = async ({ params, query }) 
   const templates = db.prepare("SELECT id, name FROM templates ORDER BY name").all();
   const emailAccounts = db.prepare(`
     SELECT ea.id, ea.name, ea.from_email, ea.is_verified, ea.signature,
+           trim(COALESCE(ea.imap_host, '')) != '' AS reads_replies, ea.daily_email_limit, ea.ramp_up_enabled,
+           ea.active_hours_start, ea.active_hours_end, ea.timezone, ea.working_days,
            (SELECT COUNT(DISTINCT rp.run_id) FROM run_profiles rp
             JOIN runs r ON rp.run_id = r.id
             WHERE rp.email_account_id = ea.id
@@ -374,6 +395,7 @@ interface ListTarget {
   title: string | null;
   company: string | null;
   linkedin_url: string;
+  email?: string | null;
 }
 
 // ─── ModelPicker (wizard-local, controlled open state for single-dropdown behavior) ──
@@ -518,6 +540,7 @@ function Wizard({
   workflowName: initialWorkflowName,
   initialPrompt,
   initialSteps,
+  draft = null,
   lists,
   accounts,
   emailAccounts,
@@ -535,6 +558,7 @@ function Wizard({
   workflowName: string;
   initialPrompt: string;
   initialSteps: Step[];
+  draft?: Draft | null;
   lists: List[];
   accounts: Account[];
   emailAccounts: EmailAccount[];
@@ -555,8 +579,8 @@ function Wizard({
   const [page, setPage] = useState<WizardPage>(isEditMode ? "linkedin-steps" : "prospects");
   const [campaignPrompt, setCampaignPrompt] = useState(initialPrompt);
   const [listId, setListId] = useState("");
-  const [accountId, setAccountId] = useState("");
-  const [emailAccountIds, setEmailAccountIds] = useState<Set<string>>(new Set(activeRunEmailAccountIds));
+  const [accountId, setAccountId] = useState(() => accounts.find(a => a.id === draft?.account_id)?.id ?? "");
+  const [emailAccountIds, setEmailAccountIds] = useState<Set<string>>(() => new Set(activeRunEmailAccountIds.length ? activeRunEmailAccountIds : emailAccounts.filter(e => e.is_verified && draft?.email_account_ids.includes(e.id)).map(e => e.id)));
   const [conflicts, setConflicts] = useState<{ total: number; blocked: number } | null>(null);
   const [conflictsLoading, setConflictsLoading] = useState(false);
   const [wizardSteps, setWizardSteps] = useState<WizardStep[]>(() => buildWizardSteps(initialSteps));
@@ -570,7 +594,7 @@ function Wizard({
   async function pickEmailPreviewTarget(id: string) {
     if (!id) { setEmailPreviewTarget(null); return; }
     const r = await linkiFetch(`/api/targets/${id}`);
-    if (r.ok) setEmailPreviewTarget(await r.json());
+    if (r.ok) setEmailPreviewTarget(contactForTemplate(await r.json() as TemplateContact & { id: string; email: string | null; company_name: string | null }));
     else toast.error("Could not load that contact");
   }
 
@@ -688,7 +712,27 @@ function Wizard({
   // An email campaign needs a mailbox. Only LinkedIn steps need a LinkedIn account. Without sending it is only a preview.
   const accountsReady = previewOnly ? !hasLinkedInStep || !!accountId : hasLinkedInStep ? !!accountId && serverLinkedIn : emailAccountIds.size > 0;
 
-  async function selectList(id: string) {
+  // What would be lost by closing. It is compared with what was there when the editor opened.
+  const content = JSON.stringify([wizardSteps, campaignPrompt, listId, prospectMode === "manual" ? [...selectedTargetIds].sort() : null, accountId, [...emailAccountIds].sort()]);
+  const [opened, setOpened] = useState<string | null>(() => (draft?.list_id && lists.some(l => l.id === draft.list_id) ? null : content));
+  const [askClose, setAskClose] = useState(false);
+  const canSaveDraft = !isStepsOnly && !isEditMode && !isAddContacts;
+  function close() {
+    if (!isAddContacts && opened !== null && content !== opened) setAskClose(true); else onClose();
+  }
+  // A saved draft opens with the people it was saved for.
+  const restored = useRef(false);
+  useEffect(() => {
+    if (restored.current || isAddContacts || !draft?.list_id || !lists.some(l => l.id === draft.list_id)) return;
+    restored.current = true;
+    void selectList(draft.list_id, draft.target_ids).then(() => setRestoredList(true));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+  const [restoredList, setRestoredList] = useState(false);
+  // eslint-disable-next-line react-hooks/set-state-in-effect -- what the draft held is what the editor opened with
+  useEffect(() => { if (restoredList && opened === null) setOpened(content); }, [restoredList, opened, content]);
+
+  async function selectList(id: string, only: string[] | null = null) {
     setListId(id);
     setConflicts(null);
     setListTargets([]);
@@ -705,7 +749,9 @@ function Wizard({
       const data = await targetsRes.json();
       const ts: ListTarget[] = data.targets ?? [];
       setListTargets(ts);
-      setSelectedTargetIds(new Set(ts.map((t) => t.id)));
+      const kept = only && ts.filter((t) => only.includes(t.id));
+      setSelectedTargetIds(new Set((kept?.length ? kept : ts).map((t) => t.id)));
+      if (kept?.length) setProspectMode("manual");
     }
     setConflictsLoading(false);
   }
@@ -776,21 +822,42 @@ function Wizard({
     setWizardSteps((prev) => prev.map((s, i) => (i === idx ? { ...s, ...patch } : s)));
   }
 
+  /** Every request of a save has to succeed. The editor stays open with everything in it when one does not. */
+  async function send(path: `/api/${string}`, method: string, body?: unknown) {
+    const res = await linkiFetch(path, { method, ...(body === undefined ? {} : { headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) }) });
+    const answer = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(answer.error ?? "not saved");
+  }
+  async function saveAll(withDraft: boolean): Promise<boolean> {
+    try {
+      await saveStepsToDB();
+      if (withDraft) await send(`/api/workflows/${workflowId}`, "PUT", { draft: { list_id: listId, target_ids: prospectMode === "manual" ? [...selectedTargetIds] : null, account_id: accountId, email_account_ids: [...emailAccountIds] } });
+      return true;
+    } catch {
+      toast.error("The campaign could not be saved. Your changes are still here. Try again.");
+      return false;
+    } finally {
+      setSaving(false);
+    }
+  }
+  async function saveDraft() {
+    if (!(await saveAll(true))) return;
+    toast.success("Draft saved. Nothing is sent until you launch it.");
+    onClose();
+  }
+
   // Save steps to DB (replaces all existing steps for this workflow)
   async function saveStepsToDB() {
     setSaving(true);
     // Save campaign prompt alongside steps
-    await linkiFetch(`/api/workflows/${workflowId}`, {
-      method: "PUT",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ prompt: campaignPrompt }),
-    });
+    await send(`/api/workflows/${workflowId}`, "PUT", { prompt: campaignPrompt });
     // Delete all existing steps
     const existing = await linkiFetch(`/api/workflows/${workflowId}/steps`);
-    const existingSteps: Step[] = existing.ok ? await existing.json() : [];
+    if (!existing.ok) throw new Error("not saved");
+    const existingSteps: Step[] = await existing.json();
     await Promise.all(
       existingSteps.map((s) =>
-        linkiFetch(`/api/workflows/${workflowId}/steps/${s.id}`, { method: "DELETE" })
+        send(`/api/workflows/${workflowId}/steps/${s.id}`, "DELETE")
       )
     );
     // Save per-track: each track's steps saved in order with correct delays
@@ -809,21 +876,14 @@ function Wizard({
     emailPosition = 1; messagePosition = 1;
     for (const ws of allOrdered) {
       if (ws.delayDaysBefore > 0) {
-        await linkiFetch(`/api/workflows/${workflowId}/steps`, {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ step_type: "delay", track: ws.track, delay_seconds: ws.delayDaysBefore * 86400 }),
-        });
+        await send(`/api/workflows/${workflowId}/steps`, "POST", { step_type: "delay", track: ws.track, delay_seconds: ws.delayDaysBefore * 86400 });
       }
       const isEmail = ws.type === "email";
       const isInMail = ws.type === "sales_inmail";
       // sales_inmail behaves like message (body + optional AI + templates) plus a subject.
       const isMessage = ws.type === "message" || isInMail;
       const hasAI = isMessage || isEmail;
-      await linkiFetch(`/api/workflows/${workflowId}/steps`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
+      await send(`/api/workflows/${workflowId}/steps`, "POST", {
           step_type: ws.type,
           track: ws.track,
           connect_note: ws.type === "connect" ? (ws.connectNote || null) : null,
@@ -841,7 +901,6 @@ function Wizard({
           ai_prompt: hasAI ? (ws.aiPrompt || null) : null,
           ai_max_words: hasAI && ws.aiEnabled && ws.aiMaxWordsEnabled ? ws.aiMaxWords : null,
           ai_language: hasAI ? (ws.aiLanguage || "English") : null,
-        }),
       });
       if (isEmail) emailPosition++;
       if (isMessage) messagePosition++;
@@ -885,7 +944,7 @@ function Wizard({
     if (managementOnlyUi()) { toast.info("External campaign execution is disabled. Use the campaign editor to save a draft."); return; }
     if (wizardSteps.length === 0) { toast.error("Add at least one step"); return; }
     if (selectedTargetIds.size === 0) { toast.error("Select at least one prospect"); return; }
-    await saveStepsToDB();
+    if (!(await saveAll(true))) return;
     setLaunching(true);
     const body: Record<string, unknown> = {
       workflow_id: workflowId,
@@ -909,12 +968,13 @@ function Wizard({
     const started = await linkiFetch(`/api/runs/${runId}/start`, { method: "POST" });
     setLaunching(false);
     if (!started.ok) { const err = await started.json().catch(() => ({})); toast.error(err.message ?? err.error ?? "The campaign could not be started"); return; }
+    await linkiFetch(`/api/workflows/${workflowId}`, { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ draft: null }) }).catch(() => {});
     toast.success("Campaign launched!");
     onLaunched();
   }
 
   async function saveAndClose() {
-    await saveStepsToDB();
+    if (!(await saveAll(false))) return;
     toast.success("Steps saved");
     onClose();
   }
@@ -989,7 +1049,7 @@ function Wizard({
     prompt: "Campaign Context",
     "linkedin-steps": "LinkedIn Steps",
     "email-steps": "Email Steps",
-    account: "Choose Account",
+    account: hasLinkedInStep ? "Choose Account" : "Choose Mailbox",
     summary: "Summary",
   };
 
@@ -1031,7 +1091,7 @@ function Wizard({
         </div>
         <button aria-label="Close"
           className="inline-flex items-center justify-center w-8 h-8 rounded-lg text-base-content/70 hover:text-base-content hover:bg-base-300/50 transition-colors"
-          onClick={onClose}
+          onClick={close}
           disabled={launching || saving}
         >
           ✕
@@ -1398,7 +1458,7 @@ function Wizard({
                         : (
                             <button onClick={() => addWizardStep("email")}
                               className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg border transition-colors text-xs border-warning/20 bg-warning/5 hover:bg-warning/10 text-warning hover:text-warning">
-                              <RiAddLine size={11} /> {trackSteps.length === 0 ? "Cold Email" : `Follow-up #${trackSteps.length + 1}`}
+                              <RiAddLine size={11} /> {trackSteps.length === 0 ? "Cold Email" : `Follow-up ${trackSteps.length}`}
                             </button>
                           )}
                     </div>
@@ -1595,6 +1655,7 @@ function Wizard({
                                   <div key={e.id}>
                                     <span className="font-medium">{e.name}</span>
                                     <p className="text-xs text-base-content/70">{e.from_email}</p>
+                                    <p className="text-xs text-base-content/70 mt-1">{timetable(e)}</p>
                                   </div>
                                 ))}
                               </div>
@@ -1749,7 +1810,14 @@ function Wizard({
                         {conflicts.blocked} prospect{conflicts.blocked !== 1 ? "s" : ""} active elsewhere will be excluded.
                       </p>
                     )}
-                    {!previewOnly && <p className="text-xs text-base-content/70">The campaign starts immediately after you click Launch.</p>}
+                    {hasEmailStep && (() => {
+                      const without = listTargets.filter(t => selectedTargetIds.has(t.id) && !t.email).length;
+                      return without > 0 && <p className="text-xs text-warning">{without} of {contactCount} contact{contactCount !== 1 ? "s have" : " has"} no email address in Linki and will be skipped. Use Find emails on the list, or add the address to the contact.</p>;
+                    })()}
+                    {hasEmailStep && wizardSteps.filter(s => s.type === "email").length > 1 && selectedEmailAccounts.length > 0 && (selectedEmailAccounts.every(e => e.reads_replies)
+                      ? <p className="text-xs text-base-content/70">Linki reads the inbox before each follow-up. Anyone who has replied gets no more emails from this campaign.</p>
+                      : <p className="text-xs text-warning">Linki cannot read replies in this mailbox, so follow-ups also go to people who have replied. Add its incoming mail settings under Settings, Email.</p>)}
+                    {!previewOnly && <p className="text-xs text-base-content/70">After you click Launch, each email leaves at its own time within the hours of the mailbox.</p>}
                   </div>
                 );
               })()}
@@ -1761,18 +1829,18 @@ function Wizard({
             <div className="flex items-center gap-2">
               <button
                 className="inline-flex items-center px-3 py-1.5 rounded-lg text-sm text-base-content/70 hover:text-base-content hover:bg-base-300/50 transition-colors disabled:opacity-40"
-                onClick={pageIdx === 0 ? onClose : () => setPage(pages[pageIdx - 1])}
+                onClick={pageIdx === 0 ? close : () => setPage(pages[pageIdx - 1])}
                 disabled={launching || saving}
               >
                 {pageIdx === 0 ? "Cancel" : "← Back"}
               </button>
-              {!isStepsOnly && !isEditMode && (page === "linkedin-steps" || page === "email-steps") && wizardSteps.length > 0 && (
+              {canSaveDraft && (!!listId || wizardSteps.length > 0) && (
                 <button
                   className="inline-flex items-center px-3 py-1.5 rounded-lg text-sm text-base-content/70 hover:text-base-content hover:bg-base-300/50 transition-colors disabled:opacity-40"
-                  onClick={saveAndClose}
-                  disabled={saving}
+                  onClick={saveDraft}
+                  disabled={saving || launching}
                 >
-                  {saving ? <span className="loading loading-spinner loading-xs" /> : "Save steps only"}
+                  {saving ? <span className="loading loading-spinner loading-xs" /> : "Save draft"}
                 </button>
               )}
             </div>
@@ -1829,6 +1897,20 @@ function Wizard({
           </div>
         </div>
       </div>
+
+      {askClose && (
+        <div className="fixed inset-0 z-[70] flex items-center justify-center bg-black/60 p-4" onClick={() => setAskClose(false)}>
+          <div role="alertdialog" aria-labelledby="unsaved-title" className="bg-base-200 border border-base-300/50 rounded-xl p-6 max-w-md w-full" onClick={(e) => e.stopPropagation()}>
+            <h3 id="unsaved-title" className="font-semibold text-base mb-2">Keep your changes?</h3>
+            <p className="text-sm text-base-content/70 mb-5">You have changes that are not saved.</p>
+            <div className="flex flex-wrap justify-end gap-2">
+              <button className="btn btn-sm btn-ghost" onClick={onClose}>Close without saving</button>
+              <button className="btn btn-sm" onClick={() => setAskClose(false)}>Go on editing</button>
+              <button className="btn btn-sm btn-primary" disabled={saving} onClick={() => { setAskClose(false); void (canSaveDraft ? saveDraft() : saveAndClose()); }}>{canSaveDraft ? "Save draft" : "Save"}</button>
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* ── Step Config Modal ── */}
       {configIdx !== null && (() => {
@@ -2711,6 +2793,22 @@ function AnalyticsPanel({ workflowId, days: initialDays }: { workflowId: string;
 
 // ─── Main Page ────────────────────────────────────────────────────────────────
 
+/** What a saved draft holds, on the campaign's own page. */
+function DraftSummary({ draft, lists, emailAccounts, emails }: { draft: Draft; lists: List[]; emailAccounts: EmailAccount[]; emails: number }) {
+  const list = lists.find(l => l.id === draft.list_id), from = emailAccounts.filter(e => draft.email_account_ids.includes(e.id));
+  return (
+    <div className="max-w-md mx-auto text-left">
+      <p className="text-base font-semibold text-base-content mb-1">Saved as a draft</p>
+      <p className="mb-4">Nothing is sent until you open the draft and launch it.</p>
+      <dl className="grid grid-cols-[7rem_1fr] gap-y-2 text-base-content">
+        <dt className="text-base-content/70">List</dt><dd>{list ? `${list.name}, ${draft.target_ids ? `${draft.target_ids.length} chosen` : `all ${list.target_count}`}` : "Not chosen yet"}</dd>
+        <dt className="text-base-content/70">Mailbox</dt><dd>{from.length ? from.map(e => e.from_email).join(", ") : "Not chosen yet"}</dd>
+        <dt className="text-base-content/70">Emails</dt><dd>{emails}</dd>
+      </dl>
+    </div>
+  );
+}
+
 export default function WorkflowDetailPage({
   workflow: initial,
   lists,
@@ -2761,6 +2859,13 @@ export default function WorkflowDetailPage({
   const isActive = isRunning || isPaused;
 
   const actionSteps = steps.filter((s) => s.step_type !== "delay");
+
+  const [draftJson, setDraftJson] = useState(initial.draft_json);
+  const draft: Draft | null = draftJson ? JSON.parse(draftJson) : null;
+  const refreshDraft = useCallback(async () => {
+    const res = await linkiFetch(`/api/workflows/${initial.id}`);
+    if (res.ok) setDraftJson((await res.json()).draft_json ?? null);
+  }, [initial.id]);
 
   const [statsReload, setStatsReload] = useState(0);
   const [prospectsReload, setProspectsReload] = useState(0);
@@ -2965,6 +3070,8 @@ export default function WorkflowDetailPage({
     active_run: initial.active_run,
   };
 
+  const isDraft = !isActive && draft !== null;
+
   return (
     <>
     <Head>
@@ -2994,6 +3101,11 @@ export default function WorkflowDetailPage({
             {!isActive && displayStats.total_prospects > 0 && (
               <span className="inline-flex items-center px-2 py-0.5 rounded-md text-xs font-medium bg-base-300 text-base-content/70">
                 Idle
+              </span>
+            )}
+            {isDraft && (
+              <span className="inline-flex items-center px-2 py-0.5 rounded-md text-xs font-medium bg-base-300 text-base-content/70">
+                Draft
               </span>
             )}
             {/* Inline stats — shown only when there's data */}
@@ -3036,7 +3148,7 @@ export default function WorkflowDetailPage({
           </div>
           {activeRun && (
             <p className="text-xs text-base-content/70 mt-0.5 pl-0">
-              {activeRun.list_name} · {activeRun.account_name}
+              {[activeRun.list_name, activeRun.account_name].filter(Boolean).join(" · ")}
             </p>
           )}
         </div>
@@ -3085,7 +3197,7 @@ export default function WorkflowDetailPage({
               </button>
             </>
           )}
-          {steps.length > 0 && (
+          {steps.length > 0 && !isDraft && (
             <button
               className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-sm font-medium bg-base-200 text-base-content/70 border border-base-300/60 hover:border-base-300 hover:text-base-content transition-colors"
               onClick={() => { setWizardMode("edit"); setShowWizard(true); }}
@@ -3098,7 +3210,7 @@ export default function WorkflowDetailPage({
               className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-sm font-medium bg-primary text-primary-content hover:bg-primary/90 transition-colors"
               onClick={() => { setWizardMode(managementOnlyUi() ? "edit" : "launch"); setShowWizard(true); }}
             >
-              <RiAddLine size={14} /> Add Prospects
+              {isDraft ? <><RiEditLine size={14} /> Open draft</> : <><RiAddLine size={14} /> Add Prospects</>}
             </button>
           )}
         </div>
@@ -3192,7 +3304,7 @@ export default function WorkflowDetailPage({
                           {STEP_ICONS[s.step_type]}
                         </span>
                         <p className={`text-xs font-medium leading-tight ${sel ? "text-primary" : "text-base-content"}`}>
-                          {STEP_LABELS[s.step_type] ?? s.step_type}
+                          {s.step_type === "email" ? getEmailStepLabel(trackSteps.map(t => ({ type: t.step_type })), i) : STEP_LABELS[s.step_type] ?? s.step_type}
                         </p>
                       </button>
                     </div>
@@ -3239,7 +3351,9 @@ export default function WorkflowDetailPage({
           {displayStats.total_prospects === 0 ? (
             <div className="text-center py-20 text-base-content/70 text-sm border border-base-300/50 rounded-lg">
               {steps.length === 0
-                ? <span>No steps configured yet. <button className="text-primary underline" onClick={() => setShowWizard(true)}>Set up this campaign.</button></span>
+                ? isDraft ? <span>This draft has no steps yet. <button className="text-primary underline" onClick={() => setShowWizard(true)}>Open the draft.</button></span>
+                : <span>No steps configured yet. <button className="text-primary underline" onClick={() => setShowWizard(true)}>Set up this campaign.</button></span>
+                : isDraft ? <DraftSummary draft={draft!} lists={lists} emailAccounts={emailAccounts} emails={steps.filter(s => s.step_type === "email").length} />
                 : <span>No prospects yet. <button className="text-primary underline" onClick={() => setShowWizard(true)}>Add prospects to start.</button></span>}
             </div>
           ) : (
@@ -3365,6 +3479,8 @@ export default function WorkflowDetailPage({
                           {(() => {
                             const activeTrack = typeof selectedStep === "object" && selectedStep !== null ? selectedStep.track : null;
                             const st = activeTrack === "email" ? p.em_step_type : activeTrack === "linkedin" ? p.li_step_type : p.step_type;
+                            const named = prospectStep({ ...p, step_type: st });
+                            if (named) return named;
                             return st === "connect" && p.connection_requested_at
                               ? "Awaiting acceptance"
                               : st === "email"
@@ -3375,11 +3491,12 @@ export default function WorkflowDetailPage({
                         <td>
                           <div className="flex items-center gap-1.5">
                             {(() => {
-                              const isEmailBounce = p.state === "skipped" && !!p.error_message && (p.error_message.includes("bounced") || p.error_message.includes("domain invalid"));
-                              const pillClass = isEmailBounce
+                              const { label, tone } = prospectStatus(p);
+                              const pillClass = tone === "warning"
                                 ? "bg-warning/15 text-warning"
+                                : tone === "success"
+                                ? "bg-success/15 text-success"
                                 : (STATE_PILL[p.state] ?? "bg-base-300 text-base-content/70");
-                              const label = isEmailBounce ? "email invalid" : p.state.replace("_", " ");
                               return (
                                 <span className={`inline-flex items-center px-2 py-0.5 rounded-md text-xs font-medium ${pillClass}`}>
                                   {label}
@@ -3397,7 +3514,7 @@ export default function WorkflowDetailPage({
                           </div>
                         </td>
                         <td className="text-xs text-base-content/70">
-                          {formatNextAction(p.next_step_at, p.state)}
+                          {lacksAddress(p) ? "—" : formatNextAction(p.next_step_at, p.state)}
                         </td>
                         <td onClick={(e) => e.stopPropagation()}>
                           <div className="flex items-center gap-0.5">
@@ -3468,6 +3585,7 @@ export default function WorkflowDetailPage({
           workflowName={workflowName}
           initialPrompt={initial.prompt ?? ""}
           initialSteps={steps}
+          draft={wizardMode === "launch" ? draft : null}
           lists={lists}
           accounts={accounts}
           emailAccounts={emailAccounts}
@@ -3476,8 +3594,8 @@ export default function WorkflowDetailPage({
           activeRunId={activeRun?.id ?? null}
           activeRunListId={activeRun?.list_id ?? null}
           activeRunEmailAccountIds={activeRunEmailAccountIds}
-          onClose={() => { setShowWizard(false); setWizardMode("launch"); refreshSteps(); }}
-          onLaunched={() => { setShowWizard(false); setWizardMode("launch"); refreshSteps(); refreshStats(); refreshProspects(); }}
+          onClose={() => { setShowWizard(false); setWizardMode("launch"); refreshSteps(); refreshDraft(); }}
+          onLaunched={() => { setShowWizard(false); setWizardMode("launch"); refreshSteps(); refreshDraft(); refreshStats(); refreshProspects(); }}
           onRenamed={setWorkflowName}
         />
       )}

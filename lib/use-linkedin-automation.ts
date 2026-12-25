@@ -20,14 +20,15 @@ function askServer(): Promise<ServerMode | null> {
   return asking;
 }
 
-/** What this server allows. Null until it answers. */
-export function useServerMode(): ServerMode | null {
+/** What this server allows. Null until it answers. It answers only people who are signed in, so the sign-in page passes false. */
+export function useServerMode(signedIn = true): ServerMode | null {
   const [mode, setMode] = useState<ServerMode | null>(null);
   useEffect(() => {
+    if (!signedIn) return;
     let shown = true;
     void (known ? Promise.resolve(known) : askServer()).then(answer => { if (shown && answer) setMode(answer); });
     return () => { shown = false; };
-  }, []);
+  }, [signedIn]);
   return mode;
 }
 

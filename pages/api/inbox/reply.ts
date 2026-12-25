@@ -2,6 +2,7 @@ import type { NextApiRequest, NextApiResponse } from "next";
 import { getDb } from "@/lib/db";
 import { sendEmail } from "@/lib/email/sender";
 import { decryptSecret } from "@/lib/crypto";
+import { keepSent } from "@/lib/email/sent";
 
 export default async function handler(req: NextApiRequest, res: NextApiResponse) {
   if (req.method !== "POST") {
@@ -9,8 +10,10 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     return res.status(405).end();
   }
 
-  const { emailAccountId, to, subject, body } = req.body as {
+  const { emailAccountId, targetId, to, subject, body, inReplyTo } = req.body as {
     emailAccountId?: string;
+    targetId?: string;
+    inReplyTo?: string;
     to?: string;
     subject?: string;
     body?: string;
@@ -31,7 +34,8 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   if (!account) return res.status(404).json({ error: "Email account not found" });
 
   try {
-    await sendEmail({ ...account, password: decryptSecret(account.password)! }, to, subject, body);
+    const messageId = await sendEmail({ ...account, password: decryptSecret(account.password)! }, to, subject, body, typeof inReplyTo === "string" ? inReplyTo : null);
+    if (db.prepare("SELECT 1 FROM targets WHERE id = ?").get(targetId ?? "")) keepSent(db, { targetId: targetId!, emailAccountId, subject, body, messageId });
     return res.json({ ok: true });
   } catch (err) {
     console.error("[inbox/reply] send failed:", err);

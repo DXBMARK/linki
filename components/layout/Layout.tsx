@@ -8,7 +8,7 @@ const NO_LAYOUT_PATHS = ["/login"];
 
 export default function Layout({ children }: { children: ReactNode }) {
   const router = useRouter();
-  const mode = useServerMode();
+  const mode = useServerMode(!NO_LAYOUT_PATHS.includes(router.pathname));
   const pilot = mode?.pilot === true;
   // Read by the styles: anything marked data-pilot-off disappears.
   useEffect(() => {

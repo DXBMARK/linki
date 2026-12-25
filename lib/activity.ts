@@ -7,7 +7,7 @@ import { jobReport, type BrowserJob } from "./linkedin/browser-jobs.ts";
 
 type DB = DatabaseType.Database;
 export type ActivityKind = "import" | "list_sync" | "account_sync" | "email_lookup";
-export type ActivitySource = "browser_extension" | "server_session" | "apollo" | "company_websites" | "unknown";
+export type ActivitySource = "browser_extension" | "server_session" | "apollo" | "company_websites" | "csv_file" | "unknown";
 export interface Activity {
   id: string;
   kind: ActivityKind;
@@ -99,7 +99,16 @@ export function listActivity(db: DB, userId: string, limit = 100): Activity[] {
     counts: { selected: job.selected, checked: job.checked, confirmed: job.confirmed, candidates: job.candidates }, now: null, period: null, extension_version: null, app_revision: null, error: job.error, gaps: [],
   }));
 
-  return [...reads, ...older, ...numbers, ...kept, ...lookups].sort((a, b) => b.started_at.localeCompare(a.started_at)).slice(0, limit);
+  const files = (db.prepare("SELECT * FROM csv_imports WHERE user_id = ? ORDER BY imported_at DESC LIMIT ?").all(userId, limit) as {
+    id: string; list_id: string; row_count: number; added: number; updated: number; already: number; rejected: number; error: string | null; app_revision: string | null; imported_at: string;
+  }[]).map((job): Activity => ({
+    id: job.id, kind: "import", source: "csv_file", status: !job.error ? "done" : job.added + job.updated + job.already ? "incomplete" : "error",
+    started_at: job.imported_at, finished_at: job.imported_at, list: lists.get(job.list_id) ?? null, account: null, list_key: null, account_key: null,
+    counts: { read: job.row_count, added: job.added, known_added: job.updated, already: job.already, rejected: job.rejected },
+    now: now(job.list_id), period: null, extension_version: null, app_revision: job.app_revision, error: job.error, gaps: gaps({ app_revision: job.app_revision }),
+  }));
+
+  return [...reads, ...older, ...numbers, ...kept, ...lookups, ...files].sort((a, b) => b.started_at.localeCompare(a.started_at)).slice(0, limit);
 }
 
 /** The same record without names, for a report or a support request. */

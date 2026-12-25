@@ -7,7 +7,7 @@ export default function handler(req: NextApiRequest, res: NextApiResponse) {
   const id = req.query.id as string;
 
   if (req.method === "GET") {
-    const target = db.prepare("SELECT * FROM targets WHERE id = ?").get(id);
+    const target = db.prepare("SELECT * FROM targets WHERE id = ?").get(id) as { company: string | null } | undefined;
     if (!target) return res.status(404).json({ error: "Not found" });
 
     const company = db.prepare("SELECT * FROM companies WHERE id = (SELECT company_id FROM targets WHERE id = ?)").get(id);
@@ -18,7 +18,8 @@ export default function handler(req: NextApiRequest, res: NextApiResponse) {
       ORDER BY l.name COLLATE NOCASE
     `).all(id);
 
-    return res.json({ ...target as object, company: company ?? null, lists });
+    // `company` is the linked company record, so the name saved on the contact travels beside it.
+    return res.json({ ...target, company: company ?? null, company_name: target.company, lists });
   }
 
   if (req.method === "PATCH") {

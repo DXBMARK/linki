@@ -1,6 +1,7 @@
 import Services from "@/components/settings/Services";
 import { linkiFetch, linkiPath, managementOnlyUi } from "@/lib/app-path";
 import { useServerMode } from "@/lib/use-linkedin-automation";
+import { browserZone, zoneChoices } from "@/lib/timezones";
 import { LinkedInSessionModal } from "@/components/settings/LinkedInSessionModal";
 import Head from "next/head";
 import Link from "next/link";
@@ -93,38 +94,10 @@ const BLANK_EMAIL_FORM = {
   imap_host: "", imap_port: 993, username: "", password: "",
   imap_username: "", imap_password: "",
   daily_email_limit: 50, active_hours_start: 9, active_hours_end: 18,
-  timezone: "Europe/Berlin", working_days: "1,2,3,4,5", signature: "",
+  timezone: "UTC", working_days: "1,2,3,4,5", signature: "",
   ramp_up_enabled: true,
   ramp_start_date: new Date().toISOString().slice(0, 10),
 };
-
-const TIMEZONES = [
-  { value: "Pacific/Midway",      label: "UTC−11 — Midway Island" },
-  { value: "Pacific/Honolulu",    label: "UTC−10 — Hawaii" },
-  { value: "America/Anchorage",   label: "UTC−9  — Alaska" },
-  { value: "America/Los_Angeles", label: "UTC−8  — Pacific Time (US)" },
-  { value: "America/Denver",      label: "UTC−7  — Mountain Time (US)" },
-  { value: "America/Chicago",     label: "UTC−6  — Central Time (US)" },
-  { value: "America/New_York",    label: "UTC−5  — Eastern Time (US)" },
-  { value: "America/Caracas",     label: "UTC−4  — Caracas, La Paz" },
-  { value: "America/Sao_Paulo",   label: "UTC−3  — São Paulo, Buenos Aires" },
-  { value: "America/Noronha",     label: "UTC−2  — Mid-Atlantic" },
-  { value: "Atlantic/Azores",     label: "UTC−1  — Azores" },
-  { value: "UTC",                 label: "UTC+0  — London (no DST)" },
-  { value: "Europe/London",       label: "UTC+0/+1 — London (BST)" },
-  { value: "Europe/Paris",        label: "UTC+1/+2 — Paris, Berlin, Amsterdam" },
-  { value: "Europe/Helsinki",     label: "UTC+2/+3 — Helsinki, Kyiv, Tallinn" },
-  { value: "Europe/Moscow",       label: "UTC+3  — Moscow, Istanbul" },
-  { value: "Asia/Dubai",          label: "UTC+4  — Dubai, Abu Dhabi" },
-  { value: "Asia/Karachi",        label: "UTC+5  — Karachi, Islamabad" },
-  { value: "Asia/Kolkata",        label: "UTC+5:30 — India" },
-  { value: "Asia/Dhaka",          label: "UTC+6  — Dhaka, Almaty" },
-  { value: "Asia/Bangkok",        label: "UTC+7  — Bangkok, Jakarta, Hanoi" },
-  { value: "Asia/Shanghai",       label: "UTC+8  — Beijing, Singapore, HK" },
-  { value: "Asia/Tokyo",          label: "UTC+9  — Tokyo, Seoul" },
-  { value: "Australia/Sydney",    label: "UTC+10/+11 — Sydney" },
-  { value: "Pacific/Auckland",    label: "UTC+12/+13 — Auckland" },
-];
 
 const WEEKDAYS = [
   { iso: 1, short: "Mon" },
@@ -228,7 +201,7 @@ const BLANK_LI_FORM = {
   name: "", email: "",
   daily_connection_limit: 20, daily_message_limit: 50, daily_inmail_limit: 15,
   active_hours_start: 9, active_hours_end: 18,
-  timezone: "Europe/Berlin", working_days: "1,2,3,4,5",
+  timezone: "UTC", working_days: "1,2,3,4,5",
 };
 
 function LinkedInTab({ initialAccounts }: { initialAccounts: LiAccount[] }) {
@@ -303,7 +276,7 @@ function LinkedInTab({ initialAccounts }: { initialAccounts: LiAccount[] }) {
 
   function openCreate() {
     setEditingAccount(null);
-    setForm(BLANK_LI_FORM);
+    setForm({ ...BLANK_LI_FORM, timezone: browserZone() });
     setShowModal(true);
   }
 
@@ -316,7 +289,7 @@ function LinkedInTab({ initialAccounts }: { initialAccounts: LiAccount[] }) {
       daily_inmail_limit: a.daily_inmail_limit,
       active_hours_start: a.active_hours_start,
       active_hours_end: a.active_hours_end,
-      timezone: a.timezone ?? "Europe/Berlin",
+      timezone: a.timezone ?? "UTC",
       working_days: a.working_days ?? "1,2,3,4,5",
     });
     setShowModal(true);
@@ -476,7 +449,7 @@ function LinkedInTab({ initialAccounts }: { initialAccounts: LiAccount[] }) {
                 <div>
                   <label className="label text-xs text-base-content/70 pb-1">Timezone</label>
                   <select className="select select-sm w-full" value={form.timezone} onChange={(e) => setForm({ ...form, timezone: e.target.value })}>
-                    {TIMEZONES.map(tz => <option key={tz.value} value={tz.value}>{tz.label}</option>)}
+                    {zoneChoices(form.timezone).map(tz => <option key={tz.value} value={tz.value}>{tz.label}</option>)}
                   </select>
                 </div>
                 <div>
@@ -675,7 +648,7 @@ function EmailTab({ initialAccounts }: { initialAccounts: EmailAccount[] }) {
 
   function openCreate() {
     setEditingAccount(null);
-    setForm(BLANK_EMAIL_FORM);
+    setForm({ ...BLANK_EMAIL_FORM, timezone: browserZone() });
     setSmtpUnlocked(true);
     setImapUnlocked(true);
     setShowModal(true);
@@ -1194,7 +1167,7 @@ function EmailTab({ initialAccounts }: { initialAccounts: EmailAccount[] }) {
                 <div>
                   <label className="label text-xs text-base-content/70 pb-1">Timezone</label>
                   <select className="select select-sm w-full" value={form.timezone} onChange={(e) => setForm({ ...form, timezone: e.target.value })}>
-                    {TIMEZONES.map(tz => <option key={tz.value} value={tz.value}>{tz.label}</option>)}
+                    {zoneChoices(form.timezone).map(tz => <option key={tz.value} value={tz.value}>{tz.label}</option>)}
                   </select>
                 </div>
                 <div>

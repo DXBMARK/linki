@@ -22,7 +22,15 @@ export default function handler(req: NextApiRequest, res: NextApiResponse) {
   }
 
   if (req.method === "PUT") {
-    const { name, description, prompt } = req.body;
+    const { name, description, prompt, draft } = req.body;
+    // draft: who a campaign that has not started is for, and which mailbox sends it. null once it has started.
+    if (draft !== undefined) {
+      if (draft !== null && (typeof draft !== "object" || Array.isArray(draft))) return res.status(400).json({ error: "The draft is not readable" });
+      const text = (value: unknown) => (typeof value === "string" && value ? value : null);
+      const texts = (value: unknown) => (Array.isArray(value) ? value.filter(v => typeof v === "string") : null);
+      const kept = draft && { list_id: text(draft.list_id), target_ids: texts(draft.target_ids), account_id: text(draft.account_id), email_account_ids: texts(draft.email_account_ids) ?? [] };
+      db.prepare("UPDATE workflows SET draft_json = ? WHERE id = ?").run(kept && JSON.stringify(kept), id);
+    }
     // name/description: COALESCE so a rename-only request doesn't null them out
     // prompt: always update when present in body (even "" to clear it)
     if (prompt !== undefined) {

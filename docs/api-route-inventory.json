@@ -218,6 +218,14 @@
       ]
     },
     {
+      "file": "pages/api/inbox/check.ts",
+      "example": "/api/inbox/check",
+      "normal": "trusted operator session (or explicitly approved internal service)",
+      "dataOnly": [
+        "deny all"
+      ]
+    },
+    {
       "file": "pages/api/inbox/index.ts",
       "example": "/api/inbox",
       "normal": "trusted operator session (or explicitly approved internal service)",

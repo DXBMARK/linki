@@ -12,7 +12,10 @@ const IMAP_POLL_INTERVAL_MS = 24 * 60 * 60 * 1000; // daily — replies only nee
 // deterministic per-account offset spreads accounts across a window so they drift
 // apart over successive cycles instead of staying clustered together forever.
 const IMAP_POLL_JITTER_MS = 30 * 60 * 1000; // 30 min
+const FOLLOW_UP_CHECK_MS = 10 * 60 * 1000; // before a follow-up leaves, the inbox was read at most this long ago
 const DAY_MS = 24 * 60 * 60 * 1000;
+/** The database writes UTC without saying so. */
+const readAt = (utc: string) => new Date(utc.includes("T") ? utc : utc.replace(" ", "T") + "Z").getTime();
 const MAX_SCAN_DAYS = 90;
 const IMAP_SYNC_TIMEOUT_MS = 3 * 60 * 1000; // hard cap per account sync
 
@@ -139,14 +142,15 @@ export function captureReplyBody(
   });
 }
 
-export function shouldSyncEmailInbox(emailAccountId: string): boolean {
+/** followUpDue: someone is about to get another email. Then the inbox is read first, so a person who answered is left alone. */
+export function shouldSyncEmailInbox(emailAccountId: string, followUpDue = false): boolean {
   const db = getDb();
   const account = db
     .prepare("SELECT inbox_synced_at FROM email_accounts WHERE id = ?")
     .get(emailAccountId) as { inbox_synced_at: string | null } | undefined;
   if (!account?.inbox_synced_at) return true;
-  const dueAfterMs = IMAP_POLL_INTERVAL_MS + accountJitterMs(emailAccountId);
-  return Date.now() - new Date(account.inbox_synced_at).getTime() >= dueAfterMs;
+  const dueAfterMs = followUpDue ? FOLLOW_UP_CHECK_MS : IMAP_POLL_INTERVAL_MS + accountJitterMs(emailAccountId);
+  return Date.now() - readAt(account.inbox_synced_at) >= dueAfterMs;
 }
 
 /** Headers-only fetch of the From address for each uid (chunked), uid -> lowercase address. */
@@ -177,7 +181,7 @@ async function fetchFromAddresses(imap: Imap, uids: number[]): Promise<Map<numbe
  * headers and matches them against leads that were emailed but haven't replied.
  * Bodies are downloaded only for actual replies and bounces (mailer-daemon etc.).
  */
-export async function syncEmailInbox(emailAccountId: string): Promise<{ replies: number; bounces: number }> {
+export async function syncEmailInbox(emailAccountId: string): Promise<{ replies: number; bounces: number; error?: string }> {
   const db = getDb();
 
   const account = db
@@ -189,8 +193,8 @@ export async function syncEmailInbox(emailAccountId: string): Promise<{ replies:
     return { replies: 0, bounces: 0 };
   }
 
-  // Leads emailed via this account that haven't replied yet — running campaigns only
-  // (leads of paused/finished runs aren't being emailed, so there's nothing to unenroll).
+  // Leads emailed via this account that haven't replied yet. Those of paused and finished campaigns too:
+  // most people answer the last email, and their reply belongs in the inbox as well.
   const pendingTargets = db.prepare(`
     SELECT t.id, t.email, MIN(rt.last_step_at) AS first_sent
     FROM targets t
@@ -200,9 +204,9 @@ export async function syncEmailInbox(emailAccountId: string): Promise<{ replies:
     WHERE t.email IS NOT NULL
       AND t.email_replied_at IS NULL
       AND (t.email_status IS NULL OR t.email_status != 'invalid') -- NULL = never verified, still a live lead
-      AND r.status = 'running'
+      AND r.status IN ('running', 'paused', 'completed')
       AND rt.track = 'email'
-      AND rt.state NOT IN ('pending')
+      AND rt.last_step_at IS NOT NULL AND datetime(rt.last_step_at) >= datetime('now', '-${MAX_SCAN_DAYS} days')
       AND rp.email_account_id = ?
     GROUP BY t.id
   `).all(emailAccountId) as { id: string; email: string; first_sent: string | null }[];
@@ -228,6 +232,7 @@ export async function syncEmailInbox(emailAccountId: string): Promise<{ replies:
 
   let replies = 0;
   let bounces = 0;
+  let error: string | undefined;
 
   await new Promise<void>((resolve) => {
     const imap = new Imap({
@@ -245,6 +250,7 @@ export async function syncEmailInbox(emailAccountId: string): Promise<{ replies:
     // would freeze every campaign (Oct 2026 incident: 5 days of no sends).
     const watchdog = setTimeout(() => {
       console.warn(`[email-inbox] IMAP sync for account ${emailAccountId} timed out — aborting`);
+      error = "the mail server took too long";
       try { imap.destroy(); } catch { /* ignore */ }
       resolve();
     }, IMAP_SYNC_TIMEOUT_MS);
@@ -257,12 +263,13 @@ export async function syncEmailInbox(emailAccountId: string): Promise<{ replies:
 
     imap.once("error", (err: Error) => {
       console.warn(`[email-inbox] IMAP error for account ${emailAccountId}:`, err.message);
+      error = err.message || (err as { code?: string }).code || "the mail server did not answer";
       done();
     });
 
     imap.once("ready", () => {
       imap.openBox("INBOX", true, async (err, box) => {
-        if (err || !box) { console.warn("[email-inbox] openBox failed:", err?.message); done(); return; }
+        if (err || !box) { console.warn("[email-inbox] openBox failed:", err?.message); error = err?.message ?? "the inbox could not be opened"; done(); return; }
 
         // ── Reply detection: ONE date-bounded search + a headers-only FROM fetch,
         // matched locally against the lead set. The old per-lead FROM search scaled with
@@ -419,5 +426,5 @@ export async function syncEmailInbox(emailAccountId: string): Promise<{ replies:
   });
 
   db.prepare("UPDATE email_accounts SET inbox_synced_at = datetime('now') WHERE id = ?").run(emailAccountId);
-  return { replies, bounces };
+  return { replies, bounces, error };
 }

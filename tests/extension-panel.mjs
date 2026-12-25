@@ -60,7 +60,7 @@ async function check(edition, options) {
     await page.getByRole("button", { name: "Open the list to continue" }).waitFor(); await page.getByText("The Linki page was closed.").waitFor();
     await open([200, { ...ready, finder: "unreachable", accounts: [{ ...account, profile: null }] }]); await page.getByText("The email finder does not answer right now.").waitFor(); await page.getByText("Its LinkedIn profile is not confirmed yet.").waitFor();
     await open([200, { ...ready, accounts: [] }]); await page.getByText("No LinkedIn account").waitFor();
-    await open([200, { ...ready, lists: [], latest: [] }]); await page.getByRole("button", { name: "Make a list" }).waitFor();
+    await open([200, { ...ready, lists: [], latest: [] }]); await page.getByRole("button", { name: "Make a list" }).waitFor(); await state("Connected");
     // A name is text, never markup.
     await open([200, { ...ready, accounts: [{ ...account, name: "<img src=x onerror=alert(1)>" }] }]); await page.getByText("<img src=x onerror=alert(1)>").waitFor();
     for (const status of [401, 403]) { await open([status, { error: "no" }]); await state("Signed out"); await page.getByRole("button", { name: "Sign in" }).waitFor(); }

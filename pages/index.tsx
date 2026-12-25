@@ -343,7 +343,7 @@ function LinkedInCard({ account, onSynced }: { account: AccountRow | null; onSyn
           <div key={s.label} className="flex flex-col gap-1.5 bg-base-300/30 rounded-lg p-3">
             {s.value !== null
               ? <span className="text-xl font-semibold tabular-nums" style={{ color: s.color }}>{s.value.toLocaleString()}</span>
-              : <span className="text-xl font-semibold text-base-content/70" title="Not read yet">Unknown</span>
+              : <span className="text-sm leading-7 font-semibold text-base-content/70" title="Not read yet">Unknown</span>
             }
             <span className="text-[11px] text-base-content/70">{s.label}{s.sub ? `, ${s.sub.toLowerCase()}` : ""}</span>
           </div>

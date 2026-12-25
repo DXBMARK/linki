@@ -33,3 +33,7 @@ test("records that disagree, a list used twice and shared people are named", () 
 test("looking changes nothing", () => {
   const { db, read } = world(); read("one", "a"); const before = db.serialize(); db.pragma("query_only = ON"); unboundLists(db); assert.ok(db.serialize().equals(before));
 });
+test("a list made by hand or from a file is not missing a LinkedIn account", () => {
+  const { db } = world(); db.exec("INSERT INTO lists VALUES ('file', 'From a file', NULL, NULL, '2026-01-04')");
+  assert.deepEqual(unboundLists(db).map(l => l.name), ["North", "South"]);
+});

@@ -12,9 +12,10 @@ import {
   RiSendPlaneLine,
   RiCloseLine,
   RiLoader4Line,
+  RiRefreshLine,
 } from "react-icons/ri";
 import type { InboxReply } from "./api/inbox/index";
-import type { EmailMessage } from "./api/inbox/thread";
+import type { EmailMessage } from "@/lib/email/sent";
 import type { SetupState } from "./api/setup";
 
 /** What has to work before a reply can arrive. An empty inbox must not look like silence from people when nothing listens. */
@@ -42,11 +43,11 @@ function timeAgo(iso: string): string {
   if (hours < 24) return `${hours}h`;
   const days = Math.floor(hours / 24);
   if (days < 7) return `${days}d`;
-  return new Date(iso).toLocaleDateString("en-US", { month: "short", day: "numeric" });
+  return new Date(iso).toLocaleDateString("en-GB", { month: "short", day: "numeric" });
 }
 
 function formatDate(iso: string): string {
-  return new Date(iso).toLocaleString("en-US", {
+  return new Date(iso).toLocaleString("en-GB", {
     month: "short", day: "numeric", hour: "2-digit", minute: "2-digit",
   });
 }
@@ -156,6 +157,7 @@ function ReplyModal({ reply, onClose, onActionDone, hasPremium }: ReplyModalProp
     }
   }
 
+  const [read, setRead] = useState(0); // a message that was just sent belongs in the conversation
   useEffect(() => {
     if (!reply.email_account_id || !reply.email) return;
     const controller = new AbortController();
@@ -177,7 +179,7 @@ function ReplyModal({ reply, onClose, onActionDone, hasPremium }: ReplyModalProp
       .catch(() => { if (!controller.signal.aborted) toast.error("Failed to load thread"); })
       .finally(() => { if (!controller.signal.aborted) setLoadingThread(false); });
     return () => controller.abort();
-  }, [reply.id, reply.email_account_id, reply.email]);
+  }, [reply.id, reply.email_account_id, reply.email, read]);
 
   useEffect(() => {
     threadEndRef.current?.scrollIntoView({ behavior: "smooth" });
@@ -192,6 +194,8 @@ function ReplyModal({ reply, onClose, onActionDone, hasPremium }: ReplyModalProp
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           emailAccountId: reply.email_account_id,
+          targetId: reply.id,
+          inReplyTo: messages.findLast(m => m.messageId)?.messageId ?? undefined,
           to: reply.email,
           subject: replySubject,
           body: replyText,
@@ -201,6 +205,7 @@ function ReplyModal({ reply, onClose, onActionDone, hasPremium }: ReplyModalProp
       if (!r.ok) throw new Error(d.error ?? "Send failed");
       toast.success("Reply sent");
       setReplyText("");
+      setRead(n => n + 1);
     } catch (err) {
       toast.error(err instanceof Error ? err.message : "Failed to send");
     } finally {
@@ -239,7 +244,7 @@ function ReplyModal({ reply, onClose, onActionDone, hasPremium }: ReplyModalProp
         </div>
 
         {/* Classifier verdict + dispatch trail */}
-        {reply.reply_id && (
+        {hasPremium && reply.reply_id && (
           <div className="px-5 py-3.5 border-b border-base-300/50 bg-base-200/40 space-y-2.5">
             <div className="flex items-center gap-2 flex-wrap">
               <span className={`inline-flex items-center px-2 py-0.5 rounded-md text-xs font-medium ${verdict.cls}`}>
@@ -268,7 +273,7 @@ function ReplyModal({ reply, onClose, onActionDone, hasPremium }: ReplyModalProp
             )}
 
             <div className="flex items-center gap-2 pt-0.5">
-              {hasPremium && (
+              {(
                 <button
                   data-linki-external="" onClick={handleReclassify}
                   disabled={acting !== null}
@@ -376,7 +381,25 @@ export default function InboxPage() {
   const [backfilling, setBackfilling] = useState(false);
   // Open-core: AI reply classification + backfill are premium (ee/). Replies are still
   // shown; only the AI action controls are gated behind an upgrade.
-  const [hasPremium, setHasPremium] = useState(true);
+  const [hasPremium, setHasPremium] = useState<boolean | null>(null); // null until the server answers
+  const [checking, setChecking] = useState(false);
+  async function checkNow() {
+    setChecking(true);
+    try {
+      const r = await linkiFetch("/api/inbox/check", { method: "POST" });
+      const d = await r.json();
+      if (!r.ok) throw new Error(d.error ?? "The mailboxes could not be read");
+      for (const { mailbox, message } of d.problems) toast.error(`${mailbox} could not be read: ${message}`);
+      if (!d.mailboxes) toast.info("No campaign has sent email from a mailbox that Linki can read yet.");
+      else if (d.replies) toast.success(`${d.replies} new repl${d.replies === 1 ? "y" : "ies"}`);
+      else if (!d.problems.length) toast.info("No new replies");
+      load();
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "The mailboxes could not be read");
+    } finally {
+      setChecking(false);
+    }
+  }
   useEffect(() => {
     linkiFetch("/api/premium-status").then((r) => r.ok ? r.json() : null)
       .then((d) => { if (d) setHasPremium(!!d.hasPremium); }).catch(() => {});
@@ -460,7 +483,7 @@ export default function InboxPage() {
           reply={selectedReply}
           onClose={() => setSelectedReply(null)}
           onActionDone={load}
-          hasPremium={hasPremium}
+          hasPremium={hasPremium === true}
         />
       )}
 
@@ -478,6 +501,11 @@ export default function InboxPage() {
           <p className="text-base-content/70 text-sm mt-0.5">Contacts who replied to your outreach</p>
         </div>
         <div className="flex items-center gap-2">
+          <button data-linki-external="" data-pilot-off="sending" onClick={checkNow} disabled={checking}
+            title="Linki also looks by itself once a day, and before every follow-up"
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-sm font-medium bg-primary text-primary-content hover:bg-primary/90 disabled:opacity-40 transition-colors">
+            <RiRefreshLine size={14} className={checking ? "animate-spin" : ""} /> {checking ? "Checking…" : "Check for replies"}
+          </button>
           {hasPremium ? (
             <>
               <button
@@ -499,7 +527,7 @@ export default function InboxPage() {
                 {reclassifyingAll ? "Reclassifying…" : "Reclassify all"}
               </button>
             </>
-          ) : (
+          ) : hasPremium === false && (
             <a data-pilot-off="" href="https://opsily.com?utm_source=linki&utm_medium=app&utm_campaign=reply-ai" target="_blank" rel="noopener noreferrer"
               title="AI reply classification + auto-followup is a premium feature"
               className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium bg-primary/10 border border-primary/20 text-primary hover:bg-primary/20 transition-colors">
@@ -542,9 +570,7 @@ export default function InboxPage() {
           ))}
         </div>
 
-        <div className="w-px h-4 bg-base-300/60" />
-
-        <select
+        {hasPremium && <select
           value={verdict}
           onChange={(e) => setVerdict(e.target.value)}
           className="h-7 bg-base-200 border border-base-300/50 rounded-lg px-2.5 text-xs font-medium text-base-content/70 focus:outline-none focus:border-primary/40 cursor-pointer"
@@ -552,7 +578,7 @@ export default function InboxPage() {
           {VERDICT_FILTERS.map((v) => (
             <option key={v.key} value={v.key}>{v.label}</option>
           ))}
-        </select>
+        </select>}
       </div>
 
       {/* Body */}
@@ -578,7 +604,7 @@ export default function InboxPage() {
               <tr className="border-b border-base-300/50 bg-base-200/60">
                 <th className="text-left px-4 py-2.5 text-xs font-medium text-base-content/70">Contact</th>
                 <th className="text-left px-4 py-2.5 text-xs font-medium text-base-content/70">Channel</th>
-                <th className="text-left px-4 py-2.5 text-xs font-medium text-base-content/70">Verdict</th>
+                {hasPremium && <th className="text-left px-4 py-2.5 text-xs font-medium text-base-content/70">Verdict</th>}
                 <th className="text-left px-4 py-2.5 text-xs font-medium text-base-content/70">From</th>
                 <th className="text-left px-4 py-2.5 text-xs font-medium text-base-content/70">Campaign</th>
                 <th className="text-right px-4 py-2.5 text-xs font-medium text-base-content/70">Replied</th>
@@ -638,8 +664,8 @@ export default function InboxPage() {
                     </div>
                   </td>
 
-                  {/* Verdict */}
-                  <td className="px-4 py-3">
+                  {/* Verdict, given only where the classifier runs */}
+                  {hasPremium && <td className="px-4 py-3">
                     {(() => {
                       const v = verdictBadge(r);
                       return (
@@ -655,7 +681,7 @@ export default function InboxPage() {
                         </div>
                       );
                     })()}
-                  </td>
+                  </td>}
 
                   {/* From (email account) */}
                   <td className="px-4 py-3">

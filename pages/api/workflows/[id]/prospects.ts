@@ -163,6 +163,7 @@ export default function handler(req: NextApiRequest, res: NextApiResponse) {
               END as state,
               COALESCE(rt_li.current_step, 0) as current_step,
               COALESCE(rt_li.next_step_at, rt_em.next_step_at) as next_step_at,
+              (t.email IS NOT NULL AND t.email <> '') as has_email,
               COALESCE(rt_li.error_message, rt_em.error_message) as error_message,
               t.full_name, t.title, t.company, t.linkedin_url,
               t.degree, t.connection_requested_at, t.connected_at, t.message_sent_at,
