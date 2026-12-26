@@ -79,7 +79,7 @@ export default function ExtensionCard({ seen, release, accounts, ask }: { seen: 
         {film && <Link className={PLAIN} href={`/guides?film=${film.id}`}>Watch how, {watchTime(film.seconds)}</Link>}
       </div>
       {release && <div className="space-y-1">
-        <details open={fresh && !before}>
+        <details open={fresh}>
           <summary className="cursor-pointer w-fit font-medium py-1 text-base-content">How to install it</summary>
           <ol className="list-decimal pl-5 mt-1 space-y-1.5 max-w-prose">
             <li>Choose Download, then open the ZIP file so that it becomes a folder. Put the folder where it can stay: Chrome reads the extension from it.</li>

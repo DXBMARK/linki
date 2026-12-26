@@ -154,6 +154,7 @@ try {
   await card("twice").waitFor(); await page.getByText("Two versions are running").first().waitFor();
   page = await visit({ extension: false });
   await card("missing").getByText(`This browser last had version ${latest}`).waitFor();
+  await card("missing").getByText("Choose Load unpacked and select the folder.").waitFor();
   console.log("ok states: no answer from Linki, two versions, removed or switched off");
 } catch (error) {
   console.error(log); throw error;
