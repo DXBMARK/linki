@@ -29,7 +29,7 @@ const at = async (context, address) => { const page = await context.newPage(); a
 try {
   // 1. The package for any address.
   const any = fullExtension(null), id = idOf(any), profileDir = join(tmp, "any");
-  await start({ extension: any, profileDir });
+  await start({ extension: any, profileDir, asks: true });
   let { context, welcomeUrl } = open;
   assert.equal(new URL(welcomeUrl).hostname, id, "the identity does not depend on the folder");
   const first = "https://linki.first-customer.example", second = "https://leads.second-customer.example";
@@ -118,7 +118,7 @@ try {
   await card("missing").getByText(told.sha256).waitFor({ state: "attached" });
   console.log("ok download: signed-in people only, made for this address, checksum as shown");
 
-  page = await visit({ extension: got });
+  page = await visit({ extension: got, asks: true });
   await card("disabled").waitFor(); await page.getByText("Installed, but not turned on").first().waitFor();
   welcome = open.welcomePages()[0] ?? await open.context.newPage(); if (welcome.url() !== open.welcomeUrl) await welcome.goto(open.welcomeUrl);
   assert.equal(await welcome.getByLabel("Address of your Linki").isVisible(), false, "a package for one address does not ask for it");
@@ -145,7 +145,7 @@ try {
   await page.route("**/api/extension", route => route.fulfill({ status: 503, json: {} })); await page.reload();
   await card("unchecked").waitFor(); assert.equal(await page.getByText("Up to date").count(), 0);
   // To Chrome a package for another Linki is the same extension. It must not find the agreement for this one.
-  const elsewhere = fullExtension("linki.first-customer.example"); await visit({ extension: elsewhere });
+  const elsewhere = fullExtension("linki.first-customer.example"); await visit({ extension: elsewhere, asks: true });
   assert.deepEqual((await at(open.context, first + PATH)).map(a => a.on), [false], "the agreement was for another Linki"); assert.deepEqual(await at(open.context, second + PATH), []);
   page = await visit({ extension: got }); await card("current").waitFor();
   // An extension from before 1.5.0 has another identity, so it stays beside the new one until somebody removes it.

@@ -47,12 +47,13 @@ const counters = {
 export const STATS = { connections: 2315, pending: 8, profile_views: 197 };
 
 /** appPort: a running Linki that answers for the Linki host instead of the empty fixture page. */
-/** agree: whether the person turns the extension on after it is installed. */
+/** agree: whether the person turns the extension on after it is installed. asks: whether its own page is expected to open, as it does when
+ * nobody has agreed yet. */
 /** profileDir: a browser profile to come back to; without it each browser starts fresh. extension: the unpacked folder, by default the package this Linki hands out; false: none. */
 /** worker: whether it has a background part. linkiAnswer: [status, JSON] for each path of the Linki host. */
 /** ownPage: what /in/me/ does. "moves" to the profile's address, "stays" and shows the owner's edit link, "silent" stays without one. */
 /** profile: who is signed in, asked on every look. onList: called for each list page; "signed-out" ends the session there. */
-export async function browserWith({ total, signIn = "ready", appPort, profile = () => "meridian-owner", degree = () => "2nd", onList = () => {}, counter = path => counters[path], agree = true, extension, profileDir = "", args = [], worker = extension !== false, linkiAnswer, ownPage = "moves" }) {
+export async function browserWith({ total, signIn = "ready", appPort, profile = () => "meridian-owner", degree = () => "2nd", onList = () => {}, counter = path => counters[path], agree = true, asks = agree, extension, profileDir = "", args = [], worker = extension !== false, linkiAnswer, ownPage = "moves" }) {
   extension ??= fullExtension(new URL(ORIGIN).host);
   let signedIn = signIn === "ready";
   const answer = url => {
@@ -93,11 +94,13 @@ export async function browserWith({ total, signIn = "ready", appPort, profile = 
   if (!context.serviceWorkers().length) await context.waitForEvent("serviceworker");
   const welcomeUrl = new URL("/welcome.html", context.serviceWorkers()[0].url()).href;
   const welcomePages = () => context.pages().filter(page => page.url() === welcomeUrl);
-  if (agree) {
+  if (asks) {
     // The extension opens this page by itself once and takes over any empty tab for it. A tab opened here at the same moment
     // can be lost to that, so nothing is opened until the page is there, or the extension had no window to open it in.
     for (let i = 0; i < 100 && !welcomePages().length; i++) await new Promise(done => setTimeout(done, 100));
     if (!welcomePages().length) await (await context.newPage()).goto(welcomeUrl);
+  }
+  if (agree) {
     const [welcome] = welcomePages();
     await welcome.getByRole("button", { name: "Agree and turn on" }).click(); await welcome.getByText("The extension is on.").waitFor();
   }
