@@ -54,7 +54,7 @@ export default function Sidebar() {
   const helpRef = useRef<HTMLDivElement>(null);
   const tourPage = pathToTourPage(router.pathname, router.query.tab);
   const guides = useGuides();
-  const film = guides.find(f => f.page === router.pathname || f.page === `${router.pathname}?tab=${router.query.tab}`);
+  const here = guides.filter(f => f.page === router.pathname || f.page === `${router.pathname}?tab=${router.query.tab}`);
 
   useEffect(() => {
     if (!helpOpen && !open) return;
@@ -116,11 +116,11 @@ export default function Sidebar() {
           </button>
           {helpOpen && (
             <div className="absolute left-full bottom-0 ml-2 w-64 bg-base-200 border border-base-300 rounded-xl shadow-xl p-1.5 z-30">
-              {film && (
-                <Link prefetch={false} href={`/guides?film=${film.id}`} className={`${ROW} ${QUIET} h-auto! min-h-9 py-1.5`} onClick={() => setHelpOpen(false)}>
+              {here.map(film => (
+                <Link key={film.id} prefetch={false} href={`/guides?film=${film.id}`} className={`${ROW} ${QUIET} h-auto! min-h-9 py-1.5`} onClick={() => setHelpOpen(false)}>
                   <RiPlayCircleLine size={16} className="shrink-0" /><span>Watch: {film.title}, {watchTime(film.seconds)}</span>
                 </Link>
-              )}
+              ))}
               {tourPage && (
                 <button type="button" data-pilot-off="" className={`${ROW} ${QUIET}`} onClick={() => { replayPageTour(tourPage); setHelpOpen(false); }}>
                   <RiCompassLine size={16} className="shrink-0" /> Replay this page&apos;s tour

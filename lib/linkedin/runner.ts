@@ -353,7 +353,7 @@ async function getLinkedinUrl(db: ReturnType<typeof getDb>, target: Target, acco
   return resolveLinkedinUrl(db, target, accountId);
 }
 
-/** The text of a step for one person: one of its templates by chance, or what was written in the step itself. */
+/** The text of a step for one person: one of its templates at random, or what was written in the step itself. */
 function stepText(db: ReturnType<typeof getDb>, step: { id: string; template_id?: string | null }, own: string | null | undefined, person: Parameters<typeof renderTemplate>[1]): string {
   const pool = db.prepare("SELECT t.body FROM workflow_step_templates s JOIN templates t ON t.id = s.template_id WHERE s.step_id = ?").all(step.id) as { body: string }[];
   const chosen = pool.length ? pool[Math.floor(Math.random() * pool.length)]

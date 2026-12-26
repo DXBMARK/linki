@@ -400,7 +400,7 @@ interface ListTarget {
 
 const SAMPLE_CONTACT: TemplateContact = { salutation: "Ms", first_name: "Alex", last_name: "Johnson", full_name: "Alex Johnson", company: "Acme Ltd", title: "Head of Growth", location: "London" };
 
-/** The saved texts a step may use. With several, each person gets one of them by chance. */
+/** The saved texts a step may use. With several, each person gets one of them at random. */
 function TemplatePool({ templates, chosen, onChange }: { templates: Template[]; chosen: string[]; onChange: (ids: string[]) => void }) {
   if (!templates.length) return null;
   const left = templates.filter((t) => !chosen.includes(t.id));
@@ -425,7 +425,7 @@ function TemplatePool({ templates, chosen, onChange }: { templates: Template[]; 
           {left.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}
         </select>
       )}
-      <p className="text-xs text-base-content/70 mt-1.5">{chosen.length > 1 ? "Each person gets one of these by chance." : chosen.length ? "This text is sent. Add another one to vary it between people." : "Use saved texts here, or write one below."}</p>
+      <p className="text-xs text-base-content/70 mt-1.5">{chosen.length > 1 ? "Each person gets one of these at random." : chosen.length ? "This text is sent. Add another one to vary it between people." : "Use saved texts here, or write one below."}</p>
     </div>
   );
 }
@@ -2302,7 +2302,7 @@ function Wizard({
               </div>
               {ws.templateIds.length > 1 && (
                 <div className="border-b border-gray-100 px-6 py-2 shrink-0 flex flex-wrap items-center gap-2 text-xs text-gray-600">
-                  <span>Each person gets one of {ws.templateIds.length} templates by chance. Shown:</span>
+                  <span>Each person gets one of {ws.templateIds.length} templates at random. Shown:</span>
                   <select aria-label="Template shown" className="border border-gray-200 rounded-md px-2 py-1 bg-white text-gray-700" value={previewTemplate % ws.templateIds.length} onChange={(e) => setPreviewTemplate(Number(e.target.value))}>
                     {ws.templateIds.map((tid, i) => <option key={tid} value={i}>{templates.find((t) => t.id === tid)?.name ?? "Deleted template"}</option>)}
                   </select>
