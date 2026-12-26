@@ -30,7 +30,10 @@ class Browser {
   }
   json = (path, method, body) => this.go(path, { method, headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
   form = async (path, fields) => this.go(path, { method: "POST", headers: { "Content-Type": "application/x-www-form-urlencoded" }, body: new URLSearchParams({ csrfToken: (await (await this.go("/api/auth/csrf")).json()).csrfToken, json: "true", ...fields }) });
-  async signIn(email, password) { const res = await this.form("/api/auth/callback/credentials", { email, password }); if (process.env.SHOW_STEPS) console.log("sign-in", res.status, "cookies", [...this.jar.keys()].join(" ")); return this.inside(); }
+  async signIn(email, password) {
+    const res = await this.form("/api/auth/callback/credentials", { email, password }), page = await this.go("/api/settings/people");
+    this.last = `sign-in ${res.status} to ${(await res.text()).replace(/^.*"url":"([^"]*).*$/s, "$1")}, then ${page.status}, cookies: ${[...this.jar.keys()].join(" ")}`; return page.status === 200;
+  }
   signOut = () => this.form("/api/auth/signout", {});
   inside = async () => (await this.go("/api/settings/people")).status === 200;
 }
@@ -50,8 +53,9 @@ try {
   const visitor = new Browser(); assert.equal((await visitor.go("")).status, 307); assert.equal((await visitor.go("/api/targets")).status, 401); assert.doesNotMatch(await (await visitor.go("/login")).text(), /Sign up/);
   assert.equal((await setUp(owner, words[0], "x".repeat(43))).status, 403); assert.equal((await setUp(owner, "too short", link)).status, 400);
   assert.equal((await setUp(owner, words[0], link)).status, 201); assert.equal((await setUp("second@customer.example.com", words[0], link)).status, 403, "the link works once");
-  const [desk, phone] = [new Browser(), new Browser()]; assert.equal(await desk.signIn(owner, "not the password"), false); assert.equal(await desk.signIn(owner, words[0]), true); assert.equal(await phone.signIn(owner.toLowerCase(), words[0]), true);
+  const [desk, phone] = [new Browser(), new Browser()]; assert.equal(await desk.signIn(owner, "not the password"), false); assert.equal(await desk.signIn(owner, words[0]), true); assert.equal(await phone.signIn(owner.toLowerCase(), words[0]), true, phone.last);
   assert.deepEqual((await (await desk.go("/api/settings/people")).json()).people.map(p => [p.email, p.role, p.you]), [[owner.toLowerCase(), "owner", true]]); pass("the customer is the only account: Owner, full access, own address and password");
+  for (let i = 0; i < 20; i++) { const b = new Browser(); assert.equal(await b.signIn(owner, words[0]), true, `sign-in ${i + 1} of 20: ${b.last}`); } assert.doesNotMatch(compose("logs", "linki"), /\[session\]/, "the accounts could always be read"); pass("twenty more sign-ins, one after the other");
   await desk.signOut(); assert.equal(await desk.inside(), false); assert.equal(await phone.inside(), true); assert.equal(await desk.signIn(owner, words[0]), true); pass("signing out and in again");
 
   const list = await (await desk.json("/api/lists", "POST", { name: "Kept list" })).json(); assert.ok(list.id);
