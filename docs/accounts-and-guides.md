@@ -16,19 +16,32 @@ Settings, General lists every account, so that no access is hidden from anybody.
 Run this on the server, inside the Linki container:
 
 ```sh
-node scripts/account-link.mjs admin   # or: owner
+node scripts/account-link.mjs owner                  # for the customer
+node scripts/account-link.mjs admin --owner-agreed   # for development and maintenance
+node scripts/account-link.mjs list                   # who can sign in
+node scripts/account-link.mjs cancel                 # makes every open link useless
+node scripts/account-link.mjs sign-out <address>     # ends every sign-in of one account
 ```
 
-It prints a link that works once and for 24 hours. Send it to that person only. They choose their own address and password; nobody
-else sees or sets it. An address that already has the same role gets the new password. Only a fingerprint of the code is stored, and
-the code stands behind the `#`, so it does not reach a server log.
+The first two print a link that works once and for 24 hours. A new link for the same role makes the earlier one useless. Send it to
+that person only. They choose their own address and password; nobody else sees or sets it. An address that already has the same
+role gets the new password. Only a fingerprint of the code is stored, and the code stands behind the `#`, so it does not reach a
+server log.
+
+### When a sign-in ends
+
+A new password, whether changed in Settings or replaced with a link, ends every other sign-in of that account at once. So does
+removing the account. A sign-in that is not used ends after 30 days.
 
 ### On the customer's own server
 
-1. Install and start Linki.
-2. Make an `admin` link for DXBMARK and an `owner` link for the customer.
-3. Each person opens their own link and signs in.
-4. Remove `AUTH_PASSWORD` from the settings if nobody else should be able to sign up. Setup links keep working without it.
+Use `integrations/customer-install`. It starts with an empty database and a new key, checks that nothing of another server is in
+it, and prints one owner link for the customer. It creates no account and no administrator.
+
+An `admin` account gives DXBMARK lasting access to everything on that server. Make one only after the customer has agreed to it in
+writing. The command asks for `--owner-agreed` for that reason, and Settings, General shows the account to the customer.
+
+`AUTH_PASSWORD` lets anybody who knows it create an owner. The installation does not set it, and it should stay that way.
 
 ## Video guides
 

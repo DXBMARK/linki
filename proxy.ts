@@ -3,6 +3,7 @@ import type { NextRequest } from "next/server";
 import { isAuthenticated } from "@/lib/auth";
 import { blockedLinkedInOperation, blockedServerSession, LINKEDIN_DATA_ACCESS_REQUIRED, LINKEDIN_SERVER_OFF } from "@/lib/linkedin/access-policy";
 import { refusedHere } from "@/lib/limits";
+import { sessionIsCurrent } from "@/lib/session";
 import { blockedInPilot, PILOT_REASON } from "@/lib/pilot";
 import { getToken } from "next-auth/jwt";
 import { linkiBasePath } from "@/lib/app-path";
@@ -36,7 +37,7 @@ async function browserSubject(req: NextRequest, secret: string): Promise<string 
   if (req.headers.has("authorization")) return null;
   try {
     const token = await getToken({req, secret, ...linkiSessionTokenOptions()});
-    return typeof token?.sub === "string" && token.sub.length > 0 ? token.sub : null;
+    return sessionIsCurrent(token) ? token!.sub! : null;
   } catch { return null; }
 }
 /** The browser itself says when another site started a request. Programs without a browser do not send this header. */
@@ -92,5 +93,6 @@ export async function proxy(req: NextRequest) {
   return noStore(NextResponse.next());
 }
 export const config = {
-  matcher: ["/((?!_next/static|_next/image|assets/|logo_linki\\.ico|logo_linki\\.png|logo_linki\\.svg|deploy-with-opsily\\.svg|favicon\\.ico).*)"],
+  // Under a base path the second pattern does not cover the front page itself, so it is named.
+  matcher: ["/", "/((?!_next/static|_next/image|assets/|logo_linki\\.ico|logo_linki\\.png|logo_linki\\.svg|deploy-with-opsily\\.svg|favicon\\.ico).*)"],
 };

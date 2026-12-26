@@ -1,0 +1,36 @@
+# Linki on the customer's own server. linki.sh makes the .env file that this reads, and starts it.
+name: ${LINKI_PROJECT:-linki}
+services:
+  linki:
+    image: ${LINKI_IMAGE:?linki.sh writes this into .env}
+    restart: unless-stopped
+    init: true
+    read_only: true
+    user: "1000:1000"
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    pids_limit: 512
+    shm_size: 256m
+    mem_limit: 2g
+    tmpfs:
+      - /tmp:rw,nosuid,nodev,uid=1000,gid=1000,mode=0700,size=256m
+      - /work/source/.next/cache:rw,noexec,nosuid,nodev,uid=1000,gid=1000,mode=0700,size=128m
+    volumes: ["data:/data"]
+    # Only this server itself reaches the port. The outside comes in through HTTPS.
+    ports: ["127.0.0.1:${LINKI_PORT:-3456}:3000"]
+    env_file: [.env]
+    environment:
+      LINKI_DB_PATH: /data/linki.db
+      LINKI_DEPLOYMENT_PROFILE: normal
+      LINKI_ENABLE_INTERNAL_API: "false"
+  https:
+    # Only with linki.sh install --https. It fetches and renews the certificate by itself.
+    profiles: [https]
+    image: caddy:2-alpine
+    restart: unless-stopped
+    ports: ["80:80", "443:443"]
+    environment: { LINKI_DOMAIN: "${LINKI_DOMAIN:-localhost}" }
+    volumes: ["./Caddyfile:/etc/caddy/Caddyfile:ro", "certificates:/data"]
+volumes:
+  data: {}
+  certificates: {}

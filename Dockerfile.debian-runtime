@@ -73,6 +73,23 @@ USER 1000:1000
 ENTRYPOINT ["docker-entrypoint.sh"]
 CMD ["node"]
 
+FROM runtime-base AS customer
+# For the customer's own server (integrations/customer-install): the program and its browser. No data, no key, no account.
+ENV NODE_ENV=production LINKI_BASE_PATH=/leadops/linki LINKI_DEPLOYMENT_PROFILE=normal LINKI_DB_PATH=/data/linki.db APP_VERSION=1.8.0
+ARG SOURCE_REVISION
+ENV APP_REVISION=$SOURCE_REVISION
+USER 0:0
+COPY --from=app-build /work/source /work/source
+# What belongs to tests and to our own staging server does not travel. The extension is packed for each customer's address by itself.
+RUN rm -rf /work/source/tests /work/source/integrations /work/source/.github /work/source/extension /work/source/extension-companion && \
+    install -d -o 1000 -g 1000 -m 0700 /data && install -d -o 1000 -g 1000 /work/source/.next/cache && \
+    test -z "$(find /work/source -path '*/node_modules' -prune -o -type f \( -name '*.db' -o -name '.env*' -o -name '*.pem' -o -name '*.key' \) -print)"
+USER 1000:1000
+VOLUME /data
+EXPOSE 3000
+HEALTHCHECK --interval=15s --timeout=5s --start-period=40s --retries=4 CMD ["node","-e","fetch('http://127.0.0.1:3000/leadops/linki/api/auth/csrf',{signal:AbortSignal.timeout(3500)}).then(r=>process.exit(r.ok?0:1),()=>process.exit(1))"]
+CMD ["node","node_modules/next/dist/bin/next","start","--hostname","0.0.0.0"]
+
 FROM runtime-base AS runtime-fixture
 # Only for isolated CI. The production candidate is runtime-base.
 COPY --from=app-build /work/source /work/source

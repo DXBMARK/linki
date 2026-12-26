@@ -1,4 +1,4 @@
-import { providersAllowed, sendingAllowed } from "@/lib/limits";
+import { sendingAllowed } from "@/lib/limits";
 import { pilotMode } from "@/lib/pilot";
 import { linkedinBrowserAutomationAvailable, linkedinServerAvailable } from "@/lib/linkedin/access-policy";
 import { pauseBlockedCampaigns, pauseCampaigns, pauseLeftoverWorkOnce } from "@/lib/linkedin/activation";
@@ -12,10 +12,9 @@ import { sendConnectionRequest, WeeklyLimitError, AlreadyConnectedError, Pending
 import { sendMessage, NotConnectedError } from "@/lib/linkedin/message";
 import { shouldSyncAccepted, syncAcceptedConnections } from "@/lib/linkedin/sync-accepted";
 import { sendEmail } from "@/lib/email/sender";
-import { shouldSyncEmailInbox, syncEmailInbox } from "@/lib/email/inbox";
+import { followUpHeld, shouldSyncEmailInbox, syncEmailInbox } from "@/lib/email/inbox";
 import { keepSent } from "@/lib/email/sent";
 import { enrichProfile } from "@/lib/linkedin/enrich";
-import { ApolloError, matchPerson, applyApolloMatchResult } from "@/lib/apollo";
 import { premium } from "@/lib/premium";
 import { decryptSecret } from "@/lib/crypto";
 
@@ -377,32 +376,6 @@ async function ensureSalesNavEnriched(db: ReturnType<typeof getDb>, target: Targ
   }
 }
 
-async function ensureApolloEnriched(db: ReturnType<typeof getDb>, target: Target, runId: string): Promise<void> {
-  // A saved key is not a decision to use it.
-  if (!providersAllowed()) return;
-  const fresh = db.prepare("SELECT apollo_enriched_at, email, linkedin_url, sales_nav_url FROM targets WHERE id = ?").get(target.id) as { apollo_enriched_at: string | null; email: string | null; linkedin_url: string | null; sales_nav_url: string | null } | undefined;
-  if (!fresh || fresh.apollo_enriched_at || fresh.email) return;
-  const apolloUrl = fresh.linkedin_url?.includes("/in/") ? fresh.linkedin_url : fresh.sales_nav_url;
-  if (!apolloUrl) return;
-
-  const integration = db.prepare("SELECT api_key FROM integrations WHERE key = 'apollo'").get() as { api_key: string } | undefined;
-  if (!integration?.api_key) return;
-
-  try {
-    const result = await matchPerson(apolloUrl, decryptSecret(integration.api_key)!);
-    if (!result) {
-      db.prepare("UPDATE targets SET apollo_enriched_at = datetime('now') WHERE id = ?").run(target.id);
-      return;
-    }
-
-    applyApolloMatchResult(db, target.id, result);
-    console.log(`[runner] Apollo enriched ${target.full_name ?? target.id} — email: ${result.email ?? "not found"}`);
-  } catch (e) {
-    // Not marked as looked up: Apollo gave no answer about this person.
-    log(db, runId, target.id, "warn", `Apollo look-up failed: ${e instanceof ApolloError ? e.message : "unexpected answer"}`);
-  }
-}
-
 // ─── step execution ──────────────────────────────────────────────────────────
 
 async function executeStep(
@@ -696,19 +669,20 @@ async function executeStep(
       log(db, runId, target.id, "info", `InMail sent to ${name}`);
 
     } else if (step.step_type === "email") {
-      await ensureApolloEnriched(db, target, runId);
-
       if (!emailAccountId || !emailAccountLimits) {
         log(db, runId, target.id, "warn", `Email step skipped — no email account configured on this run`);
         trAdvance(db, tr, steps);
         return;
       }
 
+      // Whoever has answered must not be written to again, and that is not known now.
+      if (followUpHeld(emailAccountId, tr.id)) { trReschedule(db, tr, new Date(Date.now() + 10 * 60_000).toISOString()); return; }
+
       if (!enforceSchedule(db, tr, runId, target.id, name, emailAccountLimits)) return;
 
       const freshTarget = db.prepare("SELECT * FROM targets WHERE id = ?").get(target.id) as Target;
       if (!freshTarget.email) {
-        // No email even after Apollo enrichment — skip only this email track
+        // Skip only this email track. Linki looks nobody up by itself: a paid look-up needs a person who asks for it.
         log(db, runId, target.id, "warn", `${name} has no email address — skipping email track`);
         trSkip(db, tr, "No email address found");
         return;
@@ -1019,7 +993,7 @@ export async function tick(db: ReturnType<typeof getDb>): Promise<void> {
       try {
         console.log(`[runner] Starting IMAP sync for email account ${emailAccId}`);
         const { replies, bounces, error } = await syncEmailInbox(emailAccId);
-        if (error) for (const runId of activeRunIds) log(db, runId, null, "warn", `The inbox could not be read for replies: ${error}`);
+        if (error) for (const runId of activeRunIds) log(db, runId, null, "warn", `The inbox could not be read for replies, so follow-ups wait. Linki tries again every 10 minutes: ${error}`);
         console.log(`[runner] IMAP sync complete — ${replies} replies, ${bounces} bounces`);
         for (const runId of activeRunIds) {
           if (replies > 0) log(db, runId, null, "info", `Email inbox sync: ${replies} new repl${replies === 1 ? "y" : "ies"} detected`);

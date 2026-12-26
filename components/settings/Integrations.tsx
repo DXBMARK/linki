@@ -89,7 +89,7 @@ function KeyPanel({ service, name, saved, steps, onChange, onClose }: { service:
   return (
     <>
       <Facts rows={[["Key", saved?.api_key_masked ? `ends in ${saved.api_key_masked.replace(/•/g, "") || "hidden"}` : "saved"],
-        ...(service === "apollo" ? [["Last checked", saved?.checked_at ? `${day(saved.checked_at)}, by asking Apollo` : "never. It was saved before Linki checked keys"], ["Used for", "Import from an Apollo list, Enrich on a list, and a campaign email to someone without an address"]] as [string, string][] : [])]} />
+        ...(service === "apollo" ? [["Last checked", saved?.checked_at ? `${day(saved.checked_at)}, by asking Apollo` : "never. It was saved before Linki checked keys"], ["Used for", "Import from an Apollo list, and Enrich on a list. Linki never asks Apollo by itself"]] as [string, string][] : [])]} />
       <div className="flex flex-wrap gap-2">
         {service === "apollo" && <button type="button" className={PLAIN} disabled={busy !== null} onClick={() => send("check", "/api/integrations", { method: "PATCH", body: JSON.stringify({ key: service }) })}><Busy when={busy === "check"}>Check again</Busy></button>}
         <button type="button" className={PLAIN} disabled={busy !== null} onClick={() => { setProblem(null); setTyping(true); }}>Replace the key</button>

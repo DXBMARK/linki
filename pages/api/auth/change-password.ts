@@ -2,6 +2,7 @@ import type { NextApiRequest, NextApiResponse } from "next";
 import { getServerSession } from "next-auth/next";
 import { authOptions } from "./[...nextauth]";
 import bcrypt from "bcryptjs";
+import { setPassword } from "@/lib/accounts";
 import { getDb } from "@/lib/db";
 
 export default async function handler(req: NextApiRequest, res: NextApiResponse) {
@@ -33,7 +34,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   if (!valid) return res.status(400).json({ error: "Current password is incorrect." });
 
   const hash = await bcrypt.hash(newPassword, 10);
-  db.prepare("UPDATE users SET password_hash = ? WHERE id = ?").run(hash, user.id);
+  setPassword(db, user.id, hash);
 
   return res.status(200).json({ ok: true });
 }

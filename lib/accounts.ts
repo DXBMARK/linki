@@ -16,6 +16,8 @@ export const ACCOUNT_MIGRATIONS = [
     used_at TEXT,
     user_id TEXT
   )`,
+  // Counts up whenever everybody who is signed in with this account has to sign in again (lib/session.ts).
+  "ALTER TABLE users ADD COLUMN session_version INTEGER NOT NULL DEFAULT 1",
   `CREATE TRIGGER IF NOT EXISTS admin_cannot_be_deleted BEFORE DELETE ON users WHEN OLD.role = 'admin'
     BEGIN SELECT RAISE(ABORT, 'The administrator account is protected'); END`,
   `CREATE TRIGGER IF NOT EXISTS admin_cannot_be_changed BEFORE UPDATE OF id, email, role ON users
@@ -31,15 +33,21 @@ export const ACCOUNT_MIGRATIONS = [
 const digest = (token: string) => createHash("sha256").update(token).digest("hex");
 export const accountEmail = (value: unknown) => typeof value === "string" ? value.trim().toLowerCase() : "";
 
-/** A link that works once and for one day. Only its fingerprint is kept, so the database cannot give it away. */
+/** A link that works once and for one day. Only its fingerprint is kept, so the database cannot give it away. Only the newest link of a role works. */
 export function createAccountLink(db: Database.Database, role: AccountRole): string {
   const token = randomBytes(32).toString("base64url");
+  db.prepare("UPDATE account_links SET expires_at = datetime('now') WHERE role = ? AND used_at IS NULL AND expires_at > datetime('now')").run(role);
   db.prepare("INSERT INTO account_links (id, role, token_hash, expires_at) VALUES (?, ?, ?, datetime('now', '+1 day'))").run(randomUUID(), role, digest(token));
   return token;
 }
 const openLink = (db: Database.Database, token: string) => db.prepare(
   "SELECT id, role FROM account_links WHERE token_hash = ? AND used_at IS NULL AND expires_at > datetime('now')").get(digest(token)) as { id: string; role: AccountRole } | undefined;
 export const isAccountLink = (db: Database.Database, token: string) => openLink(db, token) !== undefined;
+
+/** Replaces a password. Everybody who was signed in with the old one is signed out. */
+export function setPassword(db: Database.Database, id: string, passwordHash: string): void {
+  db.prepare("UPDATE users SET password_hash = ?, session_version = session_version + 1 WHERE id = ?").run(passwordHash, id);
+}
 
 export type LinkResult = "created" | "password_changed" | "expired" | "taken";
 /** Uses the link up. An address that already has this role gets the new password, which is how a forgotten one is replaced. */
@@ -51,7 +59,7 @@ export function redeemAccountLink(db: Database.Database, token: string, email: s
     if (known && known.role !== link.role) return "taken";
     const id = known?.id ?? randomUUID();
     db.prepare("UPDATE account_links SET used_at = datetime('now'), user_id = ? WHERE id = ?").run(id, link.id);
-    if (known) db.prepare("UPDATE users SET password_hash = ? WHERE id = ?").run(passwordHash, id);
+    if (known) setPassword(db, id, passwordHash);
     else db.prepare("INSERT INTO users (id, email, password_hash, role) VALUES (?, ?, ?, ?)").run(id, email, passwordHash, link.role);
     return known ? "password_changed" : "created";
   }).immediate();

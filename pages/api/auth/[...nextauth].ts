@@ -5,10 +5,13 @@ import CredentialsProvider from "next-auth/providers/credentials";
 import bcrypt from "bcryptjs";
 import { getDb } from "@/lib/db";
 import { accountEmail } from "@/lib/accounts";
+import { sessionState } from "@/lib/session";
 import { clearAttempts, isRateLimited } from "@/lib/rate-limit";
 import { deploymentProfile, evaluationOwner, isEvaluationOwner } from "@/lib/internal-eval-policy";
 
-type UserRow = { id: string; email: string; password_hash: string };
+type UserRow = { id: string; email: string; password_hash: string; session_version: number };
+
+const SIGN_IN_ENDED = "This sign-in has ended";
 
 export const authOptions: NextAuthOptions = {
   providers: [
@@ -34,7 +37,7 @@ export const authOptions: NextAuthOptions = {
 
         const db = getDb();
         const user = db
-          .prepare("SELECT id, email, password_hash FROM users WHERE lower(email) = ?")
+          .prepare("SELECT id, email, password_hash, session_version FROM users WHERE lower(email) = ?")
           .get(accountEmail(credentials.email)) as UserRow | undefined;
 
         if (!user) return null;
@@ -44,21 +47,31 @@ export const authOptions: NextAuthOptions = {
         if (!valid) return null;
         clearAttempts(req, attempts);
 
-        return { id: user.id, email: user.email };
+        return { id: user.id, email: user.email, v: user.session_version };
       },
     }),
   ],
   pages: {
     signIn: linkiPath("/login"),
   },
-  ...(linkiBasePath ? {
-    cookies: linkiScopedCookies(),
-    callbacks: { redirect: ({ url }: { url: string }) => linkiSafeCallback(url) },
-  } : {}),
+  ...(linkiBasePath ? { cookies: linkiScopedCookies() } : {}),
+  callbacks: {
+    jwt({ token, user }) {
+      if (user) return { ...token, v: (user as { v?: number }).v };
+      // NextAuth then clears the cookie, and the page asks for the password.
+      if (sessionState(token) === false) throw new Error(SIGN_IN_ENDED);
+      return token;
+    },
+    ...(linkiBasePath ? { redirect: ({ url }: { url: string }) => linkiSafeCallback(url) } : {}),
+  },
   session: {
     strategy: "jwt",
   },
   secret: process.env.NEXTAUTH_SECRET,
+  logger: {
+    // A sign-in that has ended is not a fault of the server, and a page that stays open asks again and again.
+    error(code, metadata) { if ((metadata as { message?: string }).message !== SIGN_IN_ENDED) console.error(`[next-auth] ${code}`, metadata); },
+  },
 };
 
 export default NextAuth(authOptions);

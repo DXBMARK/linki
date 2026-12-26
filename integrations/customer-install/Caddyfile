@@ -1,0 +1,4 @@
+{$LINKI_DOMAIN} {
+	redir / /leadops/linki 302
+	reverse_proxy linki:3000
+}
