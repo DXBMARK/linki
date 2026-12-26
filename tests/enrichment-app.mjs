@@ -150,7 +150,7 @@ try {
   console.log("ok page, PostgreSQL, Linki, CSV and XLSX agree");
 
   // Without the extension the page has to load again. The open step and the pasted link are still there afterwards.
-  await page.goto(base + "/lists/uk?do=import"); await page.getByRole("button", { name: /^Sales Navigator search/ }).click();
+  await page.goto(base + "/lists/uk?do=import"); await page.getByRole("button", { name: /^Sales Navigator lead list/ }).click();
   const link = page.getByPlaceholder("https://www.linkedin.com/sales/lists/people/..."); await link.fill("https://www.linkedin.com/sales/lists/people/123");
   await Promise.all([page.waitForEvent("load"), page.getByRole("button", { name: "reload this page" }).click()]);
   await link.waitFor(); assert.equal(await link.inputValue(), "https://www.linkedin.com/sales/lists/people/123");
