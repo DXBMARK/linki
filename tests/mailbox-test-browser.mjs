@@ -143,7 +143,7 @@ try {
   const log1 = db.prepare("INSERT INTO logs (id, run_id, target_id, level, message, created_at) VALUES (?, 'run', 'ada', 'info', ?, datetime('now'))"); log1.run("l1", "Email sent to Ada Demo"); log1.run("l2", "Daily limit reached — rescheduled to 2027-01-04T09:15:00.000Z");
   const { created_at } = db.prepare("SELECT created_at FROM logs WHERE id = 'l1'").get(), shown = at => page.evaluate(at => new Date(at).toLocaleString("en-GB", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }), at);
   await page.goto(base + "/email-health"); await page.getByText(await shown(created_at.replace(" ", "T") + "Z"), { exact: true }).first().waitFor(); await page.getByText(`Daily limit reached. Planned again for ${await shown("2027-01-04T09:15:00.000Z")}`).waitFor();
-  await page.goto(base + "/"); await page.getByText("1 email", { exact: true }).waitFor();
+  await page.goto(base + "/"); await page.getByText("1 email", { exact: true }).first().waitFor(); // today, and once more in the chart
   console.log("ok emails of today, at the right time");
   assert.deepEqual(errors, []); db.close();
   console.log("PASS mailbox test: no result, broken answers, expired session, both halves, two at once, kept, copied, steady buttons, renamed, gone, archive, notifications, preview, free buttons, times");
