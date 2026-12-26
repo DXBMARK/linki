@@ -24,7 +24,7 @@ const STAND_INS = {
   "@/lib/linkedin/message": `export class NotConnectedError extends Error {} export const sendMessage = ${act("message")};`,
   "@/lib/linkedin/sync-accepted": "export const shouldSyncAccepted = () => false, syncAcceptedConnections = async () => 0;",
   "@/lib/linkedin/enrich": "export const enrichProfile = async () => {};",
-  "@/lib/apollo": "export const matchPerson = async url => { globalThis.campaignWorld.provider.push(url); return null; };",
+  "@/lib/apollo": "export class ApolloError extends Error {} export const applyApolloMatchResult = () => {}; export const matchPerson = async url => { globalThis.campaignWorld.provider.push(url); if (globalThis.campaignWorld.apolloFails) throw new ApolloError(globalThis.campaignWorld.apolloFails); return null; };",
   "@/lib/update-check": "export const scheduleUpdateCheck = () => {};",
   "@/lib/premium": "export const premium = null;",
 };
@@ -324,4 +324,28 @@ test("every planned time lies in the working hours of the mailbox, in its own ti
     db.prepare("DELETE FROM runs").run(); db.prepare("UPDATE email_accounts SET timezone = ?, active_hours_start = 9, active_hours_end = 18").run(zone); launch(); await tick();
     for (const { next } of tracks()) { const hour = Number(new Intl.DateTimeFormat("en-GB", { timeZone: zone, hour: "2-digit", hourCycle: "h23" }).format(new Date(next))); assert.ok(hour >= 9 && hour < 18, `${zone}: ${next} is ${hour} o'clock there`); }
   }
+});
+test("an email step sends one of its templates to each person, and its own text when it has none", async () => {
+  const step = db.prepare("SELECT id FROM workflow_steps WHERE workflow_id = 'wf'").get().id;
+  for (const [id, body] of [["warm", "Warm {{full_name}}"], ["short", "Short {{ First_Name }}"]]) { db.prepare("INSERT OR REPLACE INTO templates (id, name, body) VALUES (?, ?, ?)").run(id, id, body); db.prepare("INSERT INTO workflow_step_templates (step_id, template_id) VALUES (?, ?)").run(step, id); }
+  db.prepare("UPDATE workflow_steps SET email_body = NULL WHERE id = ?").run(step);
+  const chance = Math.random; let turn = 0; Math.random = () => (turn++ % 2 ? 0.91234567 : 0.12345678); // a fraction, so the engine's waits stay skipped
+  try { launch(); await tick(); due(); await tick(); } finally { Math.random = chance; }
+  assert.deepEqual(received(), people, "a step that has only templates is complete");
+  const texts = sink.mail.map(m => m.text);
+  assert.ok(texts.some(t => /Warm \w+ Demo/.test(t)) && texts.some(t => /Short (ada|ben|cleo)/.test(t)), texts.join("|")); assert.ok(texts.every(t => !t.includes("{{")));
+});
+test("a campaign with a field Linki does not know does not start", async () => {
+  const { campaignStartProblem } = await import(new URL("lib/linkedin/activation.ts", root)), ask = () => campaignStartProblem(db, { workflowId: "wf", accountId: null, hasMailbox: true });
+  assert.equal(ask(), null);
+  db.prepare("UPDATE workflow_steps SET email_body = 'Hi {{firstname}} and {{first name}}' WHERE workflow_id = 'wf'").run();
+  assert.match(ask(), /\{\{firstname\}\}, \{\{first name\}\}/);
+  db.prepare("UPDATE workflow_steps SET email_body = '' WHERE workflow_id = 'wf'").run(); assert.match(ask(), /no subject or no text/);
+});
+test("when Apollo gives no answer, the person is not marked as looked up", async () => {
+  db.prepare("UPDATE targets SET email = NULL WHERE id = 'ada'").run(); db.prepare("INSERT INTO integrations (key, api_key) VALUES ('apollo', 'saved')").run();
+  world.apolloFails = "Apollo refused the API key.";
+  try { launch(); await tick(); due(); await tick(); } finally { delete world.apolloFails; }
+  assert.ok(world.provider.length, "it was asked"); assert.equal(db.prepare("SELECT apollo_enriched_at at FROM targets WHERE id = 'ada'").get().at, null);
+  assert.match(db.prepare("SELECT message FROM logs WHERE target_id = 'ada' AND message LIKE 'Apollo%'").get().message, /refused the API key/);
 });

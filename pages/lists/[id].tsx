@@ -616,7 +616,7 @@ export default function ListDetailPage({
     });
     setEnriching(false);
     const data = await res.json();
-    if (!res.ok) { toast.error(data.error ?? "Enrichment failed"); return; }
+    if (!res.ok) { toast.error(data.error ?? "Enrichment failed", data.enriched ? { description: `${data.enriched} of ${data.total} were enriched before that.` } : undefined); if (data.enriched) await refreshList(); return; }
     toast.success(`Enriched ${data.enriched} leads${data.notFound > 0 ? `, ${data.notFound} not found` : ""}${data.skipped > 0 ? `, ${data.skipped} skipped` : ""}`);
     // Refresh targets
     await refreshList();
@@ -1109,8 +1109,8 @@ export default function ListDetailPage({
                   >
                     <RiSearchLine size={18} className="text-primary mt-0.5" />
                     <span>
-                      <span className="block text-sm font-medium">Sales Navigator search</span>
-                      <span className="block text-xs text-base-content/70 mt-0.5">{automation ? "Paste a lead list or saved search link." : "LinkedIn automation is off on this server."}</span>
+                      <span className="block text-sm font-medium">Sales Navigator lead list</span>
+                      <span className="block text-xs text-base-content/70 mt-0.5">{automation ? "Paste the link of a lead list. For a saved search, first save its people to a lead list in Sales Navigator." : "LinkedIn automation is off on this server."}</span>
                     </span>
                   </button>
                   <button

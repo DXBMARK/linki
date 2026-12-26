@@ -19,6 +19,20 @@ export function contactForTemplate<T extends { company_name?: string | null; com
 export const TEMPLATE_VARIABLES = ["first_name", "last_name", "full_name", "salutation", "company", "title", "location"] as const;
 export type TemplateVariable = (typeof TEMPLATE_VARIABLES)[number];
 
+const VARIABLE = /\{\{\s*(\w+)\s*\}\}/g;
+const named = (word: string) => word.toLowerCase() === "anrede" ? "salutation" : word.toLowerCase();
+
+/** What stands between double brackets and is not a field of a contact. It would be sent as it is written. */
+export function unknownVariables(...texts: (string | null | undefined)[]): string[] {
+  const found = texts.flatMap(text => [...(text ?? "").matchAll(/\{\{([^{}]*)\}\}/g)].map(m => m[1].trim()));
+  return [...new Set(found.filter(word => !(TEMPLATE_VARIABLES as readonly string[]).includes(named(word))))].map(word => `{{${word}}}`);
+}
+/** The sentence that goes with it, or null. */
+export function variableProblem(...texts: (string | null | undefined)[]): string | null {
+  const unknown = unknownVariables(...texts);
+  return unknown.length ? `Linki does not know ${unknown.join(", ")}. Use ${TEMPLATE_VARIABLES.map(v => `{{${v}}}`).join(", ")}.` : null;
+}
+
 export function templateData(c: TemplateContact): Record<TemplateVariable, string> {
   const first = c.first_name ?? c.full_name?.split(" ")[0] ?? "";
   const last = c.last_name ?? c.full_name?.split(" ").slice(1).join(" ") ?? "";
@@ -36,8 +50,8 @@ export function templateData(c: TemplateContact): Record<TemplateVariable, strin
 export function renderTemplate(body: string, c: TemplateContact): string {
   const data = templateData(c);
   return body
-    .replace(/\{\{\s*(\w+)\s*\}\}/g, (m, k: string) => {
-      const key = k.toLowerCase() === "anrede" ? "salutation" : (k.toLowerCase() as TemplateVariable);
+    .replace(VARIABLE, (m, k: string) => {
+      const key = named(k) as TemplateVariable;
       return key in data ? data[key] : m;
     })
     .trim();

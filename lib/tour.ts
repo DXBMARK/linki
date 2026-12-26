@@ -16,7 +16,11 @@ export type TourPage =
   | "companies"
   | "workflows"
   | "inbox"
-  | "settings";
+  | "email-health"
+  | "activity"
+  | "settings"
+  | "settings-templates"
+  | "settings-general";
 
 // Steps whose `element` selector isn't in the DOM are silently skipped by driver.js —
 // relied on here so a step referencing a premium-only anchor (Todos nav, InMail, MCP)
@@ -134,7 +138,28 @@ const TOURS: Record<TourPage, DriveStep[]> = {
       element: '[data-tour="nav-companies"]',
       popover: {
         title: "Companies",
-        description: "Enriched organisation records — industry, size, tech stack, revenue — that populate automatically as contacts get enriched. You can also add or edit one by hand.",
+        description: "One record for each organisation behind your contacts, with its website, industry and location.",
+      },
+    },
+    {
+      element: '[data-tour="companies-new"]',
+      popover: {
+        title: "Add a company",
+        description: "Only the name is required. Add the domain as well, such as acme.com, so that the right company is recognised later.",
+      },
+    },
+    {
+      element: '[data-tour="companies-table"]',
+      popover: {
+        title: "Say who works there",
+        description: "Open a company and choose Add contact, or open a contact and choose its company. A campaign then writes to one company from one mailbox only.",
+      },
+    },
+    {
+      element: '[data-tour="companies-new"]',
+      popover: {
+        title: "Notes stay with the company",
+        description: "Write down what you agreed. Deleting a company never deletes its contacts.",
       },
     },
   ],
@@ -194,6 +219,109 @@ const TOURS: Record<TourPage, DriveStep[]> = {
     },
   ],
 
+  "email-health": [
+    {
+      element: '[data-tour="email-health-table"]',
+      popover: {
+        title: "What this page is for",
+        description: "It shows how many emails each mailbox sent on each of the last seven days, next to its limit for today. Look here before you start another campaign.",
+      },
+    },
+    {
+      element: '[data-tour="email-health-limit"]',
+      popover: {
+        title: "The limit rises by itself",
+        description: "A new mailbox starts low and may send a little more each day. This protects your address from spam filters.",
+      },
+    },
+    {
+      element: '[data-tour="email-health-guard"]',
+      popover: {
+        title: "When a limit is reached",
+        description: "Nothing is lost. The remaining emails are planned for a later working day and listed here.",
+      },
+    },
+  ],
+
+  activity: [
+    {
+      element: '[data-tour="nav-activity"]',
+      popover: {
+        title: "Your receipts",
+        description: "Every import, sync and email search leaves one line here: what it read, what it added and where it stopped.",
+      },
+    },
+    {
+      element: '[data-tour="activity-attention"]',
+      popover: {
+        title: "Needs attention",
+        description: "Shows only what is incomplete. Open the line for the reason, for example a row without a link or an address.",
+      },
+    },
+    {
+      element: '[data-tour="activity-receipts"]',
+      popover: {
+        title: "For support",
+        description: "Downloads the same facts without names. Send that file when you need help.",
+      },
+    },
+  ],
+
+  "settings-templates": [
+    {
+      element: '[data-tour="templates-new"]',
+      popover: {
+        title: "Write once, use often",
+        description: "A template is a text you save and choose in a step of a campaign, for email or LinkedIn. Choose several, and Linki varies them between people.",
+      },
+    },
+    {
+      element: '[data-tour="templates-fields"]',
+      popover: {
+        title: "Fields that fill themselves in",
+        description: "Each one is replaced with what the contact's record says. In a template, click one to insert it.",
+      },
+    },
+    {
+      element: '[data-tour="templates-new"]',
+      popover: {
+        title: "Typing errors are caught",
+        description: "Linki does not save a field it does not know, so nobody receives a text with brackets in it.",
+      },
+    },
+  ],
+
+  "settings-general": [
+    {
+      element: '[data-tour="general-import"]',
+      popover: {
+        title: "Daily import limit",
+        description: "The most people Linki reads from Sales Navigator in one day, over all lists. It starts at 1,500.",
+      },
+    },
+    {
+      element: '[data-tour="general-people"]',
+      popover: {
+        title: "People with access",
+        description: "Everyone who can sign in to this Linki. The administrator account is for maintenance and cannot be removed.",
+      },
+    },
+    {
+      element: '[data-tour="general-tour"]',
+      popover: {
+        title: "Product tour",
+        description: "Choose any page to see its introduction again.",
+      },
+    },
+    {
+      element: '[data-tour="general-password"]',
+      popover: {
+        title: "Password",
+        description: "Change it here. You need the present one.",
+      },
+    },
+  ],
+
   settings: [
     {
       element: '[data-tour="settings-tab-linkedin"]',
@@ -212,15 +340,15 @@ const TOURS: Record<TourPage, DriveStep[]> = {
     {
       element: '[data-tour="settings-tab-integrations"]',
       popover: {
-        title: "Services",
-        description: "Every service behind Linki and whether it works now. Optional ones, such as Apollo, start when you add your own key.",
+        title: "Integrations",
+        description: "Every service behind Linki, whether it works now, and its own button to connect or configure it.",
       },
     },
     {
       element: '[data-tour="settings-tab-general"]',
       popover: {
-        title: "Connect an AI agent",
-        description: "The General tab has a copyable MCP URL to hook up Claude Code, Cursor, or any MCP-compatible agent to manage Linki on your behalf — plus the daily import cap and this tour picker.",
+        title: "General",
+        description: "The daily import limit, who has access, your password, and a way to see any of these introductions again.",
       },
     },
   ],
@@ -281,27 +409,18 @@ export async function getSeenTours(): Promise<Set<TourPage>> {
   }
 }
 
-export const ALL_TOUR_PAGES: TourPage[] = ["dashboard", "lists", "contacts", "companies", "workflows", "inbox", "settings"];
+/** Each tour, its name in the picker, and the page it belongs to. */
+const TOUR_PLACES: [TourPage, string, string][] = [
+  ["dashboard", "Dashboard", "/"], ["lists", "Lists", "/lists"], ["contacts", "Contacts", "/contacts"], ["companies", "Companies", "/companies"],
+  ["workflows", "Campaigns", "/workflows"], ["inbox", "Inbox", "/inbox"], ["email-health", "Email Health", "/email-health"], ["activity", "Activity", "/activity"],
+  ["settings", "Settings", "/settings"], ["settings-templates", "Settings, Templates", "/settings?tab=templates"], ["settings-general", "Settings, General", "/settings?tab=general"],
+];
+export const ALL_TOUR_PAGES = TOUR_PLACES.map(([page]) => page);
+export const TOUR_PAGE_LABELS = Object.fromEntries(TOUR_PLACES.map(([page, label]) => [page, label])) as Record<TourPage, string>;
+export const TOUR_PAGE_PATHS = Object.fromEntries(TOUR_PLACES.map(([page, , path]) => [page, path])) as Record<TourPage, string>;
 
-export const TOUR_PAGE_LABELS: Record<TourPage, string> = {
-  dashboard: "Dashboard",
-  lists: "Lists",
-  contacts: "Contacts",
-  companies: "Companies",
-  workflows: "Campaigns",
-  inbox: "Inbox",
-  settings: "Settings",
-};
-
-// Maps a pathname to its tour page id, or null if the current page has no tour
-// (e.g. a detail route like /lists/[id] — the index page's tour covers the entry point).
-export function pathToTourPage(pathname: string): TourPage | null {
-  if (pathname === "/") return "dashboard";
-  if (pathname === "/lists") return "lists";
-  if (pathname === "/contacts") return "contacts";
-  if (pathname === "/companies") return "companies";
-  if (pathname === "/workflows") return "workflows";
-  if (pathname === "/inbox") return "inbox";
-  if (pathname === "/settings") return "settings";
-  return null;
+/** The tour of the open page, or null when it has none, as on the page of one list. A settings tab can have its own. */
+export function pathToTourPage(pathname: string, tab?: unknown): TourPage | null {
+  const own = typeof tab === "string" ? TOUR_PLACES.find(([, , path]) => path === `${pathname}?tab=${tab}`) : undefined;
+  return (own ?? TOUR_PLACES.find(([, , path]) => path === pathname))?.[0] ?? null;
 }

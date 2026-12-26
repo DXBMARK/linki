@@ -6,6 +6,7 @@ import { useState, useRef, useEffect } from "react";
 import { GetServerSideProps } from "next";
 import { getDb } from "@/lib/db";
 import { toast } from "sonner";
+import SearchPick from "@/components/ui/SearchPick";
 import { useRouter } from "next/router";
 import OpeningHours from "@/components/contact/OpeningHours";
 import LogActivityModal, { LOG_TYPE_COLORS, type ActivityLog } from "@/components/modals/LogActivityModal";
@@ -375,7 +376,8 @@ export default function ContactDetailPage({
   activityLogs: ActivityLog[];
   allLists: ListRef[];
 }) {
-  const embed = useRouter().query.embed === "1";
+  const router = useRouter();
+  const embed = router.query.embed === "1";
   const functions: string[] = target.apollo_functions ? JSON.parse(target.apollo_functions) : [];
   const positions: { title: string; companyName: string; startDate?: string; endDate?: string; current?: boolean; description?: string }[] =
     target.positions_json ? JSON.parse(target.positions_json) : [];
@@ -483,6 +485,15 @@ export default function ContactDetailPage({
     const res = await linkiFetch(`/api/activity-logs?id=${id}`, { method: "DELETE" });
     if (!res.ok) { toast.error("Failed to delete"); return; }
     setActivityLogs((prev) => prev.filter((l) => l.id !== id));
+  }
+
+  const [linking, setLinking] = useState(false);
+  async function linkCompany(company_id: string | null) {
+    const res = await linkiFetch(`/api/targets/${target.id}`, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ company_id }) });
+    if (!res.ok) { toast.error((await res.json().catch(() => ({}))).error ?? "The company could not be saved"); return; }
+    await router.replace(router.asPath, undefined, { scroll: false });
+    setLinking(false);
+    toast.success(company_id ? "Company linked" : "Company unlinked");
   }
 
   async function saveEmail() {
@@ -922,48 +933,63 @@ export default function ContactDetailPage({
         )}
 
         {/* Company */}
-        {target.companyObj && (
-          <div className="bg-base-200 border border-base-300/50 rounded-xl p-5 mb-4">
-            <p className="text-[11px] text-base-content/70 uppercase tracking-wide mb-3">Company</p>
-            <div className="flex items-start gap-3">
-              <div className="w-8 h-8 rounded-lg bg-base-300 flex items-center justify-center shrink-0">
-                <RiBuilding2Line size={14} className="text-base-content/70" />
+        <div className="bg-base-200 border border-base-300/50 rounded-xl p-5 mb-4">
+          <div className="flex items-center justify-between gap-3 mb-3">
+            <p className="text-[11px] text-base-content/70 uppercase tracking-wide">Company</p>
+            {!linking && (
+              <div className="flex gap-3 text-xs">
+                <button type="button" className="link link-primary" onClick={() => setLinking(true)}>{target.companyObj ? "Change" : "Choose company"}</button>
+                {target.companyObj && <button type="button" className="link text-base-content/70" onClick={() => linkCompany(null)}>Unlink</button>}
               </div>
-              <div className="flex-1 min-w-0">
-                <div className="flex items-center gap-2">
-                  <Link href={`/companies/${target.companyObj.id}`} className="text-sm font-medium hover:text-primary transition-colors">
-                    {target.companyObj.name}
-                  </Link>
-                  {target.companyObj.linkedin_url && (
-                    <a href={target.companyObj.linkedin_url} aria-label={`Open ${target.companyObj.name} on LinkedIn`} target="_blank" rel="noopener noreferrer" className="text-base-content/70 hover:text-base-content transition-colors">
-                      <RiExternalLinkLine size={12} />
-                    </a>
-                  )}
-                </div>
-                <div className="flex flex-wrap gap-x-3 gap-y-0.5 mt-1">
-                  {target.companyObj.industry && <span className="text-xs text-base-content/70">{target.companyObj.industry}</span>}
-                  {target.companyObj.location && (
-                    <span className="text-xs text-base-content/70 flex items-center gap-1">
-                      <RiMapPinLine size={10} /> {target.companyObj.location}
-                    </span>
-                  )}
-                  {target.company_size && (
-                    <span className="text-xs text-base-content/70">{target.company_size} employees</span>
-                  )}
-                  {target.companyObj.domain && (
-                    <a href={`https://${target.companyObj.domain}`} target="_blank" rel="noopener noreferrer"
-                      className="text-xs text-base-content/70 hover:text-primary flex items-center gap-1 transition-colors">
-                      <RiGlobalLine size={10} /> {target.companyObj.domain}
-                    </a>
-                  )}
-                </div>
-                {target.company_description && (
-                  <p className="text-xs text-base-content/70 mt-2 leading-relaxed line-clamp-4">{target.company_description}</p>
-                )}
-              </div>
-            </div>
+            )}
           </div>
-        )}
+          {linking ? (
+            <SearchPick label="Which company does this person work for?" placeholder="Name or domain" initial={target.companyObj ? "" : target.company_name ?? ""} action="Choose"
+              address={(words) => `/api/companies?limit=20&search=${encodeURIComponent(words)}`}
+              choices={(answer) => (answer as { companies: { id: string; name: string; domain: string | null }[] }).companies.map(({ id, name, domain }) => ({ id, name, detail: domain }))}
+              onPick={(choice) => linkCompany(choice.id)} onCancel={() => setLinking(false)} />
+          ) : target.companyObj ? (
+              <div className="flex items-start gap-3">
+                <div className="w-8 h-8 rounded-lg bg-base-300 flex items-center justify-center shrink-0">
+                  <RiBuilding2Line size={14} className="text-base-content/70" />
+                </div>
+                <div className="flex-1 min-w-0">
+                  <div className="flex items-center gap-2">
+                    <Link href={`/companies/${target.companyObj.id}`} className="text-sm font-medium hover:text-primary transition-colors">
+                      {target.companyObj.name}
+                    </Link>
+                    {target.companyObj.linkedin_url && (
+                      <a href={target.companyObj.linkedin_url} aria-label={`Open ${target.companyObj.name} on LinkedIn`} target="_blank" rel="noopener noreferrer" className="text-base-content/70 hover:text-base-content transition-colors">
+                        <RiExternalLinkLine size={12} />
+                      </a>
+                    )}
+                  </div>
+                  <div className="flex flex-wrap gap-x-3 gap-y-0.5 mt-1">
+                    {target.companyObj.industry && <span className="text-xs text-base-content/70">{target.companyObj.industry}</span>}
+                    {target.companyObj.location && (
+                      <span className="text-xs text-base-content/70 flex items-center gap-1">
+                        <RiMapPinLine size={10} /> {target.companyObj.location}
+                      </span>
+                    )}
+                    {target.company_size && (
+                      <span className="text-xs text-base-content/70">{target.company_size} employees</span>
+                    )}
+                    {target.companyObj.domain && (
+                      <a href={`https://${target.companyObj.domain}`} target="_blank" rel="noopener noreferrer"
+                        className="text-xs text-base-content/70 hover:text-primary flex items-center gap-1 transition-colors">
+                        <RiGlobalLine size={10} /> {target.companyObj.domain}
+                      </a>
+                    )}
+                  </div>
+                  {target.company_description && (
+                    <p className="text-xs text-base-content/70 mt-2 leading-relaxed line-clamp-4">{target.company_description}</p>
+                  )}
+                </div>
+              </div>
+          ) : (
+            <p className="text-sm text-base-content/70">{target.company_name ? `The record says ${target.company_name}. It is not linked to a company yet.` : "Not linked to a company yet."} A company you do not find here is added under <Link className="link" href="/companies">Companies</Link>.</p>
+          )}
+        </div>
 
           </div>{/* end left col */}
 

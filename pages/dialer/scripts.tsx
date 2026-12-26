@@ -117,7 +117,7 @@ export default function ScriptsPage() {
   return (
     <>
       <Head><title>Call scripts — Linki</title></Head>
-      <div className="-m-6 h-screen flex overflow-hidden">
+      <div className="-m-6 h-[calc(100vh-2.5rem)] flex overflow-hidden">
         <div className="w-72 shrink-0 border-r border-base-300/40 flex flex-col">
           <div className="px-4 pt-5 pb-3 flex items-center justify-between">
             <div>

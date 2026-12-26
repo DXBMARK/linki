@@ -1,6 +1,7 @@
 import type { NextApiRequest, NextApiResponse } from "next";
 import { getDb } from "@/lib/db";
 import { randomUUID } from "crypto";
+import { companyDomain } from "@/lib/company-domain";
 
 export default function handler(req: NextApiRequest, res: NextApiResponse) {
   const db = getDb();
@@ -17,8 +18,8 @@ export default function handler(req: NextApiRequest, res: NextApiResponse) {
     const limit = Math.min(Math.max(Number(req.query.limit) || 50, 1), 500);
     const offset = (Number(req.query.page) || 0) * limit;
 
-    const where = search ? "WHERE c.name LIKE ?" : "";
-    const whereArgs: unknown[] = search ? [`%${search}%`] : [];
+    const where = search ? "WHERE c.name LIKE ? OR c.domain LIKE ?" : "";
+    const whereArgs: unknown[] = search ? [`%${search}%`, `%${search}%`] : [];
 
     const select = full
       ? "c.*"
@@ -42,8 +43,14 @@ export default function handler(req: NextApiRequest, res: NextApiResponse) {
   }
 
   if (req.method === "POST") {
-    const { name, domain, industry, location, linkedin_url, website, notes } = req.body;
-    if (!name) return res.status(400).json({ error: "name required" });
+    const { industry, location, linkedin_url, website, notes } = req.body;
+    const name = typeof req.body.name === "string" ? req.body.name.trim() : "";
+    if (!name) return res.status(400).json({ error: "Enter the name of the company." });
+    // A domain is what recognises the company later, so it is kept in one form or not at all.
+    const domain = companyDomain(req.body.domain);
+    if (typeof req.body.domain === "string" && req.body.domain.trim() && !domain) return res.status(400).json({ error: "Enter the domain like this: acme.com" });
+    const same = domain ? db.prepare("SELECT name FROM companies WHERE lower(replace(domain, 'www.', '')) = ? AND id <> ?").get(domain, "") as { name: string } | undefined : undefined;
+    if (same) return res.status(409).json({ error: `${same.name} already has the domain ${domain}.` });
     const id = randomUUID();
     db.prepare(`
       INSERT INTO companies (id, name, domain, industry, location, linkedin_url, website, notes)

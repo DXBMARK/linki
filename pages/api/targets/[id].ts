@@ -45,6 +45,13 @@ export default function handler(req: NextApiRequest, res: NextApiResponse) {
         params.push(typeof v === "string" ? (v.trim() || null) : v);
       }
     }
+    // Which company this person belongs to. An empty name on the contact is filled, because {{company}} reads it.
+    if (body.company_id !== undefined) {
+      const company = body.company_id === null ? null : db.prepare("SELECT id, name FROM companies WHERE id = ?").get(typeof body.company_id === "string" ? body.company_id : "") as { id: string; name: string } | undefined;
+      if (company === undefined) return res.status(404).json({ error: "This company no longer exists." });
+      fields.push("company_id = ?"); params.push(company?.id ?? null);
+      if (company && body.company === undefined) { fields.push("company = COALESCE(NULLIF(trim(company), ''), ?)"); params.push(company.name); }
+    }
     if (fields.length === 0) return res.status(400).json({ error: "No editable fields provided" });
     params.push(id);
     try {

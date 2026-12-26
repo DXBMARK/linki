@@ -5,6 +5,7 @@ import { decryptSecret } from "@/lib/crypto";
 import {
   searchContactsByLabel,
   matchPerson,
+  ApolloError,
   upsertCompanyFromOrg,
   applyApolloMatchResult,
   type ApolloListContact,
@@ -172,8 +173,9 @@ async function runApolloImport(importId: string): Promise<void> {
                 | undefined;
               if (target) applyApolloMatchResult(db, target.id, matchResult);
             }
-          } catch {
-            // leave the base import data, move on
+          } catch (err) {
+            // The people are in the list. A key or a limit that stops the look-up stops it for everyone, so say so.
+            if (err instanceof ApolloError && err.final) { updateProgress.run(page, totalPages, imported + skipped, result.totalEntries, imported, skipped, importId); throw new Error(`${err.message} The contacts of this page were imported without the extra look-up.`); }
           }
         }
       }

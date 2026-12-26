@@ -238,7 +238,7 @@ export default function DialerPage() {
       <Head><title>Dialer — Linki</title></Head>
       {wizard && <CallWizard row={wizard.row} logOnly={wizard.logOnly} stats={stats} onClose={() => setWizard(null)} onDone={onWizardDone} />}
       {emailTo && <SendEmailModal targetId={emailTo.id} toName={emailTo.name} toEmail={emailTo.email} onClose={() => setEmailTo(null)} />}
-      <div className="-m-6 h-screen flex flex-col md:flex-row overflow-hidden">
+      <div className="-m-6 h-[calc(100vh-2.5rem)] flex flex-col md:flex-row overflow-hidden">
         {/* Queue */}
         <div className="w-full h-1/2 md:h-auto md:w-[380px] shrink-0 border-b md:border-b-0 md:border-r border-base-300/40 flex flex-col bg-base-100">
           <div className="px-4 pt-5 pb-3">

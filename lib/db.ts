@@ -3,6 +3,7 @@ import path from "path";
 import { randomUUID } from "crypto";
 import { scheduleUpdateCheck } from "@/lib/update-check";
 import { encryptSecret, isEncrypted } from "@/lib/crypto";
+import { ACCOUNT_MIGRATIONS } from "@/lib/accounts";
 import { ENRICHMENT_TABLES } from "@/lib/openenrich/jobs";
 
 const DB_PATH = process.env.LINKI_DB_PATH || path.join(process.cwd(), "linki.db");
@@ -615,6 +616,10 @@ function runMigrations(db: Database.Database) {
     "CREATE INDEX IF NOT EXISTS idx_targets_lead_key ON targets(substr(sales_nav_url, 1, instr(sales_nav_url, ',')))",
     // Address lookups through OpenEnrich: the job, its people, and what came back
     ...ENRICHMENT_TABLES,
+    ...ACCOUNT_MIGRATIONS,
+    // When the service last confirmed a key, and what it said against it since
+    "ALTER TABLE integrations ADD COLUMN checked_at TEXT",
+    "ALTER TABLE integrations ADD COLUMN problem TEXT",
   ];
   for (const sql of migrations) {
     try { db.exec(sql); } catch { /* column already exists */ }
