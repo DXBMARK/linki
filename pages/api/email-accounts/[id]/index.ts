@@ -113,7 +113,8 @@ export default function handler(req: NextApiRequest, res: NextApiResponse) {
       );
       // A test speaks for the settings it was made with. After a change the mailbox has to be tested again.
       if (password || imap_password || connection() !== tested)
-        db.prepare("UPDATE email_accounts SET is_verified = 0, connection_test = NULL WHERE id = ? OR parent_account_id = ?").run(id, id);
+        // The inbox is read again with the new settings before anybody gets a follow-up.
+        db.prepare("UPDATE email_accounts SET is_verified = 0, connection_test = NULL, inbox_synced_at = NULL WHERE id = ? OR parent_account_id = ?").run(id, id);
     }
 
     return res.json({ ok: true });

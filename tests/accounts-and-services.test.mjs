@@ -44,7 +44,7 @@ const call = async (route, method, { query = {}, body, headers = {} } = {}) => {
 const signup = (email, password, inviteCode) => call("signup", "POST", { body: { email, password, inviteCode } });
 
 test("a setup link makes one administrator, once, and the script prints a working one", async () => {
-  const link = execFileSync(process.execPath, [fileURLToPath(new URL("scripts/account-link.mjs", root)), "admin"], { env: process.env, encoding: "utf8" }).trim();
+  const link = execFileSync(process.execPath, [fileURLToPath(new URL("scripts/account-link.mjs", root)), "admin", "--owner-agreed"], { env: process.env, encoding: "utf8" }).trim();
   assert.match(link, /^https:\/\/linki\.example\.invalid\/leadops\/linki\/login#setup=[A-Za-z0-9_-]{43}$/);
   const token = link.split("#setup=")[1];
   assert.equal(db.prepare("SELECT count(*) n FROM account_links WHERE token_hash = ? OR token_hash LIKE ?").get(token, token + "%").n, 0, "the code itself is not kept");
@@ -69,6 +69,32 @@ test("a link replaces a forgotten password of the same kind of account only, and
   const now = db.prepare("SELECT id, password_hash FROM users WHERE role = 'admin'").get(); assert.equal(now.id, before.id); assert.notEqual(now.password_hash, before.password_hash);
   const late = accounts.createAccountLink(db, "owner"); db.prepare("UPDATE account_links SET expires_at = datetime('now', '-1 minute') WHERE used_at IS NULL").run();
   assert.equal((await signup("late@example.invalid", "a long enough password", late)).status, 403);
+});
+const tool = (...args) => spawnSync(process.execPath, [fileURLToPath(new URL("scripts/account-link.mjs", root)), ...args], { env: process.env, encoding: "utf8" });
+test("only the newest link works, all can be cancelled, and an administrator needs the owner's word", async () => {
+  const refused = tool("admin"); assert.equal(refused.status, 1); assert.match(refused.stderr, /--owner-agreed/); assert.equal(refused.stdout, "");
+  const [first, second] = [1, 2].map(() => tool("owner").stdout.trim().split("#setup=")[1]); assert.equal(accounts.isAccountLink(db, first), false, "the earlier link is dead"); assert.equal(accounts.isAccountLink(db, second), true);
+  const admin = accounts.createAccountLink(db, "admin"); assert.equal(accounts.isAccountLink(db, second), true, "a link of the other role is left alone");
+  assert.match(tool("list").stdout, /owner\towner@example\.invalid[\s\S]*Open links: 2/); assert.match(tool("cancel").stdout, /useless: 2/);
+  for (const token of [first, second, admin]) assert.equal((await signup("new@example.invalid", "a long enough password", token)).status, 403);
+});
+test("a new password, a removed account and an order to sign out end every sign-in", async () => {
+  const { sessionIsCurrent } = await import(new URL("lib/session.ts", root)), who = () => db.prepare("SELECT id sub, session_version v FROM users WHERE email = 'owner@example.invalid'").get();
+  let here = who(); assert.equal(sessionIsCurrent(here), true); assert.equal(sessionIsCurrent({ sub: here.sub }), true, "who was signed in before this version stays signed in");
+  assert.equal((await signup("owner@example.invalid", "a different long password", accounts.createAccountLink(db, "owner"))).body.result, "password_changed");
+  assert.equal(sessionIsCurrent(here), false, "a forgotten password that was replaced"); assert.equal(sessionIsCurrent({ sub: here.sub }), false);
+  here = who(); assert.equal(sessionIsCurrent(here), true); assert.equal(tool("sign-out", "Owner@example.invalid").status, 0); assert.equal(sessionIsCurrent(here), false); assert.equal(tool("sign-out", "nobody@example.invalid").status, 1);
+  here = who(); db.prepare("INSERT INTO users (id, email, password_hash) VALUES ('gone', 'gone@example.invalid', 'x')").run(); assert.equal(sessionIsCurrent({ sub: "gone", v: 1 }), true); db.prepare("DELETE FROM users WHERE id = 'gone'").run();
+  assert.equal(sessionIsCurrent({ sub: "gone", v: 1 }), false, "a removed account");
+  for (const odd of [null, {}, { sub: "" }, { sub: 5 }, { sub: here.sub, v: String(here.v) }]) assert.equal(sessionIsCurrent(odd), false, JSON.stringify(odd));
+  assert.equal(sessionIsCurrent(here), true);
+});
+test("a new installation is empty, and anything left over is named", () => {
+  const check = path => spawnSync(process.execPath, [fileURLToPath(new URL("scripts/install-check.mjs", root)), "--new"], { env: { ...process.env, LINKI_DB_PATH: path }, encoding: "utf8" });
+  const used = check(process.env.LINKI_DB_PATH); assert.equal(used.status, 1); assert.match(used.stderr, /already holds: accounts, administrators, openLinks/); assert.ok(!/@/.test(used.stdout + used.stderr), "counts only");
+  // The same tables without a row, as a new server has them.
+  const fresh = join(tmp, "fresh.db"), copy = new db.constructor(fresh); for (const { sql } of db.prepare("SELECT sql FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%'").all()) copy.exec(sql); copy.close();
+  const empty = check(fresh); assert.equal(empty.status, 0, empty.stderr); assert.ok(Object.values(JSON.parse(empty.stdout)).every(n => n === 0));
 });
 test("the invite code of the server still makes an owner, never an administrator", async () => {
   assert.equal((await signup("Guest@example.invalid", "12345678", "wrong")).status, 403);
@@ -159,6 +185,6 @@ test("the account link command is part of the image", () => {
 });
 
 test("the account link command says what is missing when there is no database", () => {
-  const r = spawnSync(process.execPath, [fileURLToPath(new URL("scripts/account-link.mjs", root)), "admin"], { encoding: "utf8", env: { ...process.env, LINKI_DB_PATH: join(tmp, "none.db"), LINKI_WAIT_SECONDS: "0" } });
+  const r = spawnSync(process.execPath, [fileURLToPath(new URL("scripts/account-link.mjs", root)), "admin", "--owner-agreed"], { encoding: "utf8", env: { ...process.env, LINKI_DB_PATH: join(tmp, "none.db"), LINKI_WAIT_SECONDS: "0" } });
   assert.equal(r.status, 1); assert.match(r.stderr, /No Linki database at .*none\.db/); assert.equal(r.stdout, "");
 });

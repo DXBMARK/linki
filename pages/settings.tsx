@@ -12,7 +12,7 @@ import Link from "next/link";
 import { useState, useEffect, useSyncExternalStore, useRef } from "react";
 import { useRouter } from "next/router";
 import { GetServerSideProps } from "next";
-import { useSession } from "next-auth/react";
+import { signIn, useSession } from "next-auth/react";
 import { getDb } from "@/lib/db";
 import { listEmailAccounts } from "@/lib/email/accounts";
 import { readMailboxTest, storedMailboxTest, type MailboxTest } from "@/lib/mailbox-test";
@@ -1639,7 +1639,9 @@ function GeneralTab({ hasPremium, onTab }: { hasPremium: boolean; onTab: (tab: T
     });
     setLoading(false);
     if (!res.ok) { toast.error((await res.json()).error ?? "Failed"); return; }
-    toast.success("Password changed");
+    // Every other browser is signed out by the change. This one signs in again with what was just typed.
+    if (session?.user?.email) await signIn("credentials", { email: session.user.email, password: form.newPassword, redirect: false });
+    toast.success("Password changed. Other browsers were signed out");
     setForm({ currentPassword: "", newPassword: "", confirmPassword: "" });
   }
 

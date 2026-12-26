@@ -24,7 +24,7 @@ const STAND_INS = {
   "@/lib/linkedin/message": `export class NotConnectedError extends Error {} export const sendMessage = ${act("message")};`,
   "@/lib/linkedin/sync-accepted": "export const shouldSyncAccepted = () => false, syncAcceptedConnections = async () => 0;",
   "@/lib/linkedin/enrich": "export const enrichProfile = async () => {};",
-  "@/lib/apollo": "export class ApolloError extends Error {} export const applyApolloMatchResult = () => {}; export const matchPerson = async url => { globalThis.campaignWorld.provider.push(url); if (globalThis.campaignWorld.apolloFails) throw new ApolloError(globalThis.campaignWorld.apolloFails); return null; };",
+  "@/lib/apollo": "export class ApolloError extends Error {} export const applyApolloMatchResult = () => {}; export const matchPerson = async url => { globalThis.campaignWorld.provider.push(url); return null; };",
   "@/lib/update-check": "export const scheduleUpdateCheck = () => {};",
   "@/lib/premium": "export const premium = null;",
 };
@@ -91,16 +91,16 @@ const imap = socket => {
 };
 let db, tick, runner, server, imapServer, routes;
 before(async () => {
-  execFileSync("openssl", ["req", "-x509", "-newkey", "rsa:2048", "-nodes", "-days", "2", "-subj", "/CN=localhost", "-addext", "subjectAltName=DNS:localhost", "-keyout", join(tmp, "key.pem"), "-out", join(tmp, "cert.pem")], { stdio: "ignore" });
-  const cert = readFileSync(join(tmp, "cert.pem"), "utf8");
-  tls.setDefaultCACertificates([cert]);
-  server = tls.createServer({ key: readFileSync(join(tmp, "key.pem")), cert }, smtp);
-  await new Promise(resolve => server.listen(0, "127.0.0.1", resolve));
-  imapServer = tls.createServer({ key: readFileSync(join(tmp, "key.pem")), cert }, imap); await new Promise(resolve => imapServer.listen(0, "127.0.0.1", resolve));
+  const certificate = name => { const file = part => join(tmp, `${name}.${part}`); execFileSync("openssl", ["req", "-x509", "-newkey", "rsa:2048", "-nodes", "-days", "2", "-subj", `/CN=${name}`, "-addext", `subjectAltName=DNS:${name}`, "-keyout", file("key"), "-out", file("crt")], { stdio: "ignore" }); return { key: readFileSync(file("key")), cert: readFileSync(file("crt"), "utf8") }; };
+  // As shared hosting does it: who does not say which server they want gets the certificate of the machine. Both are trusted here, so only the name decides.
+  const machine = certificate("machine.example.invalid"), mine = certificate("localhost");
+  tls.setDefaultCACertificates([machine.cert, mine.cert]);
+  const hosted = async talk => { const made = tls.createServer(machine, talk); made.addContext("localhost", mine); await new Promise(resolve => made.listen(0, "127.0.0.1", resolve)); return made; };
+  server = await hosted(smtp); imapServer = await hosted(imap);
   const load = async path => { const m = await import(new URL(path, root)); return m.default?.default ?? m.default ?? m; };
   db = (await import(new URL("lib/db.ts", root))).getDb();
   runner = await import(new URL("lib/linkedin/runner.ts", root)); tick = () => runner.tick(db);
-  routes = { create: await load("pages/api/runs/index.ts"), account: await load("pages/api/email-accounts/[id]/index.ts"), run: await load("pages/api/runs/[id]/index.ts"), start: await load("pages/api/runs/[id]/start.ts"), retry: await load("pages/api/runs/[id]/retry.ts"), unenroll: await load("pages/api/runs/[id]/unenroll.ts"), workflow: await load("pages/api/workflows/[id]/index.ts"), check: await load("pages/api/inbox/check.ts"), thread: await load("pages/api/inbox/thread.ts"), reply: await load("pages/api/inbox/reply.ts"), mailbox: await load("pages/api/email-accounts/[id]/test.ts") };
+  routes = { create: await load("pages/api/runs/index.ts"), account: await load("pages/api/email-accounts/[id]/index.ts"), run: await load("pages/api/runs/[id]/index.ts"), start: await load("pages/api/runs/[id]/start.ts"), retry: await load("pages/api/runs/[id]/retry.ts"), unenroll: await load("pages/api/runs/[id]/unenroll.ts"), workflow: await load("pages/api/workflows/[id]/index.ts"), check: await load("pages/api/inbox/check.ts"), thread: await load("pages/api/inbox/thread.ts"), reply: await load("pages/api/inbox/reply.ts"), mailbox: await load("pages/api/email-accounts/[id]/test.ts"), person: await load("pages/api/targets/[id]/emails.ts") };
 });
 after(() => { server?.close(); imapServer?.close(); db?.close(); rmSync(tmp, { recursive: true, force: true }); assert.deepEqual(world.outside, [], "nothing connected outside this machine"); });
 
@@ -342,10 +342,39 @@ test("a campaign with a field Linki does not know does not start", async () => {
   assert.match(ask(), /\{\{firstname\}\}, \{\{first name\}\}/);
   db.prepare("UPDATE workflow_steps SET email_body = '' WHERE workflow_id = 'wf'").run(); assert.match(ask(), /no subject or no text/);
 });
-test("when Apollo gives no answer, the person is not marked as looked up", async () => {
+test("a campaign never asks Apollo by itself, even with a saved key and providers on", async () => {
   db.prepare("UPDATE targets SET email = NULL WHERE id = 'ada'").run(); db.prepare("INSERT INTO integrations (key, api_key) VALUES ('apollo', 'saved')").run();
-  world.apolloFails = "Apollo refused the API key.";
-  try { launch(); await tick(); due(); await tick(); } finally { delete world.apolloFails; }
-  assert.ok(world.provider.length, "it was asked"); assert.equal(db.prepare("SELECT apollo_enriched_at at FROM targets WHERE id = 'ada'").get().at, null);
-  assert.match(db.prepare("SELECT message FROM logs WHERE target_id = 'ada' AND message LIKE 'Apollo%'").get().message, /refused the API key/);
+  launch(); await tick(); due(); await tick(); assert.deepEqual(world.provider, [], "a paid look-up needs a person who asks for it");
+  assert.deepEqual(received(), ["ben", "cleo"]); assert.equal(db.prepare("SELECT apollo_enriched_at at FROM targets WHERE id = 'ada'").get().at, null);
+});
+
+// NE-OPS-048: the mailbox of the customer stands on shared hosting.
+test("a mail server is asked for by its name, and a wrong certificate is refused before the password is sent", async () => {
+  const { testImapConnection, testSmtpConnection } = await import(new URL("lib/email/sender.ts", root)), port = imapServer.address().port;
+  const box = host => ({ from_email: "a@example.invalid", from_name: null, smtp_host: host, smtp_port: server.address().port, smtp_secure: 1, imap_host: host, imap_port: port, username: "x", password: "x", imap_username: null, imap_password: null });
+  assert.deepEqual([await testSmtpConnection(box("localhost")), await testImapConnection(box("localhost"))], [null, null]); inbox.asked = [];
+  // An address has no name to ask for, so the machine shows its own certificate. That one is trusted, but it is not this server.
+  const refused = await testImapConnection(box("127.0.0.1")); assert.match(refused, /^127\.0\.0\.1 showed a certificate for machine\.example\.invalid\. Linki does not sign in/);
+  assert.match(await testSmtpConnection(box("127.0.0.1")), /^127\.0\.0\.1 showed a certificate for machine\.example\.invalid\. Linki does not sign in/); assert.ok(!inbox.asked.some(line => line !== "LOGOUT"), "nothing was said to it, no password either");
+});
+test("every page that reads a mailbox reaches it in the same way", async () => {
+  launch({ target_ids: ["ada"] }); due(); await tick(); inbox.letters = [letter("Ada Demo <ada@example.invalid>", "Yes please.")]; readFrom(minutesAgo(1));
+  assert.equal((await ask("mailbox", "POST", { id: "mail" })).status, 200);
+  assert.ok((await ask("person", "GET", { id: "ada" })).body.messages.some(m => m.text.trim() === "Yes please."));
+  assert.ok((await ask("thread", "GET", { targetId: "ada", emailAccountId: "mail" })).body.messages.some(m => m.text.trim() === "Yes please."));
+  assert.deepEqual((await ask("check", "POST", {})).body, { mailboxes: 1, replies: 1, bounces: 0, problems: [] });
+});
+test("no follow-up leaves while the inbox cannot be read, and it goes on by itself afterwards", async () => {
+  steps("wf", ["email", "email"]); const id = launch({ target_ids: ["ada", "ben"] }); due(); await tick(); assert.deepEqual(received(), ["ada", "ben"]);
+  inbox.letters = [letter("Ada Demo <ada@example.invalid>", "Yes please.")]; const at = () => db.prepare("SELECT inbox_error, inbox_synced_at FROM email_accounts").get();
+  db.prepare("UPDATE email_accounts SET inbox_synced_at = ?, imap_host = '127.0.0.1', imap_port = ?").run(minutesAgo(60), imapServer.address().port); due(); await tick();
+  assert.deepEqual(received(), ["ada", "ben"], "who has answered is not known, so nobody is written to again"); assert.match(at().inbox_error, /certificate for machine/); assert.equal(status(id), "running");
+  assert.match(db.prepare("SELECT message FROM logs WHERE run_id = ? AND level = 'warn'").get(id).message, /could not be read for replies, so follow-ups wait/);
+  for (const t of tracks()) assert.ok(Date.parse(t.next) > Date.now() + 9 * 60_000, "it is tried again later, not all the time");
+  // The first email to somebody new does not depend on the inbox.
+  launch({ workflow_id: "wf2", target_ids: ["cleo"] }); db.prepare("UPDATE run_profile_tracks SET state = 'in_progress', next_step_at = NULL WHERE state = 'pending'").run(); await tick(); assert.deepEqual(received(), ["ada", "ben", "cleo"]);
+  // The right name is entered. The inbox is read again at once, before anything leaves.
+  const saved = db.prepare("SELECT name, from_email, smtp_host, smtp_port, smtp_secure, imap_port, username, imap_username FROM email_accounts WHERE id = 'mail'").get();
+  assert.equal(call("account", "PUT", "mail", { ...saved, imap_host: "localhost", password: "fixture" }).status, 200); assert.equal(at().inbox_synced_at, null);
+  due(); await tick(); assert.deepEqual(received(), ["ada", "ben", "ben", "cleo"]); assert.equal(at().inbox_error, null); assert.deepEqual(tracks().filter(t => t.who === "ada").map(t => t.error), ["Lead replied"]);
 });

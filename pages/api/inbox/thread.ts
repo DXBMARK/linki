@@ -1,8 +1,8 @@
 import type { NextApiRequest, NextApiResponse } from "next";
-import Imap from "imap";
 import { simpleParser } from "mailparser";
 import { getDb } from "@/lib/db";
 import { decryptSecret } from "@/lib/crypto";
+import { openMailbox, type MailboxSignIn } from "@/lib/email/imap";
 import { withSent, type EmailMessage } from "@/lib/email/sent";
 
 export type { EmailMessage };
@@ -47,20 +47,10 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   }
 }
 
-interface ImapConfig { host: string; port: number; user: string; password: string; }
 
-async function fetchThread(cfg: ImapConfig, contactEmail: string): Promise<EmailMessage[]> {
+async function fetchThread(cfg: MailboxSignIn, contactEmail: string): Promise<EmailMessage[]> {
   return new Promise((resolve, reject) => {
-    const imap = new Imap({
-      host: cfg.host,
-      port: cfg.port,
-      tls: true,
-      tlsOptions: { rejectUnauthorized: true, minVersion: "TLSv1.2" },
-      user: cfg.user,
-      password: cfg.password,
-      authTimeout: 10_000,
-      connTimeout: 12_000,
-    });
+    const imap = openMailbox(cfg);
 
     const done = (err?: Error) => {
       try { imap.end(); } catch { /* ignore */ }

@@ -1,9 +1,10 @@
-import Imap from "imap";
+import type Imap from "imap";
 import { simpleParser } from "mailparser";
 import { randomUUID } from "crypto";
 import { getDb } from "@/lib/db";
 import { premium } from "@/lib/premium";
 import { decryptSecret } from "@/lib/crypto";
+import { mailProblem, openMailbox } from "@/lib/email/imap";
 
 const IMAP_POLL_INTERVAL_MS = 24 * 60 * 60 * 1000; // daily — replies only need to unenroll a lead within a day
 // Jul 2026 incident: all email accounts became "due" in the same tick and synced
@@ -154,7 +155,7 @@ export function shouldSyncEmailInbox(emailAccountId: string, followUpDue = false
 }
 
 /** Headers-only fetch of the From address for each uid (chunked), uid -> lowercase address. */
-async function fetchFromAddresses(imap: Imap, uids: number[]): Promise<Map<number, string>> {
+async function fetchFromAddresses(imap: Imap, uids: number[], failed: (e: Error) => void): Promise<Map<number, string>> {
   const out = new Map<number, string>();
   for (let i = 0; i < uids.length; i += 1000) {
     await new Promise<void>((resolve) => {
@@ -169,7 +170,7 @@ async function fetchFromAddresses(imap: Imap, uids: number[]): Promise<Map<numbe
           if (uid && addr) out.set(uid, addr.toLowerCase().trim());
         });
       });
-      f.once("error", () => resolve());
+      f.once("error", (e: Error) => { failed(e); resolve(); });
       f.once("end", () => resolve());
     });
   }
@@ -177,11 +178,28 @@ async function fetchFromAddresses(imap: Imap, uids: number[]): Promise<Map<numbe
 }
 
 /**
+ * Reads the inbox and keeps how it went. After a failure (inbox_error) nobody gets a follow-up from this mailbox
+ * until a later reading works: without it Linki cannot know who has answered.
+ */
+export async function syncEmailInbox(emailAccountId: string): Promise<{ replies: number; bounces: number; error?: string }> {
+  let found: { replies: number; bounces: number; error?: string };
+  try { found = await readInbox(emailAccountId); }
+  catch (err) { found = { replies: 0, bounces: 0, error: err instanceof Error ? err.message : "unexpected problem" }; }
+  getDb().prepare("UPDATE email_accounts SET inbox_synced_at = datetime('now'), inbox_error = ? WHERE id = ?").run(found.error ?? null, emailAccountId);
+  return found;
+}
+
+/** Whether this person's next email from this mailbox is a follow-up that has to wait until the inbox can be read. */
+export const followUpHeld = (emailAccountId: string, trackId: string): boolean => getDb().prepare(
+  "SELECT 1 FROM email_accounts a, run_profile_tracks t WHERE a.id = ? AND t.id = ? AND a.inbox_error IS NOT NULL AND t.last_step_at IS NOT NULL"
+).get(emailAccountId, trackId) !== undefined;
+
+/**
  * Opens one IMAP connection, runs a single SINCE search, fetches only the From
  * headers and matches them against leads that were emailed but haven't replied.
  * Bodies are downloaded only for actual replies and bounces (mailer-daemon etc.).
  */
-export async function syncEmailInbox(emailAccountId: string): Promise<{ replies: number; bounces: number; error?: string }> {
+async function readInbox(emailAccountId: string): Promise<{ replies: number; bounces: number; error?: string }> {
   const db = getDb();
 
   const account = db
@@ -211,10 +229,7 @@ export async function syncEmailInbox(emailAccountId: string): Promise<{ replies:
     GROUP BY t.id
   `).all(emailAccountId) as { id: string; email: string; first_sent: string | null }[];
 
-  if (pendingTargets.length === 0) {
-    db.prepare("UPDATE email_accounts SET inbox_synced_at = datetime('now') WHERE id = ?").run(emailAccountId);
-    return { replies: 0, bounces: 0 };
-  }
+  if (pendingTargets.length === 0) return { replies: 0, bounces: 0 };
 
   console.log(`[email-inbox] Checking ${pendingTargets.length} leads via one IMAP SINCE scan`);
 
@@ -235,16 +250,7 @@ export async function syncEmailInbox(emailAccountId: string): Promise<{ replies:
   let error: string | undefined;
 
   await new Promise<void>((resolve) => {
-    const imap = new Imap({
-      host: account.imap_host!,
-      port: account.imap_port ?? 993,
-      tls: true,
-      tlsOptions: { rejectUnauthorized: true, minVersion: "TLSv1.2" },
-      user: imapUser,
-      password: imapPass,
-      authTimeout: 10_000,
-      connTimeout: 12_000,
-    });
+    const imap = openMailbox({ host: account.imap_host!, port: account.imap_port, user: imapUser, password: imapPass });
 
     // The runner awaits this sync inside its main loop, so a stalled IMAP socket
     // would freeze every campaign (Oct 2026 incident: 5 days of no sends).
@@ -263,7 +269,7 @@ export async function syncEmailInbox(emailAccountId: string): Promise<{ replies:
 
     imap.once("error", (err: Error) => {
       console.warn(`[email-inbox] IMAP error for account ${emailAccountId}:`, err.message);
-      error = err.message || (err as { code?: string }).code || "the mail server did not answer";
+      error = mailProblem(err, account.imap_host!, account.imap_port ?? 993);
       done();
     });
 
@@ -275,8 +281,8 @@ export async function syncEmailInbox(emailAccountId: string): Promise<{ replies:
         // matched locally against the lead set. The old per-lead FROM search scaled with
         // lead count x mailbox size (Gmail, 46k msgs: 0.1-1.6s each, and it stalled).
         const uids: number[] = await new Promise((res) =>
-          imap.search([["SINCE", sinceDate]], (e, u) => res(e ? [] : u)));
-        const fromByUid = await fetchFromAddresses(imap, uids);
+          imap.search([["SINCE", sinceDate]], (e, u) => { if (e) error = `the inbox could not be searched: ${e.message}`; res(e ? [] : u); }));
+        const fromByUid = await fetchFromAddresses(imap, uids, (e) => { error = `the inbox could not be read: ${e.message}`; });
 
         const leadByEmail = new Map(pendingTargets.map((t) => [t.email.toLowerCase().trim(), t]));
         const latestUidByLead = new Map<string, number>(); // lead email -> newest uid
@@ -425,6 +431,5 @@ export async function syncEmailInbox(emailAccountId: string): Promise<{ replies:
     imap.connect();
   });
 
-  db.prepare("UPDATE email_accounts SET inbox_synced_at = datetime('now') WHERE id = ?").run(emailAccountId);
   return { replies, bounces, error };
 }

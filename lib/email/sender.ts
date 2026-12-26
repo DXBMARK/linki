@@ -1,5 +1,5 @@
 import nodemailer from "nodemailer";
-import Imap from "imap";
+import { mailProblem, openMailbox } from "./imap.ts";
 import { sendingAllowed, SENDING_OFF } from "../limits.ts";
 
 export interface EmailAccount {
@@ -59,15 +59,6 @@ export async function sendEmail(
  * Verifies SMTP connectivity — used by the test-connection endpoint.
  * Returns null on success, error message string on failure.
  */
-/** A mail server that never answers is told apart from one that refuses the sign-in. */
-const problem = (err: unknown, host: string, port: number) => {
-  const { code, message } = err as { code?: string; message?: string };
-  return code === "ETIMEDOUT" || /timed? ?out/i.test(message ?? "")
-    ? `${host} did not answer on port ${port}. Check the server name and the port. If both are right, the network of this Linki server does not allow this mail port.`
-    // A refused connection to a name with several addresses comes without a message. It must never read as success.
-    : message || `${host} did not accept the connection on port ${port}${code ? ` (${code})` : ""}. Check the server name and the port.`;
-};
-
 export async function testSmtpConnection(account: Omit<EmailAccount, "id">): Promise<string | null> {
   try {
     const transporter = nodemailer.createTransport({
@@ -84,7 +75,7 @@ export async function testSmtpConnection(account: Omit<EmailAccount, "id">): Pro
     try { await transporter.verify(); return null; }
     finally { transporter.close(); }
   } catch (err) {
-    return problem(err, account.smtp_host, account.smtp_port);
+    return mailProblem(err, account.smtp_host, account.smtp_port);
   }
 }
 
@@ -103,16 +94,7 @@ export interface ImapTestAccount {
  */
 export async function testImapConnection(account: ImapTestAccount): Promise<string | null> {
   return new Promise((resolve) => {
-    const imap = new Imap({
-      host: account.imap_host,
-      port: account.imap_port,
-      tls: true,
-      tlsOptions: { rejectUnauthorized: true, minVersion: "TLSv1.2" },
-      user: account.imap_username ?? account.username,
-      password: account.imap_password ?? account.password,
-      authTimeout: 10_000,
-      connTimeout: 12_000,
-    });
+    const imap = openMailbox({ host: account.imap_host, port: account.imap_port, user: account.imap_username ?? account.username, password: account.imap_password ?? account.password });
 
     imap.once("ready", () => {
       try { imap.end(); } catch { /* ignore */ }
@@ -121,10 +103,10 @@ export async function testImapConnection(account: ImapTestAccount): Promise<stri
 
     // Stays for later errors too: one that nobody listens to would end the whole server.
     imap.on("error", (err: Error) => {
-      resolve(problem(err, account.imap_host, account.imap_port));
+      resolve(mailProblem(err, account.imap_host, account.imap_port));
     });
     // A server may also just hang up. After "ready" this changes nothing.
-    for (const over of ["end", "close"]) imap.once(over, () => resolve(problem({}, account.imap_host, account.imap_port)));
+    for (const over of ["end", "close"]) imap.once(over, () => resolve(mailProblem({}, account.imap_host, account.imap_port)));
 
     imap.connect();
   });

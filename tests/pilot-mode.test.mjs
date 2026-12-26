@@ -46,7 +46,7 @@ test("the pilot guard covers requests, the campaign runner and queued imports", 
   first("proxy.ts", "export async function proxy(", 'if (req.nextUrl.pathname.includes("%")) return denied(400', "const path = pagePath(");
   first("lib/email/sender.ts", "export async function sendEmail(", "if (!sendingAllowed()) throw new Error(SENDING_OFF)", "createTransport(");
   assert.match(read("lib/linkedin/runner.ts"), /if \(pilotMode\(\)\) \{ pauseForPilot\(\); return; \}[\s\S]*?globalLoop\(\)/);
-  first("lib/linkedin/runner.ts", "async function ensureApolloEnriched(", "if (!providersAllowed()) return;", "SELECT api_key FROM integrations");
+  assert.doesNotMatch(read("lib/linkedin/runner.ts"), /apollo"/, "a campaign never asks a paid provider by itself");
   first("lib/linkedin/runner.ts", "export async function tick(", "if (!sendingAllowed()) { pauseUnsent(db); return; }", "activeRunsNow(db)");
   assert.match(read("lib/import-jobs.ts"), /function processScheduledImports[^\n]*\{[\s\S]{0,120}if \(pilotMode\(\)\) return;/);
 });

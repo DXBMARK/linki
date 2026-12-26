@@ -13,6 +13,7 @@ scripts/*
 !scripts/strip-mirrored-pages.js
 # Creates the administrator and owner accounts on a running server. See docs/accounts-and-guides.md
 !scripts/account-link.mjs
+!scripts/install-check.mjs
 mcp/
 playwright-browsers/
 .env*

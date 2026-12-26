@@ -57,5 +57,8 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   // The mark on the page is the result of the last test, so a mailbox that stopped working loses it.
   db.prepare("UPDATE email_accounts SET is_verified = ?, connection_test = ? WHERE id = ?").run(ok ? 1 : 0, JSON.stringify(result), id);
 
+  // An inbox that could not be read before is read again soon, not only after the usual wait.
+  if (result.imap?.ok) db.prepare("UPDATE email_accounts SET inbox_synced_at = NULL WHERE id = ? AND inbox_error IS NOT NULL").run(id);
+
   return res.status(ok ? 200 : 400).json({ ok, ...result });
 }

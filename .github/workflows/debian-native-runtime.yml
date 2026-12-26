@@ -74,6 +74,11 @@ on:
       - 'tests/oidc-proxy-browser.mjs'
       - 'tests/fixtures/mock-linkedin-oidc.cjs'
       - 'tests/data-only-app-smoke.mjs'
+      - 'tests/customer-install.mjs'
+      - 'integrations/customer-install/**'
+      - 'scripts/account-link.mjs'
+      - 'scripts/install-check.mjs'
+      - 'proxy.ts'
   push:
     branches: [main]
     paths:
@@ -197,6 +202,12 @@ jobs:
           docker run --rm --network none --read-only --user 1000:1000 --entrypoint sh linki-debian:candidate -ec 'test "$(node --version)" = v24.24.0; test ! -e /usr/local/lib/node_modules/npm; test ! -e /usr/local/lib/node_modules/corepack; ! command -v npm; ! command -v npx; ! command -v yarn'
           test "$(docker image inspect linki-debian:candidate --format '{{index .Config.Labels "org.opencontainers.image.revision"}}')" = "$EXPECTED_HEAD"
           docker image inspect linki-debian:candidate --format '{{.Id}}'
+          docker build --target customer --build-arg "OS_RUNTIME=$base" --build-arg "NODE_RUNTIME=$node_source" --build-arg "SOURCE_REVISION=$EXPECTED_HEAD" -f Dockerfile.debian-runtime -t linki-debian:customer .
+      - name: Install it as a customer would, from nothing
+        shell: bash
+        run: |
+          set -euo pipefail
+          node tests/customer-install.mjs linki-debian:customer | tee "$RUNNER_TEMP/debian-runtime-evidence/customer-install.txt"
       - name: Test actual application from read-only release volume without external access
         shell: bash
         run: |
