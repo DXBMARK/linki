@@ -21,7 +21,7 @@ ICONS = ["icons/128.png", "icons/16.png", "icons/32.png", "icons/48.png"]
 PANEL = ["address.js", "popup.html", "popup.js"]
 READER = ["background.js", "linki.js", "welcome.html", "welcome.js"]
 
-for folder, expected in ((FULL, ICONS + PANEL + READER + ["identity.pub.pem", "manifest.json"]), (COMPANION, ["address.js", "identity.pub.pem", "manifest.json"])):
+for folder, expected in ((FULL, ICONS + PANEL + READER + ["identity.pub", "manifest.json"]), (COMPANION, ["address.js", "identity.pub", "manifest.json"])):
     found = {p.relative_to(folder).as_posix() for p in folder.rglob("*") if p.is_file() and p.name != ".DS_Store"}
     if found != set(expected):
         sys.exit(f"The {folder.name} folder holds other files than expected: {sorted(found ^ set(expected))}")
@@ -40,7 +40,7 @@ def manifest_for(folder, host):
     for key, value in json.loads((folder / "manifest.json").read_text()).items():
         source[key] = value
         if key == "version":  # the public half of the identity: Chrome knows a newer package by it. There is no private half to keep
-            source["key"] = "".join((folder / "identity.pub.pem").read_text().splitlines()[1:-1])
+            source["key"] = "".join((folder / "identity.pub").read_text().splitlines()[1:-1])
     if host is None:
         return source
     bound = {key: value + [f"https://{host}/*"] if key == "host_permissions" else value for key, value in source.items() if key != "optional_host_permissions"}

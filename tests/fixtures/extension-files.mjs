@@ -32,7 +32,7 @@ export function companionExtension(host) {
   const at = path => fileURLToPath(new URL(`../../${path}`, import.meta.url)), files = {};
   for (const name of ["popup.html", "popup.js", "icons/16.png", "icons/32.png", "icons/48.png", "icons/128.png"]) files[name] = readFileSync(at(`extension/${name}`));
   files["address.js"] = readFileSync(at("extension-companion/address.js"));
-  const key = readFileSync(at("extension-companion/identity.pub.pem"), "utf8").trim().split("\n").slice(1, -1).join("");
+  const key = readFileSync(at("extension-companion/identity.pub"), "utf8").trim().split("\n").slice(1, -1).join("");
   files["manifest.json"] = JSON.stringify({ ...JSON.parse(readFileSync(at("extension-companion/manifest.json"))), key, host_permissions: [`https://${host}/*`] });
   return save(files);
 }

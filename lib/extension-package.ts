@@ -14,7 +14,7 @@ interface Manifest { version: string; host_permissions: string[]; optional_host_
 /** With the public half of the identity after the version: Chrome knows a newer package by it. There is no private half to keep. */
 const source = (): Manifest => {
   const { manifest_version, name, version, ...rest } = JSON.parse(readFileSync(path.join(folder(), "manifest.json"), "utf8")) as Manifest;
-  const key = readFileSync(path.join(folder(), "identity.pub.pem"), "utf8").trim().split("\n").slice(1, -1).join("");
+  const key = readFileSync(path.join(folder(), "identity.pub"), "utf8").trim().split("\n").slice(1, -1).join("");
   return { manifest_version, name, version, key, ...rest };
 };
 /** The version this Linki hands out. */

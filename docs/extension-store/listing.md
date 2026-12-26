@@ -70,7 +70,7 @@ See [the release text](release-1.5.0.md).
 - New icons.
 
 ## Before submitting
-The line `key` in the packed `manifest.json`, from `identity.pub.pem`, keeps the identity of a copy loaded from a folder. The store gives its own, so take the line out for the first upload.
+The line `key` in the packed `manifest.json`, from `identity.pub`, keeps the identity of a copy loaded from a folder. The store gives its own, so take the line out for the first upload.
 
 Each of these stops the submission:
 

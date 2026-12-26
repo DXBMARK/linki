@@ -3,9 +3,9 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { createHash, createPublicKey } from "node:crypto";
-import { mkdtempSync, readFileSync, readdirSync, rmSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { join, matchesGlob } from "node:path";
 import { fileURLToPath } from "node:url";
 import { extensionHost, packExtension } from "../lib/extension-package.ts";
 import { unzip } from "./fixtures/extension-files.mjs";
@@ -47,11 +47,16 @@ test("the address of the download comes from the settings of this Linki", () => 
   assert.equal(extensionHost("https://linki.example.com/leadops/linki/api/auth"), HOST); assert.equal(extensionHost("https://crm.customer.co.uk/leadops/linki/api/auth"), "crm.customer.co.uk");
   for (const url of ["http://127.0.0.1:3000/leadops/linki/api/auth", "http://linki.example.com/x", "https://10.0.0.1/x", "https://localhost/x", "https://linki.example.com:8443/x", "https://www.linkedin.com/x", "", "nonsense"]) assert.equal(extensionHost(url), null, url);
 });
+test("everything a package needs is in the repository and reaches the image", { skip: !existsSync(join(root, ".git")) && "no repository here" }, () => {
+  const kept = execFileSync("git", ["ls-files", "extension", "extension-companion"], { cwd: root, encoding: "utf8" }).trim().split("\n"), onDisk = ["extension", "extension-companion"].flatMap(folder => readdirSync(join(root, folder), { recursive: true, withFileTypes: true }).filter(f => f.isFile() && f.name !== ".DS_Store").map(f => join(f.parentPath, f.name).slice(root.length)));
+  assert.deepEqual(onDisk.sort(), kept.sort(), "Git leaves none of them out");
+  const left = readFileSync(join(root, ".dockerignore"), "utf8").split("\n").filter(line => line && !/^[#!]/.test(line)).map(line => line.replace(/^\*\*\//, "")); for (const file of kept) for (const pattern of left) assert.ok(!matchesGlob(file, pattern) && !matchesGlob(file.split("/").at(-1), pattern), `${file} is left out of the image by ${pattern}`);
+});
 test("permissions stay narrow and every file it names exists", () => {
   assert.deepEqual([full.permissions, full.host_permissions, full.optional_host_permissions], [["scripting", "storage"], ["https://www.linkedin.com/*"], ["https://*/*"]]);
   assert.deepEqual([companion.permissions, companion.host_permissions, companion.content_scripts, companion.background, companion.options_ui, companion.optional_host_permissions], [undefined, [], undefined, undefined, undefined, undefined]);
   assert.equal(companion.version, full.version); for (const manifest of [full, companion]) assert.equal(manifest.key, undefined, "the identity stands in its own file");
-  const [mine, its] = ["extension", "extension-companion"].map(folder => readFileSync(join(root, folder, "identity.pub.pem"), "utf8")); assert.notEqual(mine, its, "two extensions, two identities");
+  const [mine, its] = ["extension", "extension-companion"].map(folder => readFileSync(join(root, folder, "identity.pub"), "utf8")); assert.notEqual(mine, its, "two extensions, two identities");
   for (const pem of [mine, its]) assert.equal(createPublicKey(pem).asymmetricKeyType, "rsa"); assert.equal(manifestIn(packExtension(null).bytes).key, createPublicKey(mine).export({ type: "spki", format: "der" }).toString("base64"));
   assert.notEqual(companion.name, full.name);
   for (const [size, path] of Object.entries(full.icons)) { const png = readFileSync(join(root, "extension", path)); assert.deepEqual([png.readUInt32BE(16), png.readUInt32BE(20)], [Number(size), Number(size)]); }
