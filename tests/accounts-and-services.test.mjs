@@ -14,9 +14,11 @@ const root = new URL("../", import.meta.url), tmp = mkdtempSync(join(tmpdir(), "
 Object.assign(process.env, { LINKI_DB_PATH: join(tmp, "app.db"), NEXTAUTH_SECRET: "accounts-test-secret-0123456789012345", NEXTAUTH_URL: "https://linki.example.invalid/leadops/linki/api/auth", LINKI_DEPLOYMENT_PROFILE: "normal", LINKI_PROVIDERS: "enabled", AUTH_PASSWORD: "invite-of-the-server" });
 delete process.env.LINKI_PILOT; delete process.env.LINKI_GUIDES_DIR;
 registerHooks({ resolve(name, context, next) {
-  if (name.startsWith("@/") && name !== "@/lib/rate-limit") { const file = name.slice(2); if (file.endsWith(".json")) return { url: "data:text/javascript," + encodeURIComponent("export default " + readFileSync(new URL(file, root), "utf8")), shortCircuit: true }; return next(new URL(file.endsWith(".ts") ? file : file + ".ts", root).href, context); }
+  if (name.startsWith("@/") && !["@/lib/rate-limit", "@/lib/update-check"].includes(name)) { const file = name.slice(2); if (file.endsWith(".json")) return { url: "data:text/javascript," + encodeURIComponent("export default " + readFileSync(new URL(file, root), "utf8")), shortCircuit: true }; return next(new URL(file.endsWith(".ts") ? file : file + ".ts", root).href, context); }
   // The limit on attempts has its own tests. Here it would stop the later ones.
   if (name === "@/lib/rate-limit") return { url: "data:text/javascript,export const isRateLimited = () => false, clearAttempts = () => {};", shortCircuit: true };
+  // It asks GitHub for the newest version and keeps a timer.
+  if (name === "@/lib/update-check") return { url: "data:text/javascript,export const scheduleUpdateCheck = () => {};", shortCircuit: true };
   if (name === "next-auth/jwt") return { url: "data:text/javascript,export const getToken = async () => globalThis.signedIn ? { sub: globalThis.signedIn } : null;", shortCircuit: true };
   return next(name, context);
 } });
