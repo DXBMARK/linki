@@ -3,7 +3,8 @@ import Link from "next/link";
 import { useCallback, useEffect, useState, type ReactNode } from "react";
 import { RiCheckboxCircleFill, RiErrorWarningFill, RiIndeterminateCircleLine } from "react-icons/ri";
 import { linkiFetch } from "@/lib/app-path";
-import { identifyInBrowser, useLinkiExtension, type ReadProgress } from "@/lib/use-browser-import";
+import ExtensionCard, { extensionTitle } from "@/components/ExtensionCard";
+import { identifyInBrowser, useExtensionRelease, useLinkiExtension, type ReadProgress } from "@/lib/use-browser-import";
 import type { SetupState } from "@/pages/api/setup";
 
 type Tone = "ready" | "action" | "off";
@@ -31,7 +32,7 @@ export default function Setup() {
   const [state, setState] = useState<SetupState | null>(null);
   const [official, setOfficial] = useState<{ configured: boolean; receipts: Array<{ account_id: string }> } | null>(null);
   const [failed, setFailed] = useState(false);
-  const { extension, ask } = useLinkiExtension();
+  const { extension, ask } = useLinkiExtension(), release = useExtensionRelease(), title = extensionTitle(extension, release);
   const [looking, setLooking] = useState<{ accountId: string; step: ReadProgress["step"] | null } | null>(null);
   const [seen, setSeen] = useState<{ accountId: string; profile: string } | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
@@ -48,14 +49,6 @@ export default function Setup() {
     load().catch(() => setFailed(true));
     linkiFetch("/api/linkedin/connect", { cache: "no-store" }).then(async res => { if (res.ok) setOfficial(await res.json()); }).catch(() => {});
   }, [load]);
-
-  // Whoever turns the extension on in another tab comes back to a page that knows it.
-  useEffect(() => {
-    if ((extension !== null && extension?.on !== false) || !state?.reading) return;
-    const back = () => { if (document.visibilityState === "visible") ask(); };
-    document.addEventListener("visibilitychange", back);
-    return () => document.removeEventListener("visibilitychange", back);
-  }, [extension, state?.reading, ask]);
 
   async function look(accountId: string) {
     setProblem(null); setSeen(null); setLooking({ accountId, step: null });
@@ -92,27 +85,8 @@ export default function Setup() {
             {state.operator ? <p>You are signed in as {state.operator.email}.</p> : <p>This is a service connection, not a person. Sign in to use Linki.</p>}
           </Item>
 
-          <Item tone={!state.reading ? "off" : extension?.current && extension.on !== false ? "ready" : "action"} title="Linki extension in this browser">
-            {!state.reading ? <p>Reading LinkedIn is turned off on this server.</p>
-              : extension === undefined ? <p>Looking for the extension…</p>
-              : extension === null ? <>
-                <p>The extension is not running in this browser. It reads lists and account numbers from your own LinkedIn tab, only when you ask.</p>
-                <ol className="list-decimal pl-5 space-y-1">
-                  <li>Open the Extensions page of Chrome from the menu: Extensions, then Manage Extensions.</li>
-                  <li>If Linki is listed, turn it on. If it is not, turn on Developer mode, choose Load unpacked and select the Linki extension folder from your Linki contact.</li>
-                  <li>Come back to this tab. Linki looks again by itself.</li>
-                </ol>
-                <button type="button" className="btn btn-sm" onClick={ask}>Look again</button>
-              </>
-              : !extension.current ? <>
-                <p>Version {extension.version} is too old for this version of Linki. Update the extension on the Extensions page of Chrome, then reload this page.</p>
-                <button type="button" className="btn btn-sm" onClick={() => location.reload()}>Reload page</button>
-              </>
-              : extension.on === false ? <>
-                <p>Version {extension.version} is installed but turned off. It reads nothing until you agree to it.</p>
-                <p>Choose the Linki icon in Chrome&apos;s toolbar, then Read and decide. Linki looks again when you come back to this tab.</p>
-              </>
-              : <p>Version {extension.version} is running.</p>}
+          <Item tone={!state.reading || extension === undefined ? "off" : title.tone === "ok" ? "ready" : "action"} title={`Linki extension in this browser${state.reading ? `: ${title.text.charAt(0).toLowerCase()}${title.text.slice(1)}` : ""}`}>
+            {state.reading ? <ExtensionCard seen={extension} release={release} accounts={state.accounts} ask={ask} /> : <p>Reading LinkedIn is turned off on this server.</p>}
           </Item>
 
           {state.accounts.length === 0 && (

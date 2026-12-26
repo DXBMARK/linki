@@ -40,6 +40,15 @@ on:
       - 'tests/extension-import-browser.mjs'
       - 'tests/extension-import-app.mjs'
       - 'tests/extension-panel.mjs'
+      - 'tests/extension-install.mjs'
+      - 'tests/inbox-browser.mjs'
+      - 'pages/inbox.tsx'
+      - 'components/EmailLetter.tsx'
+      - 'lib/email/**'
+      - 'lib/extension-*.ts'
+      - 'components/ExtensionCard.tsx'
+      - 'pages/api/extension/**'
+      - 'tests/fixtures/extension-files.mjs'
       - 'tests/light-theme-browser.mjs'
       - 'tests/mailbox-test-browser.mjs'
       - 'lib/mailbox-test.ts'
@@ -114,6 +123,15 @@ on:
       - 'tests/extension-import-browser.mjs'
       - 'tests/extension-import-app.mjs'
       - 'tests/extension-panel.mjs'
+      - 'tests/extension-install.mjs'
+      - 'tests/inbox-browser.mjs'
+      - 'pages/inbox.tsx'
+      - 'components/EmailLetter.tsx'
+      - 'lib/email/**'
+      - 'lib/extension-*.ts'
+      - 'components/ExtensionCard.tsx'
+      - 'pages/api/extension/**'
+      - 'tests/fixtures/extension-files.mjs'
       - 'tests/light-theme-browser.mjs'
       - 'tests/mailbox-test-browser.mjs'
       - 'lib/mailbox-test.ts'
@@ -237,6 +255,8 @@ jobs:
           docker run --rm "${desktop[@]}" linki-debian:candidate node tests/extension-import-browser.mjs
           docker run --rm "${desktop[@]}" linki-debian:candidate node tests/extension-panel.mjs
           docker run --rm "${desktop[@]}" linki-debian:candidate node tests/extension-import-app.mjs
+          docker run --rm "${desktop[@]}" linki-debian:candidate node tests/extension-install.mjs
+          docker run --rm "${flags[@]}" linki-debian:candidate node tests/inbox-browser.mjs
           docker run --rm "${desktop[@]}" linki-debian:candidate node tests/mailbox-test-browser.mjs
           docker run --rm "${desktop[@]}" linki-debian:candidate node tests/light-theme-browser.mjs
           docker run --rm -e MODE=production "${desktop[@]}" linki-debian:candidate node tests/light-theme-browser.mjs

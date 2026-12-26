@@ -14,7 +14,9 @@
   .actions { margin-top: 32px; padding-top: 20px; border-top: 1px solid #cbd5e1; }
   button { font: inherit; font-weight: 600; min-height: 44px; padding: 0 20px; border-radius: 8px; border: 1px solid #1d4ed8; background: #1d4ed8; color: #fff; cursor: pointer; }
   button.quiet { background: #fff; color: #1d4ed8; }
-  button:focus-visible { outline: 3px solid #1d4ed8; outline-offset: 3px; }
+  label { font-weight: 600; } #hint { margin: 2px 0 8px; color: #516079; font-size: 14px; } #problem { margin: 6px 0 0; color: #b91c1c; } #problem:empty { display: none; }
+  input { font: inherit; width: 100%; box-sizing: border-box; min-height: 44px; padding: 0 12px; border: 1px solid #7c8aa0; border-radius: 8px; background: #fff; color: inherit; }
+  button:focus-visible, input:focus-visible { outline: 3px solid #1d4ed8; outline-offset: 3px; }
   [hidden] { display: none; }
 </style>
 </head>
@@ -29,7 +31,7 @@
     <li>From your own account: your public profile name, and your number of connections, sent invitations and profile viewers.</li>
   </ul>
   <h2>Where it goes</h2>
-  <p>Only to your organisation's Linki at <strong id="address"></strong>. It stays there until someone deletes it in Linki. It is not sold, not used for advertising and not sent anywhere else by the extension.</p>
+  <p>Only to your organisation's Linki<span id="at" hidden> at <strong id="address"></strong></span>. It stays there until someone deletes it in Linki. It is not sold, not used for advertising and not sent anywhere else by the extension.</p>
   <h2>What it never does</h2>
   <ul>
     <li>It never reads your password, cookies or messages.</li>
@@ -40,11 +42,17 @@
   <h2>Your LinkedIn account</h2>
   <p>LinkedIn does not permit extensions that copy data from its pages without its authorisation, and it may restrict or close an account that uses one, even when no message is sent. LinkedIn has not authorised this extension. Installing it, or agreeing here, does not change that. Use it only if your organisation knows this and has approved it. <a href="https://www.linkedin.com/help/linkedin/answer/a1341387" target="_blank" rel="noopener noreferrer">LinkedIn on prohibited software and extensions</a></p>
   <div class="actions">
+    <div id="choose" hidden>
+      <label for="linki">Address of your Linki</label>
+      <p id="hint">Copy it from the address bar while Linki is open, for example https://linki.example.com. Chrome then asks you to allow this one address.</p>
+      <input id="linki" type="text" inputmode="url" autocomplete="off" autocapitalize="none" spellcheck="false" aria-describedby="hint problem">
+      <p id="problem" role="alert"></p>
+    </div>
     <p id="state" role="status"></p>
     <button id="on" type="button">Agree and turn on</button>
     <button id="off" type="button" class="quiet" hidden>Turn off</button>
   </div>
 </main>
-<script src="welcome.js"></script>
+<script type="module" src="welcome.js"></script>
 </body>
 </html>

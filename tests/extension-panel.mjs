@@ -1,13 +1,10 @@
 // The panel behind the extension's icon, in both editions, against every answer Linki can give. No real site is contacted.
 import assert from "node:assert/strict";
-import { createHash } from "node:crypto";
-import { cpSync, mkdtempSync, realpathSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { rmSync } from "node:fs";
 import { join } from "node:path";
-import { fileURLToPath } from "node:url";
-import { browserWith } from "./fixtures/extension-browser.mjs";
+import { ORIGIN, browserWith } from "./fixtures/extension-browser.mjs";
+import { companionExtension, idOf } from "./fixtures/extension-files.mjs";
 
-const source = name => fileURLToPath(new URL(`../${name}`, import.meta.url));
 const account = { id: "a", name: "Meridian Owner", profile: "meridian-owner", numbers_read_at: null };
 const list = { id: "one", name: "Fixture list", members: 25, account_id: "a", linked: true };
 const job = { list_id: "one", kind: "import", status: "done", read: 25, total: 25, at: "2026-01-02 09:00:00", error: null };
@@ -79,12 +76,7 @@ async function check(edition, options) {
 }
 
 await check("full", {});
-// The companion as it is packed: its own manifest with the shared panel. Chrome derives the ID of an unpacked extension from its folder.
-const folder = realpathSync(mkdtempSync(join(tmpdir(), "linki-companion-")));
-try {
-  for (const name of ["popup.html", "popup.js", "icons"]) cpSync(join(source("extension"), name), join(folder, name), { recursive: true });
-  cpSync(join(source("extension-companion"), "manifest.json"), join(folder, "manifest.json"));
-  const id = [...createHash("sha256").update(folder).digest("hex").slice(0, 32)].map(c => String.fromCharCode(97 + parseInt(c, 16))).join("");
-  await check("companion", { extension: folder, worker: false, url: `chrome-extension://${id}/popup.html` });
-} finally { rmSync(folder, { recursive: true, force: true }); }
+const companion = companionExtension(new URL(ORIGIN).host);
+try { await check("companion", { extension: companion, worker: false, url: `chrome-extension://${idOf(companion)}/popup.html` }); }
+finally { rmSync(companion, { recursive: true, force: true }); }
 console.log("PASS panel: ready, empty, running, paused, signed out, no answer, keyboard, contrast, both editions");

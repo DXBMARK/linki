@@ -1,9 +1,10 @@
 // The panel behind the extension's icon. It shows what Linki's server says and opens the right page of Linki.
 // It reads nothing on LinkedIn, starts nothing by itself and keeps nothing.
+import { linki } from "./address.js";
+
 const manifest = chrome.runtime.getManifest();
-const reads = Boolean(manifest.content_scripts); // the companion edition has no part that reads LinkedIn
-// The one address in the manifest that is not LinkedIn. Each ends in "/*".
-const LINKI = manifest.host_permissions.map(match => new URL(match.slice(0, -1))).find(({ hostname }) => !hostname.endsWith(".linkedin.com")).href + "leadops/linki";
+const reads = Boolean(manifest.background); // the companion edition has no part that reads LinkedIn
+const LINKI = await linki();
 const find = id => document.getElementById(id);
 const make = (tag, props = {}, ...children) => { const node = Object.assign(document.createElement(tag), props); node.append(...children); return node; };
 const when = utc => new Date(utc.replace(" ", "T") + "Z").toLocaleString("en-GB", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
@@ -72,7 +73,8 @@ async function start() {
   find("open").addEventListener("click", home);
   find("privacy").hidden = !reads; // the companion reads nothing, so it has no such page
   find("privacy").addEventListener("click", () => { chrome.runtime.openOptionsPage(); window.close(); });
-  if (reads && (await chrome.storage.local.get("agreed")).agreed !== true) {
+  find("open").hidden = !LINKI;
+  if (reads && (!LINKI || (await chrome.storage.local.get("agreed")).agreed !== new URL(LINKI).hostname)) {
     state("Off", "warn");
     return message("The extension is off", "See what it reads and where it goes, then decide.", "Read and decide", () => { chrome.runtime.openOptionsPage(); window.close(); });
   }

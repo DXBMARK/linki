@@ -74,7 +74,7 @@ try {
     // Nothing is read for an account whose profile nobody confirmed.
     assert.equal((await call(`/lists/${listId}/browser-jobs`, { kind: "import", url: LIST, account_id: "owner" })).status, 409);
     await page.goto(`${base}/setup`);
-    await page.getByText(/Version \d+\.\d+\.\d+ is running/).waitFor();
+    await page.locator("[data-extension-state=current]").waitFor();
     await page.getByRole("button", { name: "See who is signed in" }).click();
     await page.getByRole("button", { name: "Yes, link this profile" }).waitFor({ timeout: 40_000 });
     assert.equal(db.prepare("SELECT li_profile p FROM accounts").get().p, null, "nothing is stored before the operator confirms");

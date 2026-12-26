@@ -141,7 +141,8 @@ function ReadinessNote({ extension, onAsk, linked }: { extension: ReturnType<typ
   return (
     <div role="status" className="bg-warning/10 border border-warning/40 rounded-lg p-3 mb-4 text-xs space-y-1.5">
       <p>{extension === null ? "The Linki extension is not running in this browser."
-        : !extension.current ? "The Linki extension in this browser is too old."
+        : extension.twice ? "Two Linki extensions answer in this browser. Remove the older one."
+        : !extension.current ? "The Linki extension in this browser has to be updated."
           : "No LinkedIn profile has been confirmed for this account yet."}</p>
       <p><Link href="/setup" className="link link-primary">Open Setup</Link> to fix this{extension === null && <>, or <button type="button" className="link" onClick={onAsk}>reload this page</button> after switching it on. This step opens again</>}.</p>
     </div>

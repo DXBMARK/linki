@@ -2,6 +2,8 @@
 // Sign-in, contract choice and any LinkedIn security check stay with the person at the browser.
 // Every read starts and ends by looking at whose profile is signed in; Linki keeps nothing that was read in between
 // unless both looks show the account it was asked for.
+import { agreed, linki, watchLinki } from "./address.js";
+
 const PER_PAGE = 25;
 const CHECK_EVERY = 10;
 const PAGE_GAP_MS = 5_000;
@@ -13,20 +15,19 @@ const OWN_PROFILE = "https://www.linkedin.com/in/me/";
 const LIST_URL = /^https:\/\/www\.linkedin\.com\/sales\/lists\/people\/\d{5,25}$/;
 const ID = /^[\w-]{8,64}$/;
 // Linki's own address, with or without anything after it: the dashboard has no slash at the end.
-const LINKI = chrome.runtime.getManifest().content_scripts[0].matches.filter(match => match.endsWith("/*")).map(match => match.slice(0, -2));
-const isLinki = url => { const { origin, pathname } = new URL(url); return LINKI.some(page => origin + pathname === page || (origin + pathname).startsWith(page + "/")); };
+const isLinki = (url, page) => { const { origin, pathname } = new URL(url); return page !== null && (origin + pathname === page || (origin + pathname).startsWith(page + "/")); };
 const pause = ms => new Promise(resolve => setTimeout(resolve, ms));
 const WORK = { identify, list: readList, stats: readStats };
 let busy = false;
 
 // Nothing is read before the person has seen what is read and where it goes, and has agreed.
-const agreed = async () => (await chrome.storage.local.get("agreed")).agreed === true;
 const askToAgree = () => chrome.runtime.openOptionsPage().catch(() => {}); // without an open window the next request asks again
-chrome.runtime.onInstalled.addListener(async () => { if (!await agreed()) await askToAgree(); });
+chrome.runtime.onInstalled.addListener(async () => { await watchLinki(); if (!await agreed()) await askToAgree(); });
+chrome.runtime.onStartup.addListener(watchLinki);
 
 chrome.runtime.onConnect.addListener(port => {
   const { id, tab, frameId, url } = port.sender ?? {};
-  if (id !== chrome.runtime.id || !tab?.id || frameId !== 0 || !url || !isLinki(url)) return port.disconnect();
+  if (id !== chrome.runtime.id || !tab?.id || frameId !== 0 || !url) return port.disconnect();
   let started = false, connected = true, answer = null, seq = 0;
   port.onDisconnect.addListener(() => { connected = false; answer?.(null); });
   const send = message => { if (connected) port.postMessage(message); };
@@ -57,6 +58,7 @@ chrome.runtime.onConnect.addListener(port => {
     if (request?.type === "answer") return answer?.(request);
     if (request?.type !== "start" || started) return;
     started = true;
+    if (!isLinki(url, await linki())) return port.disconnect();
     const work = Object.hasOwn(WORK, request.op) ? WORK[request.op] : null;
     if (!work || !ID.test(request.id)) return send({ type: "done", error: "This version of the Linki extension does not know this step." });
     if (!await agreed()) {

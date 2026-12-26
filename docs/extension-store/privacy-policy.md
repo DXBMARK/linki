@@ -3,7 +3,7 @@
 > Draft for DXBMARK to complete and publish. The items in **[square brackets]** need an answer from the publisher.
 > The published address goes into the Privacy practices tab of the Chrome Web Store.
 
-Applies to version 1.4.0 and later. Published by **[legal name and address of the publisher]**. Last updated **[date]**.
+Applies to version 1.5.0 and later. Published by **[legal name and address of the publisher]**. Last updated **[date]**.
 
 ## What the extension does
 The extension lets a member of an organisation bring a LinkedIn Sales Navigator lead list, and the numbers of their own LinkedIn account, into that organisation's Linki. It works only after the person has agreed on the extension's own page, and only when they start a read in Linki.
@@ -18,7 +18,7 @@ The extension lets a member of an organisation bring a LinkedIn Sales Navigator 
 It does not read passwords, cookies, messages, browsing history or any page other than those above.
 
 ## Where the data goes
-The data is handed to the organisation's Linki page in the same browser, over an encrypted connection, at the address shown on the extension's page. The extension sends it nowhere else. Its panel asks the same Linki address for the names of your lists and accounts and the state of the latest jobs, shows them, and keeps none of it. The extension keeps one thing in the browser: whether the person agreed.
+The data is handed to the organisation's Linki page in the same browser, over an encrypted connection, at the address shown on the extension's page. The extension sends it nowhere else. Its panel asks the same Linki address for the names of your lists and accounts and the state of the latest jobs, shows them, and keeps none of it. The extension keeps two things in the browser: whether the person agreed, and the address of their Linki.
 
 Hosting providers used by the organisation's Linki: **[name each provider and country]**.
 

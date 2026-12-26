@@ -2,6 +2,7 @@
 // usage: node tests/customer-install.mjs IMAGE [OLDER_IMAGE]      Needs Docker. Everything it makes has its own name and is removed again.
 import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
+import { createHash } from "node:crypto";
 import { cpSync, mkdtempSync, readFileSync, readdirSync, renameSync, rmSync, statSync } from "node:fs";
 import { createServer } from "node:net";
 import { tmpdir } from "node:os";
@@ -74,6 +75,9 @@ try {
   assert.ok(!kit("install", site, image).ok, "it does not install over itself"); renameSync(join(dir, ".env"), join(dir, "aside")); const lost = kit("install", site, image); assert.ok(!lost.ok); assert.match(lost.text, /already data of a Linki/); renameSync(join(dir, "aside"), join(dir, ".env"));
   const broken = kit("upgrade", "linki-no-such-image:1"); assert.ok(!broken.ok); assert.match(broken.text, /old one is back/); assert.deepEqual(await kept(), ["Kept list"]); pass("a version that does not start is taken back by itself");
   const up = kit("upgrade", image); assert.ok(up.ok, up.text); assert.equal(await desk.inside(), true); assert.deepEqual(await kept(), ["Kept list"]);
+  // The extension comes with the installation. This one has a test address without HTTPS, so it hands out the version that asks for the address.
+  assert.equal((await new Browser().go("/api/extension/download")).status, 401); const offer = await (await desk.go("/api/extension")).json(), packed = await desk.go("/api/extension/download"), zip = Buffer.from(await packed.arrayBuffer());
+  assert.deepEqual([offer.host, packed.status, packed.headers.get("content-disposition"), createHash("sha256").update(zip).digest("hex")], [null, 200, `attachment; filename="linki-extension-${offer.latest}.zip"`, offer.sha256]); assert.ok(!zip.includes("dxbmark.com"), "no address of ours travels"); pass("the browser extension is handed out to signed-in people");
   assert.equal(inside("console.log(JSON.stringify(d.prepare('SELECT email, role FROM users').all()))"), JSON.stringify([{ email: owner.toLowerCase(), role: "owner" }])); pass("an upgrade keeps the customer's data and brings no account back");
 
   const saved = readdirSync(join(dir, "backups")).filter(f => f.endsWith(".tar.gz")).sort(); assert.ok(saved.length >= 2); const copy = `${project}_copy`;
