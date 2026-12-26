@@ -25,7 +25,7 @@ class Browser {
   async go(path, init = {}) {
     // The server closes a connection when it starts again, so none is kept.
     const res = await fetch(base + path, { redirect: "manual", ...init, headers: { connection: "close", cookie: [...this.jar].map(c => c.join("=")).join("; "), ...init.headers } });
-    for (const line of res.headers.getSetCookie()) { const [, name, value] = /^([^=]+)=([^;]*)/.exec(line); if (value && !/Max-Age=0|1970/i.test(line)) this.jar.set(name, value); else this.jar.delete(name); }
+    for (const line of res.headers.getSetCookie()) { const [, name, value] = /^([^=]+)=([^;]*)/.exec(line); if (value && !/;\s*(Max-Age=0|Expires=[^;]*1970)/i.test(line)) this.jar.set(name, value); else this.jar.delete(name); }
     return res;
   }
   json = (path, method, body) => this.go(path, { method, headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
