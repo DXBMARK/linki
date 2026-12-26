@@ -117,6 +117,7 @@ export default function CompaniesPage({ initialCompanies }: { initialCompanies: 
             <p className="text-base-content/70 text-sm mt-0.5">Organisations associated with your contacts</p>
           </div>
           <button
+            data-tour="companies-new"
             className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-sm font-medium bg-primary text-primary-content hover:bg-primary/90 transition-colors"
             onClick={openCreate}
           >
@@ -134,11 +135,11 @@ export default function CompaniesPage({ initialCompanies }: { initialCompanies: 
         </div>
 
         {filtered.length === 0 ? (
-          <div className="text-center py-16 text-base-content/70 text-sm">
+          <div data-tour="companies-table" className="text-center py-16 text-base-content/70 text-sm">
             {search ? "No companies match your search." : "No companies yet."}
           </div>
         ) : (
-          <div className="overflow-x-auto rounded-lg border border-base-300/50">
+          <div data-tour="companies-table" className="overflow-x-auto rounded-lg border border-base-300/50">
             <table className="table w-full text-sm">
               <thead>
                 <tr className="border-base-300/50 text-base-content/70 text-xs uppercase tracking-wide">

@@ -1,6 +1,7 @@
 import { ReactNode, useEffect } from "react";
 import { useRouter } from "next/router";
 import { useServerMode } from "@/lib/use-linkedin-automation";
+import Footer from "./Footer";
 import Sidebar from "./Sidebar";
 import TourGate from "@/components/onboarding/TourGate";
 
@@ -30,7 +31,10 @@ export default function Layout({ children }: { children: ReactNode }) {
       {/* The tours describe campaigns and Apollo, which the pilot does not have. */}
       {mode && !pilot && <TourGate />}
       <Sidebar />
-      <main className="ml-13 lg:ml-52 flex-1 min-w-0 p-6 overflow-y-auto">{children}</main>
+      <main className="ml-13 lg:ml-52 flex-1 min-w-0 flex flex-col overflow-y-auto">
+        <div className="flex-[1_0_auto] min-w-0 p-6">{children}</div>
+        <div className="px-6"><Footer /></div>
+      </main>
     </div>
   );
 }

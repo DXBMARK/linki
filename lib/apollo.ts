@@ -1,7 +1,51 @@
 import type Database from "better-sqlite3";
 import { randomUUID } from "crypto";
+import { companyDomain } from "@/lib/company-domain";
 
 const APOLLO_BASE = "https://api.apollo.io/api/v1";
+
+/** Why Apollo gave no answer. None of these means that a person is not in Apollo. */
+export type ApolloProblem = "key" | "permission" | "limit" | "credits" | "refused" | "unavailable";
+const PROBLEM_WORDS: Record<ApolloProblem, string> = {
+  key: "Apollo refused the API key. Check it under Settings, Integrations.",
+  permission: "This Apollo key is not allowed to do this. Create a master key in Apollo and save it under Settings, Integrations.",
+  limit: "Apollo's request limit is reached. Try again later.",
+  credits: "Your Apollo account has no credits left for this.",
+  refused: "Apollo did not accept this request.",
+  unavailable: "Apollo could not be reached. Try again later.",
+};
+export class ApolloError extends Error {
+  readonly problem: ApolloProblem;
+  constructor(problem: ApolloProblem) { super(PROBLEM_WORDS[problem]); this.name = "ApolloError"; this.problem = problem; }
+  /** The next request would fail in the same way. */
+  get final() { return this.problem !== "refused"; }
+}
+
+/** One request to Apollo. Anything but a usable answer is an ApolloError. */
+async function apolloRequest(path: string, apiKey: string, body?: unknown): Promise<unknown> {
+  let res: Response;
+  try {
+    res = await fetch(`${APOLLO_BASE}${path}`, {
+      method: body === undefined && !path.startsWith("/people/match") ? "GET" : "POST",
+      headers: { Accept: "application/json", "Content-Type": "application/json", "x-api-key": apiKey },
+      ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+      signal: AbortSignal.timeout(20_000),
+    });
+  } catch { throw new ApolloError("unavailable"); }
+  if (res.ok) { try { return await res.json(); } catch { throw new ApolloError("unavailable"); } }
+  const said = await res.text().catch(() => "");
+  if (res.status === 402 || /insufficient[_ ]credits|out of credits|not enough credits/i.test(said)) throw new ApolloError("credits");
+  if (res.status === 401) throw new ApolloError("key");
+  if (res.status === 403) throw new ApolloError("permission");
+  if (res.status === 429) throw new ApolloError("limit");
+  throw new ApolloError(res.status >= 500 ? "unavailable" : "refused");
+}
+
+/** Asks Apollo whether it knows this key. It costs no credits. Returns nothing, or throws an ApolloError. */
+export async function checkApolloKey(apiKey: string): Promise<void> {
+  const answer = await apolloRequest("/auth/health", apiKey) as { is_logged_in?: unknown } | null;
+  if (answer?.is_logged_in !== true) throw new ApolloError("key");
+}
 
 export interface ApolloMatchResult {
   apollo_id: string;
@@ -37,20 +81,20 @@ export interface ApolloMatchResult {
   } | null;
 }
 
+/** Keeps what Apollo last said about the saved key, so that the screen shows a refused key as refused. */
+export function rememberApolloCheck(db: Database.Database, problem: string | null): void {
+  db.prepare("UPDATE integrations SET problem = ?, checked_at = CASE WHEN ? IS NULL THEN datetime('now') ELSE checked_at END WHERE key = 'apollo'").run(problem, problem);
+}
+
+/** The person behind a LinkedIn address, or null when Apollo answered and does not know them. Throws an ApolloError otherwise. */
 export async function matchPerson(
   linkedinUrl: string,
   apiKey: string
 ): Promise<ApolloMatchResult | null> {
-  const res = await fetch(`${APOLLO_BASE}/people/match`, {
-    method: "POST",
-    headers: { "Content-Type": "application/json", "X-Api-Key": apiKey },
-    body: JSON.stringify({ linkedin_url: linkedinUrl, reveal_personal_emails: false }),
-  });
-
-  if (!res.ok) return null;
-
-  const data = await res.json();
-  const p = data.person;
+  // Apollo documents these as query parameters, not as a body.
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any -- Apollo's own record, read field by field below
+  const data = await apolloRequest(`/people/match?${new URLSearchParams({ linkedin_url: linkedinUrl, reveal_personal_emails: "false" })}`, apiKey) as { person?: any } | null;
+  const p = data?.person;
   if (!p || !p.id) return null;
 
   const org = p.organization ?? null;
@@ -117,11 +161,7 @@ export interface ApolloList {
 
 /** GET /v1/labels — Apollo's saved lists. Requires a Master API key. Filtered to person (contact) lists. */
 export async function listApolloLists(apiKey: string): Promise<ApolloList[]> {
-  const res = await fetch(`${APOLLO_BASE}/labels`, {
-    headers: { "X-Api-Key": apiKey },
-  });
-  if (!res.ok) throw new Error(`Apollo /labels failed: ${res.status}`);
-  const data = await res.json();
+  const data = await apolloRequest("/labels", apiKey);
   return (Array.isArray(data) ? data : [])
     .filter((l: Record<string, unknown>) => l.modality === "contacts")
     .map((l: Record<string, unknown>) => ({
@@ -170,13 +210,9 @@ export async function searchContactsByLabel(
   page: number,
   perPage = 100
 ): Promise<ApolloListPage> {
-  const res = await fetch(`${APOLLO_BASE}/contacts/search`, {
-    method: "POST",
-    headers: { "Content-Type": "application/json", "X-Api-Key": apiKey },
-    body: JSON.stringify({ contact_label_ids: [labelId], page, per_page: perPage }),
-  });
-  if (!res.ok) throw new Error(`Apollo /contacts/search failed: ${res.status}`);
-  const data = await res.json();
+  const data = await apolloRequest("/contacts/search", apiKey, { contact_label_ids: [labelId], page, per_page: perPage }) as {
+    contacts?: Record<string, unknown>[]; pagination?: { page?: number; total_pages?: number; total_entries?: number };
+  };
 
   const contacts: ApolloListContact[] = (data.contacts ?? []).map((c: Record<string, unknown>) => {
     const org = c.organization as Record<string, unknown> | null;
@@ -242,8 +278,8 @@ export function upsertCompanyFromOrg(
     estimated_num_employees?: number | null;
   }
 ): string | null {
-  if (!org.domain) return null;
-  const domain = org.domain.replace(/^www\./, "").toLowerCase();
+  const domain = companyDomain(org.domain);
+  if (!domain) return null;
 
   const existing = db.prepare("SELECT id FROM companies WHERE domain = ?").get(domain) as
     | { id: string }
@@ -323,7 +359,10 @@ export function applyApolloMatchResult(
   result: ApolloMatchResult
 ): void {
   const companyId = result.organization ? upsertCompanyFromOrg(db, result.organization) : null;
-  const apolloLinkedinUrl = result.linkedin_url?.includes("/in/") ? result.linkedin_url : null;
+  // Apollo's address replaces a Sales Navigator link, never a profile address, and never one another contact already has.
+  const apolloLinkedinUrl = result.linkedin_url?.includes("/in/")
+    && !db.prepare("SELECT 1 FROM targets WHERE (linkedin_url = ? AND id != ?) OR (id = ? AND linkedin_url LIKE '%/in/%')").get(result.linkedin_url, targetId, targetId)
+    ? result.linkedin_url : null;
 
   db.prepare(`
     UPDATE targets SET

@@ -3,6 +3,8 @@ import bcrypt from "bcryptjs";
 import { getDb } from "@/lib/db";
 import { randomUUID } from "crypto";
 import { isRateLimited } from "@/lib/rate-limit";
+import { accountEmail, isAccountLink, redeemAccountLink } from "@/lib/accounts";
+import { NEW_PASSWORD_LENGTH } from "@/lib/account-roles";
 
 export default async function handler(req: NextApiRequest, res: NextApiResponse) {
   if (req.method !== "POST") return res.status(405).end();
@@ -12,23 +14,26 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     return res.status(429).json({ error: "Too many attempts. Try again later." });
   }
 
-  const { email, password, inviteCode } = req.body as {
-    email?: string;
-    password?: string;
-    inviteCode?: string;
-  };
-
-  if (!email || !password || !inviteCode) {
+  const { password, inviteCode } = (req.body ?? {}) as { password?: unknown; inviteCode?: unknown };
+  const email = accountEmail(req.body?.email);
+  if (!email || typeof password !== "string" || !password || typeof inviteCode !== "string" || !inviteCode) {
     return res.status(400).json({ error: "Email, password, and invite code are required." });
+  }
+  if (email.length > 254 || !/^[^\s@]+@[^\s@]+$/.test(email)) return res.status(400).json({ error: "Enter a full email address." });
+
+  // A one-time setup link, made on the server with scripts/account-link.mjs.
+  const links = getDb();
+  if (isAccountLink(links, inviteCode)) {
+    if (password.length < NEW_PASSWORD_LENGTH) return res.status(400).json({ error: `Use at least ${NEW_PASSWORD_LENGTH} characters.` });
+    const result = redeemAccountLink(links, inviteCode, email, await bcrypt.hash(password, 12));
+    if (result === "taken") return res.status(409).json({ error: "This address already has another kind of account here. Use a different one." });
+    if (result === "expired") return res.status(403).json({ error: "This link was already used or has expired. Ask for a new one." });
+    return res.status(201).json({ ok: true, result });
   }
 
   const authPassword = process.env.AUTH_PASSWORD;
-  if (!authPassword) {
-    return res.status(500).json({ error: "AUTH_PASSWORD is not configured on this server." });
-  }
-
-  if (inviteCode !== authPassword) {
-    return res.status(403).json({ error: "Invalid invite code." });
+  if (!authPassword || inviteCode !== authPassword) {
+    return res.status(403).json({ error: "This code is not valid. A setup link works once and for 24 hours." });
   }
 
   if (password.length < 8) {
@@ -36,7 +41,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   }
 
   const db = getDb();
-  const existing = db.prepare("SELECT id FROM users WHERE email = ?").get(email);
+  const existing = db.prepare("SELECT id FROM users WHERE lower(email) = ?").get(email);
   if (existing) {
     return res.status(409).json({ error: "An account with this email already exists." });
   }

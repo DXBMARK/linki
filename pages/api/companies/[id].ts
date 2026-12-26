@@ -1,5 +1,6 @@
 import type { NextApiRequest, NextApiResponse } from "next";
 import { getDb } from "@/lib/db";
+import { companyDomain } from "@/lib/company-domain";
 
 export default function handler(req: NextApiRequest, res: NextApiResponse) {
   const db = getDb();
@@ -15,7 +16,12 @@ export default function handler(req: NextApiRequest, res: NextApiResponse) {
   }
 
   if (req.method === "PUT") {
-    const { name, domain, industry, location, linkedin_url, website, notes } = req.body;
+    const { name, industry, location, linkedin_url, website, notes } = req.body;
+    // A domain is what recognises the company later, so it is kept in one form or not at all.
+    const domain = companyDomain(req.body.domain);
+    if (typeof req.body.domain === "string" && req.body.domain.trim() && !domain) return res.status(400).json({ error: "Enter the domain like this: acme.com" });
+    const same = domain ? db.prepare("SELECT name FROM companies WHERE lower(replace(domain, 'www.', '')) = ? AND id <> ?").get(domain, id) as { name: string } | undefined : undefined;
+    if (same) return res.status(409).json({ error: `${same.name} already has the domain ${domain}.` });
     db.prepare(`
       UPDATE companies SET
         name = COALESCE(?, name),

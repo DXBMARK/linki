@@ -15,7 +15,7 @@ import { sendEmail } from "@/lib/email/sender";
 import { shouldSyncEmailInbox, syncEmailInbox } from "@/lib/email/inbox";
 import { keepSent } from "@/lib/email/sent";
 import { enrichProfile } from "@/lib/linkedin/enrich";
-import { matchPerson } from "@/lib/apollo";
+import { ApolloError, matchPerson, applyApolloMatchResult } from "@/lib/apollo";
 import { premium } from "@/lib/premium";
 import { decryptSecret } from "@/lib/crypto";
 
@@ -202,7 +202,6 @@ interface Target {
   salutation: string | null;
 }
 
-interface Template { id: string; body: string; }
 
 // ─── helpers ────────────────────────────────────────────────────────────────
 
@@ -354,6 +353,14 @@ async function getLinkedinUrl(db: ReturnType<typeof getDb>, target: Target, acco
   return resolveLinkedinUrl(db, target, accountId);
 }
 
+/** The text of a step for one person: one of its templates at random, or what was written in the step itself. */
+function stepText(db: ReturnType<typeof getDb>, step: { id: string; template_id?: string | null }, own: string | null | undefined, person: Parameters<typeof renderTemplate>[1]): string {
+  const pool = db.prepare("SELECT t.body FROM workflow_step_templates s JOIN templates t ON t.id = s.template_id WHERE s.step_id = ?").all(step.id) as { body: string }[];
+  const chosen = pool.length ? pool[Math.floor(Math.random() * pool.length)]
+    : step.template_id ? db.prepare("SELECT body FROM templates WHERE id = ?").get(step.template_id) as { body: string } | undefined : undefined;
+  return (chosen && renderTemplate(chosen.body, person)) || renderTemplate(own ?? "", person);
+}
+
 // ─── pre-action enrichment ───────────────────────────────────────────────────
 
 async function ensureSalesNavEnriched(db: ReturnType<typeof getDb>, target: Target, accountId: string): Promise<void> {
@@ -388,84 +395,11 @@ async function ensureApolloEnriched(db: ReturnType<typeof getDb>, target: Target
       return;
     }
 
-    let companyId: string | null = null;
-    if (result.organization?.domain) {
-      const domain = result.organization.domain.replace(/^www\./, "").toLowerCase();
-      const existing = db.prepare("SELECT id FROM companies WHERE domain = ?").get(domain) as { id: string } | undefined;
-      const org = result.organization;
-      if (existing) {
-        companyId = existing.id;
-        db.prepare(`
-          UPDATE companies SET
-            industry = COALESCE(industry, ?), location = COALESCE(location, ?),
-            linkedin_url = COALESCE(linkedin_url, ?), website = COALESCE(website, ?),
-            founded_year = COALESCE(founded_year, ?), logo_url = COALESCE(logo_url, ?),
-            phone = COALESCE(phone, ?), annual_revenue = COALESCE(annual_revenue, ?),
-            technology_names = COALESCE(technology_names, ?), keywords = COALESCE(keywords, ?),
-            city = COALESCE(city, ?), country = COALESCE(country, ?),
-            description = COALESCE(description, ?), employee_count = COALESCE(employee_count, ?)
-          WHERE id = ?
-        `).run(
-          org.industry ?? null, org.location ?? null, org.linkedin_url ?? null,
-          org.website_url ?? null, org.founded_year ?? null, org.logo_url ?? null,
-          org.phone ?? null, org.annual_revenue_printed ?? null,
-          org.technology_names ? JSON.stringify(org.technology_names) : null,
-          org.keywords ? JSON.stringify(org.keywords) : null,
-          org.city ?? null, org.country ?? null,
-          org.short_description ?? null, org.estimated_num_employees ?? null,
-          existing.id
-        );
-      } else {
-        companyId = randomUUID();
-        db.prepare(`
-          INSERT INTO companies (id, name, domain, industry, location, linkedin_url, website, founded_year, logo_url, phone, annual_revenue, technology_names, keywords, city, country, description, employee_count)
-          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-        `).run(
-          companyId, org.name ?? "", domain,
-          org.industry ?? null, org.location ?? null, org.linkedin_url ?? null,
-          org.website_url ?? null, org.founded_year ?? null, org.logo_url ?? null,
-          org.phone ?? null, org.annual_revenue_printed ?? null,
-          org.technology_names ? JSON.stringify(org.technology_names) : null,
-          org.keywords ? JSON.stringify(org.keywords) : null,
-          org.city ?? null, org.country ?? null,
-          org.short_description ?? null, org.estimated_num_employees ?? null
-        );
-      }
-    }
-
-    db.prepare(`
-      UPDATE targets SET
-        apollo_id = ?, seniority = ?, apollo_functions = ?, apollo_departments = ?,
-        email = COALESCE(email, ?), email_status = COALESCE(email_status, ?),
-        email_domain_catchall = ?,
-        city = COALESCE(city, ?), country = COALESCE(country, ?),
-        time_zone = COALESCE(time_zone, ?),
-        headline = COALESCE(headline, ?),
-        positions_json = COALESCE(positions_json, ?),
-        company_id = COALESCE(company_id, ?),
-        linkedin_url = COALESCE(linkedin_url, ?),
-        apollo_enriched_at = datetime('now')
-      WHERE id = ?
-    `).run(
-      result.apollo_id,
-      result.seniority ?? null,
-      result.functions ? JSON.stringify(result.functions) : null,
-      result.departments ? JSON.stringify(result.departments) : null,
-      result.email ?? null,
-      result.email_status ?? null,
-      result.email_domain_catchall ? 1 : 0,
-      result.city ?? null,
-      result.country ?? null,
-      result.time_zone ?? null,
-      result.headline ?? null,
-      result.positions_json ?? null,
-      companyId,
-      result.linkedin_url ?? null,
-      target.id
-    );
+    applyApolloMatchResult(db, target.id, result);
     console.log(`[runner] Apollo enriched ${target.full_name ?? target.id} — email: ${result.email ?? "not found"}`);
   } catch (e) {
-    console.warn(`[runner] Apollo enrichment failed for ${target.full_name ?? target.id}:`, e instanceof Error ? e.message : e);
+    // Not marked as looked up: Apollo gave no answer about this person.
+    log(db, runId, target.id, "warn", `Apollo look-up failed: ${e instanceof ApolloError ? e.message : "unexpected answer"}`);
   }
 }
 
@@ -631,16 +565,7 @@ async function executeStep(
         });
         messageText = result.body;
       } else {
-        const multiTemplateIds = (db.prepare("SELECT template_id FROM workflow_step_templates WHERE step_id = ?").all(step.id) as Array<{ template_id: string }>).map(r => r.template_id);
-        if (multiTemplateIds.length > 0) {
-          const randomId = multiTemplateIds[Math.floor(Math.random() * multiTemplateIds.length)];
-          const tmpl = db.prepare("SELECT * FROM templates WHERE id = ?").get(randomId) as Template | undefined;
-          if (tmpl) messageText = renderTemplate(tmpl.body, freshTarget);
-        } else if (step.template_id) {
-          const tmpl = db.prepare("SELECT * FROM templates WHERE id = ?").get(step.template_id) as Template | undefined;
-          if (tmpl) messageText = renderTemplate(tmpl.body, freshTarget);
-        }
-        if (!messageText && step.message_body) messageText = renderTemplate(step.message_body, freshTarget);
+        messageText = stepText(db, step, step.message_body, freshTarget);
       }
       if (!messageText) {
         log(db, runId, target.id, "warn", `No message body for message step — skipping ${name}`);
@@ -742,16 +667,7 @@ async function executeStep(
         inmailBody = result.body;
         inmailSubject = result.subject;
       } else {
-        const multiTemplateIds = (db.prepare("SELECT template_id FROM workflow_step_templates WHERE step_id = ?").all(step.id) as Array<{ template_id: string }>).map(r => r.template_id);
-        if (multiTemplateIds.length > 0) {
-          const randomId = multiTemplateIds[Math.floor(Math.random() * multiTemplateIds.length)];
-          const tmpl = db.prepare("SELECT * FROM templates WHERE id = ?").get(randomId) as Template | undefined;
-          if (tmpl) inmailBody = renderTemplate(tmpl.body, freshTarget);
-        } else if (step.template_id) {
-          const tmpl = db.prepare("SELECT * FROM templates WHERE id = ?").get(step.template_id) as Template | undefined;
-          if (tmpl) inmailBody = renderTemplate(tmpl.body, freshTarget);
-        }
-        if (!inmailBody && step.message_body) inmailBody = renderTemplate(step.message_body, freshTarget);
+        inmailBody = stepText(db, step, step.message_body, freshTarget);
         inmailSubject = renderTemplate(step.email_subject ?? "", freshTarget).trim();
       }
       if (!inmailBody) {
@@ -868,7 +784,7 @@ async function executeStep(
         }
       } else {
         emailSubject = renderTemplate(step.email_subject ?? "", freshTarget);
-        emailBody = renderTemplate(step.email_body ?? "", freshTarget);
+        emailBody = stepText(db, step, step.email_body, freshTarget);
       }
 
       if (!emailBody) {

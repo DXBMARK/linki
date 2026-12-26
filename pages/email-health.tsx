@@ -124,7 +124,7 @@ export default function EmailHealth() {
         </div>
 
         {/* Per-account table */}
-        <div className="bg-base-200 rounded-xl border border-base-300/50 mb-8 overflow-hidden">
+        <div data-tour="email-health-table" className="bg-base-200 rounded-xl border border-base-300/50 mb-8 overflow-hidden">
           <div className="px-5 py-3 border-b border-base-300/40 flex items-center gap-2">
             <RiMailLine size={14} className="text-base-content/70" />
             <span className="text-sm font-medium text-base-content">Accounts — last 7 days</span>
@@ -143,7 +143,7 @@ export default function EmailHealth() {
                       {dayLabel(d)}
                     </th>
                   ))}
-                  <th className="text-right px-5 py-2.5 text-xs font-medium text-base-content/70 whitespace-nowrap">Limit today</th>
+                  <th data-tour="email-health-limit" className="text-right px-5 py-2.5 text-xs font-medium text-base-content/70 whitespace-nowrap">Limit today</th>
                 </tr>
               </thead>
               <tbody>
@@ -154,7 +154,7 @@ export default function EmailHealth() {
                       <td className="px-5 py-3">
                         <div className="font-medium text-base-content/90 text-xs">{a.name}</div>
                         <div className="text-base-content/70 text-xs mt-0.5">{a.from_email}</div>
-                        {a.ramp_start_date && (
+                        {!!a.ramp_up_enabled && a.ramp_start_date && (
                           <div className="text-base-content/70 text-[11px] mt-0.5">
                             Ramp from {dayLabel(a.ramp_start_date.slice(0, 10))}
                           </div>
@@ -184,7 +184,7 @@ export default function EmailHealth() {
                       ))}
                       <td className="px-5 py-3 text-right text-xs text-base-content/70">
                         {a.effective_limit_today}
-                        {a.ramp_up_enabled && a.ramp_start_date && a.effective_limit_today < a.daily_email_limit && (
+                        {!!a.ramp_up_enabled && a.ramp_start_date && a.effective_limit_today < a.daily_email_limit && (
                           <span className="ml-1 text-base-content/70">(ramp)</span>
                         )}
                       </td>
@@ -240,7 +240,7 @@ export default function EmailHealth() {
           {/* Guard trips */}
           <div className="bg-base-200 rounded-xl border border-base-300/50 overflow-hidden">
             <div className="px-5 py-3 border-b border-base-300/40">
-              <span className="text-sm font-medium text-base-content">Limit guard trips</span>
+              <span data-tour="email-health-guard" className="text-sm font-medium text-base-content">Limit guard trips</span>
               <span className="ml-2 text-xs text-base-content/70">today</span>
             </div>
             <div className="divide-y divide-base-300/20 max-h-96 overflow-y-auto">

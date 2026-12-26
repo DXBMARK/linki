@@ -141,7 +141,7 @@ try {
     }
     run("INSERT INTO workflows (id, name) VALUES ('wf', 'Demo campaign')");
     // Nothing listens at this address, so nothing can leave.
-    if (!pilot) run("INSERT INTO email_accounts (id, name, from_email, smtp_host, smtp_port, imap_host, imap_port, username, password, is_verified) VALUES ('mail', 'Demo mailbox', 'sender@fixture.example', '127.0.0.1', 1, '127.0.0.1', 1, 'x', 'x', 1)");
+    if (!pilot) run("INSERT INTO email_accounts (id, name, from_email, smtp_host, smtp_port, imap_host, imap_port, username, password, is_verified, ramp_up_enabled) VALUES ('mail', 'Demo mailbox', 'sender@fixture.example', '127.0.0.1', 1, '127.0.0.1', 1, 'x', 'x', 1, 0)");
     // The guided tours open by themselves once. One is looked at below, the others have been seen.
     if (!pilot) for (const tour of ["dashboard", "lists", "contacts", "companies", "inbox", "settings"]) run("INSERT INTO app_settings (key, value) VALUES (?, '1')", `tour_seen_${tour}`);
     for (const [i, [status, error]] of [["done", null], ["paused", "The browser stopped before the list was finished. Continue to read the rest."]].entries())
@@ -155,7 +155,7 @@ try {
     assert.equal(await page.locator(".driver-popover").count(), 0, "the guided tour ends");
   }
   for (const [name, path] of [["dashboard", "/"], ["lists", "/lists"], ["list", "/lists/list"], ["contacts", "/contacts"], ["contact", "/contacts/t4"], ["companies", "/companies"], ["company", "/companies/co"], ["campaigns", "/workflows"], ["inbox", "/inbox"],
-    ["email-health", "/email-health"], ["setup", "/setup"], ["settings-linkedin", "/settings?tab=linkedin"], ["settings-email", "/settings?tab=email"], ["settings-templates", "/settings?tab=templates"], ["settings-integrations", "/settings?tab=integrations"], ["settings-general", "/settings?tab=general"],
+    ["email-health", "/email-health"], ["setup", "/setup"], ["settings-linkedin", "/settings?tab=linkedin"], ["settings-email", "/settings?tab=email"], ["settings-templates", "/settings?tab=templates"], ["settings-integrations", "/settings?tab=integrations"], ["settings-general", "/settings?tab=general"], ["guides", "/guides"],
     ["dialer", "/dialer"], ["dialer-scripts", "/dialer/scripts"], ["dialer-analytics", "/dialer/analytics"], ["dialer-settings", "/dialer/settings"], ["missing", "/no-such-page"]]) {
     const answer = await page.goto(base + path); await settled();
     if (answer.status() >= 500) problems.push(`${name}: HTTP ${answer.status()}`);
@@ -163,7 +163,9 @@ try {
     if (!pilot) {
       if (await page.getByText(/pilot/i).filter({ visible: true }).count()) problems.push(`${name}: speaks of a pilot`);
       if (name === "settings-linkedin" && await page.getByRole("button", { name: /session/i }).count()) problems.push(`${name}: offers a LinkedIn session on the server`);
-      if (name === "settings-integrations") for (const text of ["Ready, needs a key", "1 mailbox ready", "Automatic LinkedIn actions"]) if (await page.getByText(text, { exact: true }).count() !== 1) problems.push(`${name}: does not say "${text}"`);
+      if (name === "settings-integrations") for (const text of ["Not connected", "1 mailbox ready", "Automatic LinkedIn actions"]) if (await page.getByText(text, { exact: true }).count() !== 1) problems.push(`${name}: does not say "${text}"`);
+      // A switch that is off is the number 0. It once stood behind the limit and made it ten times as large.
+      if (name === "email-health") { const limit = (await page.getByRole("row").filter({ hasText: "Demo mailbox" }).first().locator("td").last().innerText()).trim(); if (limit !== "50") problems.push(`${name}: the limit reads ${limit}`); }
       if (name === "setup" && !await page.getByText("1 mailbox is ready.").count()) problems.push(`${name}: does not name the mailbox`);
       continue;
     }

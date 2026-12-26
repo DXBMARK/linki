@@ -15,7 +15,8 @@ export default function TourGate() {
 
   useEffect(() => {
     if (!seen) return;
-    const page = pathToTourPage(router.pathname);
+    if (!router.isReady) return;
+    const page = pathToTourPage(router.pathname, router.query.tab);
     if (!page || seen.has(page) || startedRef.current.has(page)) return;
     // Let the page finish its own data fetch / render before spotlighting elements.
     // Guarded at fire-time (not schedule-time) so React StrictMode's dev double-effect
@@ -27,7 +28,7 @@ export default function TourGate() {
       startPageTour(page);
     }, 600);
     return () => clearTimeout(t);
-  }, [seen, router.pathname]);
+  }, [seen, router.isReady, router.pathname, router.query.tab]);
 
   return null;
 }

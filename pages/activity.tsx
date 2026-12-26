@@ -55,10 +55,10 @@ export default function ActivityPage() {
           </div>
           <div role="group" aria-label="Show" className="join">
             {([["all", "All"], ["attention", "Needs attention"]] as const).map(([value, name]) => (
-              <button key={value} type="button" aria-pressed={only === value} className={`btn btn-sm join-item ${only === value ? "btn-primary" : ""}`} onClick={() => setOnly(value)}>{name}</button>
+              <button key={value} type="button" data-tour={`activity-${value}`} aria-pressed={only === value} className={`btn btn-sm join-item ${only === value ? "btn-primary" : ""}`} onClick={() => setOnly(value)}>{name}</button>
             ))}
           </div>
-          <a className="btn btn-sm btn-outline" href={linkiPath("/api/activity?format=receipts")} download><RiDownloadLine size={14} /> Receipts without names</a>
+          <a data-tour="activity-receipts" className="btn btn-sm btn-outline" href={linkiPath("/api/activity?format=receipts")} download><RiDownloadLine size={14} /> Receipts without names</a>
         </div>
         {failed && <p role="alert" className="text-sm mb-4">The activity could not be loaded. <button type="button" className="link link-primary" onClick={() => load().catch(() => setFailed(true))}>Try again</button></p>}
         {!items && !failed && <p className="text-sm text-base-content/70"><span className="loading loading-spinner loading-xs" /> Loading…</p>}

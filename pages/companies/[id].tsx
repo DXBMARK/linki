@@ -1,5 +1,10 @@
 import Head from "next/head";
 import Link from "next/link";
+import { useRouter } from "next/router";
+import { useState } from "react";
+import { toast } from "sonner";
+import SearchPick from "@/components/ui/SearchPick";
+import { linkiFetch } from "@/lib/app-path";
 import { GetServerSideProps } from "next";
 import { getDb } from "@/lib/db";
 import {
@@ -72,6 +77,15 @@ function Field({ label, value }: { label: string; value: React.ReactNode }) {
 }
 
 export default function CompanyDetailPage({ company }: { company: Company }) {
+  const router = useRouter();
+  const [adding, setAdding] = useState(false);
+  async function link(contact: string, company_id: string | null) {
+    const res = await linkiFetch(`/api/targets/${contact}`, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ company_id }) });
+    if (!res.ok) { toast.error((await res.json().catch(() => ({}))).error ?? "The contact could not be linked"); return; }
+    await router.replace(router.asPath, undefined, { scroll: false });
+    setAdding(false);
+    toast.success(company_id ? "Contact added" : "Contact unlinked");
+  }
   return (
     <>
       <Head>
@@ -127,7 +141,7 @@ export default function CompanyDetailPage({ company }: { company: Company }) {
               </div>
             </div>
             <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md text-xs font-medium bg-base-300 text-base-content/70 shrink-0">
-              <RiUserLine size={11} /> {company.contacts.length} contacts
+              <RiUserLine size={11} /> {company.contacts.length} {company.contacts.length === 1 ? "contact" : "contacts"}
             </span>
           </div>
         </div>
@@ -154,7 +168,7 @@ export default function CompanyDetailPage({ company }: { company: Company }) {
           <div className="bg-base-200 border border-base-300/50 rounded-xl p-5 mb-4">
             <p className="text-[11px] text-base-content/70 uppercase tracking-wide mb-3">Details</p>
             <div className="grid grid-cols-2 gap-x-6 gap-y-3">
-              {company.employee_count && (
+              {!!company.employee_count && (
                 <div className="flex items-center gap-2 text-sm text-base-content/70">
                   <RiGroupLine size={13} className="text-base-content/70 shrink-0" />
                   <span>{company.employee_count.toLocaleString()} employees</span>
@@ -238,11 +252,21 @@ export default function CompanyDetailPage({ company }: { company: Company }) {
 
         {/* Contacts */}
         <div className="bg-base-200 border border-base-300/50 rounded-xl p-5">
-          <p className="text-[11px] text-base-content/70 uppercase tracking-wide mb-3">
-            Contacts ({company.contacts.length})
-          </p>
+          <div className="flex items-center justify-between gap-3 mb-3">
+            <p className="text-[11px] text-base-content/70 uppercase tracking-wide">Contacts ({company.contacts.length})</p>
+            {!adding && <button type="button" className="link link-primary text-xs" onClick={() => setAdding(true)}>Add contact</button>}
+          </div>
+          {adding && (
+            <div className="mb-4">
+              <SearchPick label={`Who works at ${company.name}?`} placeholder="Name, title or company" initial={company.contacts.length ? "" : company.name} action="Add"
+                address={(words) => `/api/targets?limit=20&search=${encodeURIComponent(words)}`}
+                choices={(answer) => (answer as { contacts: { id: string; full_name: string | null; title: string | null; company: string | null }[] }).contacts
+                  .filter((t) => !company.contacts.some((c) => c.id === t.id)).map((t) => ({ id: t.id, name: t.full_name ?? "No name", detail: [t.title, t.company].filter(Boolean).join(", ") }))}
+                onPick={(choice) => link(choice.id, company.id)} onCancel={() => setAdding(false)} />
+            </div>
+          )}
           {company.contacts.length === 0 ? (
-            <p className="text-sm text-base-content/70">No contacts linked to this company.</p>
+            <p className="text-sm text-base-content/70">Nobody is linked to this company yet.</p>
           ) : (
             <div className="flex flex-col divide-y divide-base-300/30">
               {company.contacts.map((c) => (
@@ -278,6 +302,7 @@ export default function CompanyDetailPage({ company }: { company: Company }) {
                         <RiExternalLinkLine size={13} />
                       </a>
                     )}
+                    <button type="button" className="link text-xs text-base-content/70" aria-label={`Unlink ${c.full_name ?? "contact"}`} onClick={() => link(c.id, null)}>Unlink</button>
                   </div>
                 </div>
               ))}

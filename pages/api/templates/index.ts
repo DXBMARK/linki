@@ -1,6 +1,7 @@
 import type { NextApiRequest, NextApiResponse } from "next";
 import { getDb } from "@/lib/db";
 import { randomUUID } from "crypto";
+import { variableProblem } from "@/lib/template";
 
 export default function handler(req: NextApiRequest, res: NextApiResponse) {
   const db = getDb();
@@ -13,6 +14,8 @@ export default function handler(req: NextApiRequest, res: NextApiResponse) {
   if (req.method === "POST") {
     const { name, body } = req.body;
     if (!name || !body) return res.status(400).json({ error: "name and body required" });
+    const problem = variableProblem(body);
+    if (problem) return res.status(400).json({ error: problem });
     const id = randomUUID();
     db.prepare("INSERT INTO templates (id, name, body) VALUES (?, ?, ?)").run(id, name, body);
     return res.status(201).json(db.prepare("SELECT * FROM templates WHERE id = ?").get(id));

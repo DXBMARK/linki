@@ -1,14 +1,21 @@
 import { linkiFetch, linkiPath } from "@/lib/app-path";
+import type { GetServerSideProps } from "next";
 import Head from "next/head";
 import Image from "next/image";
 import { signIn } from "next-auth/react";
 import { useRouter } from "next/router";
-import { useState } from "react";
+import { useEffect, useState } from "react";
+import Footer from "@/components/layout/Footer";
+import { NEW_PASSWORD_LENGTH } from "@/lib/account-roles";
 import { RiLockPasswordLine, RiMailLine, RiKeyLine } from "react-icons/ri";
 
-type Mode = "signin" | "signup";
+/** setup: opened with a one-time link. Its code stands behind the # and is sent only when the form is. */
+type Mode = "signin" | "signup" | "setup";
 
-export default function LoginPage() {
+/** Without an invite code on the server nobody can sign up, so the page does not offer it. */
+export const getServerSideProps: GetServerSideProps<{ signUp: boolean }> = async () => ({ props: { signUp: !!process.env.AUTH_PASSWORD } });
+
+export default function LoginPage({ signUp }: { signUp: boolean }) {
   const router = useRouter();
   const [mode, setMode] = useState<Mode>("signin");
 
@@ -17,6 +24,14 @@ export default function LoginPage() {
   const [inviteCode, setInviteCode] = useState("");
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
+
+  useEffect(() => {
+    const code = /^#setup=([A-Za-z0-9_-]{20,100})$/.exec(window.location.hash)?.[1];
+    if (!code) return;
+    window.history.replaceState(null, "", window.location.pathname);
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- the address is known only in the browser
+    setInviteCode(code); setMode("setup");
+  }, []);
 
   function switchMode(next: Mode) {
     setMode(next);
@@ -56,15 +71,15 @@ export default function LoginPage() {
       return;
     }
 
-    // Auto sign in after signup
+    // Sign in with what was just typed
     const signInRes = await signIn("credentials", { email, password, redirect: false });
     setLoading(false);
 
     if (signInRes?.ok) {
       router.replace("/");
     } else {
-      setError("Account created but sign-in failed. Try signing in manually.");
       switchMode("signin");
+      setError("Your account is ready, but signing in did not work. Try it here.");
     }
   }
 
@@ -82,13 +97,13 @@ export default function LoginPage() {
           <div className="text-center">
             <h1 className="text-base-content font-semibold text-lg">Linki</h1>
             <p className="text-base-content/70 text-sm">
-              {mode === "signin" ? "Sign in to continue" : "Create your account"}
+              {mode === "signin" ? "Sign in to continue" : mode === "signup" ? "Create your account" : "Choose the address and password you will sign in with"}
             </p>
           </div>
         </div>
 
         {/* Tab toggle */}
-        <div className="flex bg-base-300/50 rounded-lg p-1 mb-4">
+        {signUp && mode !== "setup" && <div className="flex bg-base-300/50 rounded-lg p-1 mb-4">
           <button
             type="button"
             onClick={() => switchMode("signin")}
@@ -111,7 +126,7 @@ export default function LoginPage() {
           >
             Sign up
           </button>
-        </div>
+        </div>}
 
         {/* Form */}
         <form
@@ -120,11 +135,13 @@ export default function LoginPage() {
         >
           {/* Email */}
           <div className="flex flex-col gap-1.5">
-            <label className="text-xs text-base-content/70 font-medium uppercase tracking-wider">Email</label>
+            <label htmlFor="login-email" className="text-xs text-base-content/70 font-medium uppercase tracking-wider">Email</label>
             <div className="relative">
-              <RiMailLine size={15} className="absolute left-3 top-1/2 -translate-y-1/2 text-base-content/70" />
+              <RiMailLine size={15} className="absolute z-10 left-3 top-1/2 -translate-y-1/2 text-base-content/70" />
               <input
+                id="login-email"
                 type="email"
+                autoComplete="username"
                 className="input input-sm w-full pl-8 bg-base-300 border-base-300/50 focus:outline-none focus:border-primary/50"
                 placeholder="you@example.com"
                 value={email}
@@ -137,13 +154,16 @@ export default function LoginPage() {
 
           {/* Password */}
           <div className="flex flex-col gap-1.5">
-            <label className="text-xs text-base-content/70 font-medium uppercase tracking-wider">Password</label>
+            <label htmlFor="login-password" className="text-xs text-base-content/70 font-medium uppercase tracking-wider">Password</label>
             <div className="relative">
-              <RiLockPasswordLine size={15} className="absolute left-3 top-1/2 -translate-y-1/2 text-base-content/70" />
+              <RiLockPasswordLine size={15} className="absolute z-10 left-3 top-1/2 -translate-y-1/2 text-base-content/70" />
               <input
+                id="login-password"
                 type="password"
+                autoComplete={mode === "signin" ? "current-password" : "new-password"}
+                minLength={mode === "setup" ? NEW_PASSWORD_LENGTH : undefined}
                 className="input input-sm w-full pl-8 bg-base-300 border-base-300/50 focus:outline-none focus:border-primary/50"
-                placeholder={mode === "signup" ? "Min. 8 characters" : "Your password"}
+                placeholder={mode === "signin" ? "Your password" : `At least ${mode === "setup" ? NEW_PASSWORD_LENGTH : 8} characters`}
                 value={password}
                 onChange={e => setPassword(e.target.value)}
                 required
@@ -156,7 +176,7 @@ export default function LoginPage() {
             <div className="flex flex-col gap-1.5">
               <label className="text-xs text-base-content/70 font-medium uppercase tracking-wider">Invite code</label>
               <div className="relative">
-                <RiKeyLine size={15} className="absolute left-3 top-1/2 -translate-y-1/2 text-base-content/70" />
+                <RiKeyLine size={15} className="absolute z-10 left-3 top-1/2 -translate-y-1/2 text-base-content/70" />
                 <input
                   type="password"
                   className="input input-sm w-full pl-8 bg-base-300 border-base-300/50 focus:outline-none focus:border-primary/50"
@@ -169,7 +189,8 @@ export default function LoginPage() {
             </div>
           )}
 
-          {error && <p className="text-xs text-error">{error}</p>}
+          {mode === "setup" && <p className="text-xs text-base-content/70">This link works once. To replace a forgotten password, enter the address you already use.</p>}
+          {error && <p role="alert" className="text-xs text-error">{error}</p>}
 
           <button
             type="submit"
@@ -178,9 +199,10 @@ export default function LoginPage() {
           >
             {loading
               ? <span className="loading loading-spinner loading-xs" />
-              : mode === "signin" ? "Sign in" : "Create account"}
+              : mode === "signin" ? "Sign in" : mode === "signup" ? "Create account" : "Save and sign in"}
           </button>
         </form>
+        <div className="flex justify-center mt-4"><Footer /></div>
       </div>
     </div>
     </>

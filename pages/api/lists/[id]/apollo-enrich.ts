@@ -1,6 +1,6 @@
 import type { NextApiRequest, NextApiResponse } from "next";
 import { getDb } from "@/lib/db";
-import { matchPerson, applyApolloMatchResult } from "@/lib/apollo";
+import { ApolloError, matchPerson, applyApolloMatchResult, rememberApolloCheck } from "@/lib/apollo";
 import { decryptSecret } from "@/lib/crypto";
 
 export default async function handler(req: NextApiRequest, res: NextApiResponse) {
@@ -73,7 +73,11 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       applyApolloMatchResult(db, target.id, result);
 
       enriched++;
-    } catch {
+    } catch (err) {
+      // No answer is not "not found": the contact stays open for the next try.
+      if (!(err instanceof ApolloError)) throw err;
+      if (err.problem === "key") rememberApolloCheck(db, err.problem);
+      if (err.final) return res.status(502).json({ error: err.message, enriched, notFound, skipped, total: targets.length });
       skipped++;
     }
   }

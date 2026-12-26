@@ -200,7 +200,7 @@ try {
   await page.goto(base + "/lists/" + importedList);
   await page.getByRole("heading",{name:"Import reconciliation fixture"}).waitFor();
   await page.getByRole("button",{name:"Import",exact:true}).click();
-  assert.equal(await page.getByRole("button",{name:/Sales Navigator search/}).isEnabled(),false);
+  assert.equal(await page.getByRole("button",{name:/Sales Navigator lead list/}).isEnabled(),false);
   assert.equal(await page.getByRole("button",{name:/CSV file/}).isEnabled(),true);
   console.log("PASS: local CSV import/replay, membership, dashboard, export and disabled unauthorized source");
 

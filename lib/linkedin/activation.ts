@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import type Database from "better-sqlite3";
 import { linkedinServerAvailable } from "./access-policy.ts";
+import { variableProblem } from "../template.ts";
 
 const LINKEDIN_STEPS = "('visit', 'connect', 'message', 'sales_inmail')";
 const hasStep = (db: Database.Database, workflowId: string | null, types: string) =>
@@ -15,8 +16,15 @@ const SERVER_OFF = "Automatic LinkedIn actions are turned off on this server.";
 export function campaignStartProblem(db: Database.Database, campaign: { workflowId: string | null; accountId: string | null; hasMailbox: boolean }): string | null {
   const linkedin = hasStep(db, campaign.workflowId, LINKEDIN_STEPS), email = hasStep(db, campaign.workflowId, "('email')");
   if (!linkedin && !email) return "Add at least one step to this campaign first.";
-  if (db.prepare("SELECT 1 FROM workflow_steps WHERE workflow_id = ? AND step_type = 'email' AND COALESCE(ai_enabled, 0) = 0 AND (trim(COALESCE(email_subject, '')) = '' OR trim(COALESCE(email_body, '')) = '') LIMIT 1").get(campaign.workflowId))
+  if (db.prepare("SELECT 1 FROM workflow_steps WHERE workflow_id = ? AND step_type = 'email' AND COALESCE(ai_enabled, 0) = 0 AND (trim(COALESCE(email_subject, '')) = '' OR (trim(COALESCE(email_body, '')) = '' AND NOT EXISTS (SELECT 1 FROM workflow_step_templates t WHERE t.step_id = workflow_steps.id))) LIMIT 1").get(campaign.workflowId))
     return "An email step has no subject or no text. Complete it first.";
+  const texts = db.prepare(
+    `SELECT s.connect_note, s.message_body, s.email_subject, s.email_body, t.body AS template FROM workflow_steps s
+     LEFT JOIN templates t ON t.id = s.template_id OR t.id IN (SELECT template_id FROM workflow_step_templates WHERE step_id = s.id)
+     WHERE s.workflow_id = ? AND COALESCE(s.ai_enabled, 0) = 0`
+  ).all(campaign.workflowId) as Record<string, string | null>[];
+  const unknown = variableProblem(...texts.flatMap(Object.values));
+  if (unknown) return `A step would send a field that has no value. ${unknown}`;
   if (!linkedin && !campaign.hasMailbox) return "Choose a mailbox to send from first. Mailboxes are added under Settings, Email.";
   if (linkedin && !linkedinServerAvailable()) return `${SERVER_OFF} Remove the LinkedIn steps to run this as an email campaign.`;
   if (!linkedin) return null;

@@ -4,6 +4,7 @@ import NextAuth, { NextAuthOptions } from "next-auth";
 import CredentialsProvider from "next-auth/providers/credentials";
 import bcrypt from "bcryptjs";
 import { getDb } from "@/lib/db";
+import { accountEmail } from "@/lib/accounts";
 import { clearAttempts, isRateLimited } from "@/lib/rate-limit";
 import { deploymentProfile, evaluationOwner, isEvaluationOwner } from "@/lib/internal-eval-policy";
 
@@ -33,8 +34,8 @@ export const authOptions: NextAuthOptions = {
 
         const db = getDb();
         const user = db
-          .prepare("SELECT id, email, password_hash FROM users WHERE email = ?")
-          .get(credentials.email) as UserRow | undefined;
+          .prepare("SELECT id, email, password_hash FROM users WHERE lower(email) = ?")
+          .get(accountEmail(credentials.email)) as UserRow | undefined;
 
         if (!user) return null;
         if (profile !== "normal" && !isEvaluationOwner(user.id, owner)) return null;

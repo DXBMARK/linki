@@ -77,7 +77,7 @@ test("polling is bounded, with no repeat POST", async () => {
 test("sidebar navigation does not issue a speculative burst on initial render", async () => {
   const {readFile}=await import("node:fs/promises");
   const source=await readFile(new URL("../components/layout/Sidebar.tsx",import.meta.url),"utf8");
-  const links=[...source.matchAll(/<Link\s+([\s\S]*?)\n\s*>/g)];
+  const links=[...source.matchAll(/<Link\s+([\s\S]*?)>\s*\n/g)];
   assert.ok(links.length>0);
   assert.equal(links.length,source.split("<Link").length-1);
   for (const [,props] of links) assert.match(props,/prefetch=\{false\}/);

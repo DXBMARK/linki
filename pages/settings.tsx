@@ -1,4 +1,7 @@
-import Services from "@/components/settings/Services";
+import Integrations from "@/components/settings/Integrations";
+import { TEMPLATE_VARIABLES, variableProblem } from "@/lib/template";
+import { ROLE_LABELS } from "@/lib/account-roles";
+import type { Person } from "@/pages/api/settings/people";
 import Busy from "@/components/ui/Busy";
 import { linkiFetch, linkiPath, managementOnlyUi } from "@/lib/app-path";
 import { useServerMode } from "@/lib/use-linkedin-automation";
@@ -23,7 +26,7 @@ import {
   RiLockLine, RiLockUnlockLine, RiFlashlightLine, RiArrowDownSLine, RiCompassLine,
   RiGroupLine, RiArrowRightSLine,
 } from "react-icons/ri";
-import { ALL_TOUR_PAGES, TOUR_PAGE_LABELS, replayPageTour, type TourPage } from "@/lib/tour";
+import { ALL_TOUR_PAGES, TOUR_PAGE_LABELS, TOUR_PAGE_PATHS, replayPageTour, type TourPage } from "@/lib/tour";
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 
@@ -120,7 +123,7 @@ function fmtHour(h: number) {
   return `${h - 12} PM`;
 }
 
-const TEMPLATE_VARS = ["{{salutation}}", "{{first_name}}", "{{last_name}}", "{{company}}", "{{title}}"];
+const TEMPLATE_VARS = TEMPLATE_VARIABLES.map(v => `{{${v}}}`);
 
 // ─── Main Page ────────────────────────────────────────────────────────────────
 
@@ -190,8 +193,8 @@ export default function SettingsPage({
         {tab === "linkedin" && <LinkedInTab initialAccounts={initialLi} />}
         {tab === "email" && <EmailTab initialAccounts={initialEmail} />}
         {tab === "templates" && <TemplatesTab initialTemplates={initialTemplates} />}
-        {tab === "integrations" && <IntegrationsTab hasPremium={hasPremium} />}
-        {tab === "general" && <GeneralTab hasPremium={hasPremium} />}
+        {tab === "integrations" && <Integrations hasPremium={hasPremium} onOpenEmail={() => switchTab("email")} />}
+        {tab === "general" && <GeneralTab hasPremium={hasPremium} onTab={switchTab} />}
       </div>
     </>
   );
@@ -1417,8 +1420,8 @@ function TemplatesTab({ initialTemplates }: { initialTemplates: Template[] }) {
       body: JSON.stringify(form),
     });
     setLoading(false);
-    if (!res.ok) { toast.error("Failed to save"); return; }
-    toast.success(editing ? "Updated" : "Created");
+    if (!res.ok) { toast.error((await res.json().catch(() => ({}))).error ?? "The template could not be saved"); return; }
+    toast.success(editing ? "Template saved" : "Template created");
     setShowModal(false);
     refresh();
   }
@@ -1433,11 +1436,11 @@ function TemplatesTab({ initialTemplates }: { initialTemplates: Template[] }) {
 
   return (
     <div>
-      <div className="flex items-center justify-between mb-4">
-        <p className="text-sm text-base-content/70">
-          Use <code className="text-primary text-xs">{"{{first_name}}"}</code>, <code className="text-primary text-xs">{"{{company}}"}</code> as variables
+      <div className="flex flex-wrap items-start justify-between gap-3 mb-4">
+        <p data-tour="templates-fields" className="text-sm text-base-content/70 max-w-lg">
+          Texts for the steps of your campaigns. These are filled in for each person: {TEMPLATE_VARS.map((v, i) => <span key={v}>{i ? ", " : ""}<code className="text-primary text-xs whitespace-nowrap">{v}</code></span>)}.
         </p>
-        <button className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-sm font-medium bg-primary text-primary-content hover:bg-primary/90 transition-colors" onClick={openCreate}>
+        <button data-tour="templates-new" className="shrink-0 inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-sm font-medium bg-primary text-primary-content hover:bg-primary/90 transition-colors" onClick={openCreate}>
           <RiAddLine size={14} /> New Template
         </button>
       </div>
@@ -1450,7 +1453,7 @@ function TemplatesTab({ initialTemplates }: { initialTemplates: Template[] }) {
             <div key={t.id} className="flex items-start gap-4 px-4 py-3 bg-base-200 border border-base-300/50 rounded-xl hover:border-base-300 transition-colors">
               <div className="flex-1 min-w-0">
                 <p className="text-sm font-medium">{t.name}</p>
-                <p className="text-xs text-base-content/70 mt-0.5 line-clamp-2 whitespace-pre-wrap">{t.body}</p>
+                <p className="text-xs text-base-content/70 mt-0.5 line-clamp-2">{t.body.replace(/\s+/g, " ")}</p>
               </div>
               <div className="flex items-center gap-1 shrink-0">
                 <button aria-label="Edit" className="inline-flex items-center p-1.5 rounded-lg text-base-content/70 hover:text-base-content hover:bg-base-300/50 transition-colors" onClick={() => openEdit(t)}>
@@ -1491,11 +1494,12 @@ function TemplatesTab({ initialTemplates }: { initialTemplates: Template[] }) {
                     </button>
                   ))}
                 </div>
-                <textarea id="tmpl-body" className="textarea textarea-bordered w-full bg-base-300/50 text-sm font-mono" rows={6} placeholder="Hi {{first_name}}, I noticed you're at {{company}}..." value={form.body} onChange={(e) => setForm({ ...form, body: e.target.value })} required />
+                <textarea id="tmpl-body" className="textarea textarea-bordered w-full bg-base-300/50 text-sm font-mono" rows={6} placeholder="Hi {{first_name}}, I noticed you're at {{company}}..." value={form.body} onChange={(e) => setForm({ ...form, body: e.target.value })} required aria-describedby="tmpl-problem" />
+                <p id="tmpl-problem" role="status" className="text-xs text-error mt-1">{variableProblem(form.body)}</p>
               </div>
               <div className="modal-action mt-1">
                 <button type="button" className="inline-flex items-center px-3 py-1.5 rounded-lg text-sm text-base-content/70 hover:text-base-content hover:bg-base-300/50 transition-colors" onClick={() => setShowModal(false)}>Cancel</button>
-                <button type="submit" className="inline-flex items-center gap-1.5 px-4 py-1.5 rounded-lg text-sm font-medium bg-primary text-primary-content hover:bg-primary/90 transition-colors disabled:opacity-50" disabled={loading}>
+                <button type="submit" className="inline-flex items-center gap-1.5 px-4 py-1.5 rounded-lg text-sm font-medium bg-primary text-primary-content hover:bg-primary/90 transition-colors disabled:opacity-50" disabled={loading || variableProblem(form.body) !== null}>
                   <Busy when={loading}>Save</Busy>
                 </button>
               </div>
@@ -1504,173 +1508,6 @@ function TemplatesTab({ initialTemplates }: { initialTemplates: Template[] }) {
           <div className="modal-backdrop" onClick={() => setShowModal(false)} />
         </div>
       )}
-    </div>
-  );
-}
-
-// ─── Integrations Tab ─────────────────────────────────────────────────────────
-
-interface IntegrationDef {
-  key: string;
-  name: string;
-  description: string;
-  badge: string;
-  badgeColor: string;
-  accentColor: string;
-  placeholder: string;
-}
-
-const INTEGRATIONS: IntegrationDef[] = [
-  {
-    key: "apollo",
-    name: "Apollo.io",
-    description: "Lead enrichment, email reveal & seniority data",
-    badge: "Ap",
-    badgeColor: "#4f46e5",
-    accentColor: "#4f46e5",
-    placeholder: "Apollo API key",
-  },
-  {
-    key: "openrouter",
-    name: "OpenRouter",
-    description: "Route AI requests across models (GPT-4, Claude, Llama…)",
-    badge: "OR",
-    badgeColor: "#0369a1",
-    accentColor: "#0369a1",
-    placeholder: "sk-or-...",
-  },
-  {
-    key: "claude",
-    name: "Claude (Anthropic)",
-    description: "Anthropic Claude for AI-powered personalization",
-    badge: "AI",
-    badgeColor: "#d97706",
-    accentColor: "#d97706",
-    placeholder: "sk-ant-...",
-  },
-];
-
-// Apollo is open-core (free); OpenRouter/Claude drive the premium AI writer and are
-// hidden in the free build.
-const PREMIUM_INTEGRATION_KEYS = new Set(["openrouter", "claude"]);
-
-function IntegrationsTab({ hasPremium }: { hasPremium: boolean }) {
-  const [configuredMap, setConfiguredMap] = useState<Record<string, { masked: string | null; configured: boolean }>>({});
-  const [editingKey, setEditingKey] = useState<string | null>(null);
-  const [apiKeyInput, setApiKeyInput] = useState("");
-  const [saving, setSaving] = useState(false);
-
-  useEffect(() => {
-    linkiFetch("/api/integrations")
-      .then((r) => r.json())
-      .then((rows: { key: string; api_key_masked: string | null; configured: boolean }[]) => {
-        const m: Record<string, { masked: string | null; configured: boolean }> = {};
-        for (const row of rows) m[row.key] = { masked: row.api_key_masked, configured: row.configured };
-        setConfiguredMap(m);
-      })
-      .catch(() => {});
-  }, []);
-
-  async function save(key: string, e: React.FormEvent) {
-    e.preventDefault();
-    if (!apiKeyInput.trim()) return;
-    setSaving(true);
-    const res = await linkiFetch("/api/integrations", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ key, api_key: apiKeyInput.trim() }),
-    });
-    setSaving(false);
-    if (!res.ok) { toast.error("Failed to save"); return; }
-    const masked = managementOnlyUi() ? "••••••••" : "••••••••" + apiKeyInput.trim().slice(-4);
-    setConfiguredMap((m) => ({ ...m, [key]: { masked, configured: true } }));
-    setEditingKey(null);
-    setApiKeyInput("");
-    toast.success("API key saved");
-  }
-
-  async function remove(key: string) {
-    const res = await linkiFetch(`/api/integrations?key=${key}`, { method: "DELETE" });
-    if (!res.ok) { toast.error("Could not remove integration settings"); return; }
-    setConfiguredMap((m) => ({ ...m, [key]: { masked: null, configured: false } }));
-    toast.success("Integration removed");
-  }
-
-  return (
-    <div className="flex flex-col gap-3">
-      <Services />
-      {INTEGRATIONS.filter((intg) => hasPremium || !PREMIUM_INTEGRATION_KEYS.has(intg.key)).map((intg) => {
-        const state = configuredMap[intg.key];
-        const configured = state?.configured ?? false;
-        const isEditing = editingKey === intg.key;
-
-        return (
-          <div key={intg.key} data-pilot-off={intg.key === "apollo" ? "providers" : undefined} className="bg-base-200 border border-base-300/50 rounded-xl overflow-hidden">
-            <div className="flex items-center gap-4 px-4 py-3.5">
-              {/* Logo badge */}
-              <div
-                className="w-9 h-9 rounded-lg flex items-center justify-center text-xs font-bold text-white shrink-0"
-                style={{ background: intg.badgeColor + "22", color: intg.badgeColor, border: `1px solid ${intg.badgeColor}33` }}
-              >
-                {intg.badge}
-              </div>
-              {/* Info */}
-              <div className="flex-1 min-w-0">
-                <div className="flex items-center gap-2">
-                  <p className="text-sm font-medium">{intg.name}</p>
-                  {configured && (
-                    <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded text-[11px] font-medium bg-success/15 text-success">
-                      <RiCheckLine size={9} /> Connected
-                    </span>
-                  )}
-                </div>
-                <p className="text-xs text-base-content/70">{intg.description}</p>
-              </div>
-              {/* Actions */}
-              <div className="flex items-center gap-2 shrink-0">
-                {configured && !isEditing && (
-                  <>
-                    <span className="text-xs text-base-content/70 font-mono">{state?.masked}</span>
-                    <button onClick={() => { setEditingKey(intg.key); setApiKeyInput(""); }} className="text-xs text-base-content/70 hover:text-base-content transition-colors px-2 py-1">Change</button>
-                    <button aria-label="Close" onClick={() => remove(intg.key)} className="text-xs text-error hover:text-error transition-colors p-1"><RiCloseLine size={14} /></button>
-                  </>
-                )}
-                {!configured && !isEditing && (
-                  <button
-                    onClick={() => { setEditingKey(intg.key); setApiKeyInput(""); }}
-                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium bg-base-300 text-base-content/70 hover:bg-base-300/80 transition-colors"
-                  >
-                    Configure
-                  </button>
-                )}
-                {isEditing && (
-                  <button aria-label="Close" onClick={() => { setEditingKey(null); setApiKeyInput(""); }} className="text-xs text-base-content/70 hover:text-base-content transition-colors px-1 py-1">
-                    <RiCloseLine size={14} />
-                  </button>
-                )}
-              </div>
-            </div>
-
-            {/* Inline key input */}
-            {isEditing && (
-              <form onSubmit={(e) => save(intg.key, e)} className="px-4 pb-4 flex gap-2">
-                <input
-                  type="text"
-                  autoFocus
-                  className="input input-bordered input-sm flex-1 bg-base-300/50 font-mono text-xs"
-                  placeholder={intg.placeholder}
-                  value={apiKeyInput}
-                  onChange={(e) => setApiKeyInput(e.target.value)}
-                  required
-                />
-                <button type="submit" disabled={saving} className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium bg-primary text-primary-content hover:bg-primary/90 transition-colors disabled:opacity-50">
-                  <Busy when={saving}>Save</Busy>
-                </button>
-              </form>
-            )}
-          </div>
-        );
-      })}
     </div>
   );
 }
@@ -1764,7 +1601,9 @@ function McpCard() {
   );
 }
 
-function GeneralTab({ hasPremium }: { hasPremium: boolean }) {
+function GeneralTab({ hasPremium, onTab }: { hasPremium: boolean; onTab: (tab: Tab) => void }) {
+  const [people, setPeople] = useState<Person[]>([]);
+  useEffect(() => { linkiFetch("/api/settings/people").then(async (r) => { if (r.ok) setPeople((await r.json()).people); }).catch(() => {}); }, []);
   const router = useRouter();
   const { data: session } = useSession();
   const [form, setForm] = useState({ currentPassword: "", newPassword: "", confirmPassword: "" });
@@ -1814,8 +1653,26 @@ function GeneralTab({ hasPremium }: { hasPremium: boolean }) {
         </p>
       </div>
 
+      {/* People with access */}
+      {people.length > 0 && (
+        <div data-tour="general-people" className="bg-base-200 border border-base-300/50 rounded-xl p-4">
+          <div className="flex items-center gap-2 mb-2">
+            <RiGroupLine size={13} className="text-base-content/70" />
+            <p className="text-xs font-medium text-base-content/70 uppercase tracking-wide">People with access</p>
+          </div>
+          <ul className="flex flex-col gap-2 text-sm">
+            {people.map((p) => (
+              <li key={p.email}>
+                <span className="block break-all">{p.email}{p.you ? " (you)" : ""}</span>
+                <span className="block text-xs text-base-content/70">{ROLE_LABELS[p.role]}, full access{p.role === "admin" ? ". For development and maintenance, and protected from removal" : ""}</span>
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+
       {/* Daily import limit */}
-      <div className="bg-base-200 border border-base-300/50 rounded-xl p-4">
+      <div data-tour="general-import" className="bg-base-200 border border-base-300/50 rounded-xl p-4">
         <div className="flex items-center gap-2 mb-1">
           <RiDownloadLine size={13} className="text-base-content/70" />
           <p className="text-xs font-medium text-base-content/70 uppercase tracking-wide">Daily import limit</p>
@@ -1837,7 +1694,7 @@ function GeneralTab({ hasPremium }: { hasPremium: boolean }) {
       {hasPremium && <McpCard />}
 
       {/* Product tour */}
-      <div className="bg-base-200 border border-base-300/50 rounded-xl p-4">
+      <div data-tour="general-tour" className="bg-base-200 border border-base-300/50 rounded-xl p-4">
         <div className="flex items-center gap-2 mb-2">
           <RiCompassLine size={13} className="text-base-content/70" />
           <p className="text-xs font-medium text-base-content/70 uppercase tracking-wide">Product tour</p>
@@ -1848,20 +1705,15 @@ function GeneralTab({ hasPremium }: { hasPremium: boolean }) {
         <select
           className="w-full px-3 py-1.5 rounded-lg text-sm bg-base-300 border border-base-300/80 text-base-content focus:outline-none focus:border-primary/50 cursor-pointer"
           defaultValue=""
+          aria-label="Page to introduce again"
           onChange={(e) => {
-            const selection = e.currentTarget.value;
+            const page = e.currentTarget.value as TourPage;
             e.currentTarget.value = "";
-            const navigate = (path: string, page: TourPage) =>
-              void router.push(path).then(() => setTimeout(() => replayPageTour(page), 400));
-            switch (selection) {
-              case "dashboard": navigate("/", "dashboard"); break;
-              case "lists": navigate("/lists", "lists"); break;
-              case "contacts": navigate("/contacts", "contacts"); break;
-              case "companies": navigate("/companies", "companies"); break;
-              case "workflows": navigate("/workflows", "workflows"); break;
-              case "inbox": navigate("/inbox", "inbox"); break;
-              case "settings": replayPageTour("settings"); break;
-            }
+            const tab = new URLSearchParams(TOUR_PAGE_PATHS[page].split("?")[1]).get("tab");
+            // The settings tabs are already on this page. Another page has to be opened first.
+            if (page === "settings" || page === "settings-general") replayPageTour(page);
+            else if (tab) { onTab(tab as Tab); setTimeout(() => replayPageTour(page), 400); }
+            else void router.push(TOUR_PAGE_PATHS[page]).then(() => setTimeout(() => replayPageTour(page), 400));
           }}
         >
           <option value="">Select a page to replay…</option>
@@ -1872,7 +1724,7 @@ function GeneralTab({ hasPremium }: { hasPremium: boolean }) {
       </div>
 
       {/* Change password */}
-      <div className="bg-base-200 border border-base-300/50 rounded-xl p-4">
+      <div data-tour="general-password" className="bg-base-200 border border-base-300/50 rounded-xl p-4">
         <div className="flex items-center gap-2 mb-3">
           <RiLockPasswordLine size={13} className="text-base-content/70" />
           <p className="text-xs font-medium text-base-content/70 uppercase tracking-wide">Change password</p>

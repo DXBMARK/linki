@@ -7,12 +7,11 @@ import { useEffect, useRef, useState } from "react";
 import type { IconType } from "react-icons";
 import {
   RiArrowUpCircleLine, RiBarChartBoxLine, RiBuildingLine, RiCheckboxCircleLine, RiCompassLine, RiContactsLine,
-  RiEmotionHappyLine, RiFileList3Line, RiFileTextLine, RiFlowChart, RiHistoryLine, RiInboxLine, RiLayoutGridLine, RiListCheck2,
+  RiEmotionHappyLine, RiFileList3Line, RiFilmLine, RiFileTextLine, RiFlowChart, RiHistoryLine, RiInboxLine, RiLayoutGridLine, RiListCheck2,
   RiLogoutBoxLine, RiMailCheckLine, RiMenuLine, RiPhoneLine, RiPlayCircleLine, RiQuestionLine, RiUserSettingsLine,
 } from "react-icons/ri";
 import { pathToTourPage, replayPageTour } from "@/lib/tour";
-
-const LEARNING_PLAYLIST_URL = "https://www.youtube.com/playlist?list=PLBf6xNJOmsIQ";
+import { useGuides, watchTime } from "@/lib/use-guides";
 
 interface NavItem { href: string; label: string; icon: IconType; tour: string; sub?: boolean }
 const LEADS: NavItem[] = [
@@ -53,7 +52,9 @@ export default function Sidebar() {
   const [hasPremium, setHasPremium] = useState(false);
   const aside = useRef<HTMLElement>(null);
   const helpRef = useRef<HTMLDivElement>(null);
-  const tourPage = pathToTourPage(router.pathname);
+  const tourPage = pathToTourPage(router.pathname, router.query.tab);
+  const guides = useGuides();
+  const here = guides.filter(f => f.page === router.pathname || f.page === `${router.pathname}?tab=${router.query.tab}`);
 
   useEffect(() => {
     if (!helpOpen && !open) return;
@@ -114,15 +115,20 @@ export default function Sidebar() {
             <RiQuestionLine size={16} className="shrink-0" /><span className={label}>Help</span>
           </button>
           {helpOpen && (
-            <div className="absolute left-full bottom-0 ml-2 w-52 bg-base-200 border border-base-300 rounded-xl shadow-xl p-1.5 z-30">
+            <div className="absolute left-full bottom-0 ml-2 w-64 bg-base-200 border border-base-300 rounded-xl shadow-xl p-1.5 z-30">
+              {here.map(film => (
+                <Link key={film.id} prefetch={false} href={`/guides?film=${film.id}`} className={`${ROW} ${QUIET} h-auto! min-h-9 py-1.5`} onClick={() => setHelpOpen(false)}>
+                  <RiPlayCircleLine size={16} className="shrink-0" /><span>Watch: {film.title}, {watchTime(film.seconds)}</span>
+                </Link>
+              ))}
               {tourPage && (
                 <button type="button" data-pilot-off="" className={`${ROW} ${QUIET}`} onClick={() => { replayPageTour(tourPage); setHelpOpen(false); }}>
                   <RiCompassLine size={16} className="shrink-0" /> Replay this page&apos;s tour
                 </button>
               )}
-              <a href={LEARNING_PLAYLIST_URL} target="_blank" rel="noopener noreferrer" className={`${ROW} ${QUIET}`} onClick={() => setHelpOpen(false)}>
-                <RiPlayCircleLine size={16} className="shrink-0" /> Learning resources
-              </a>
+              <Link prefetch={false} href="/guides" className={`${ROW} ${QUIET}`} onClick={() => setHelpOpen(false)}>
+                <RiFilmLine size={16} className="shrink-0" /> All video guides
+              </Link>
             </div>
           )}
         </div>

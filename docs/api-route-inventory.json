@@ -84,7 +84,7 @@
     {
       "file": "pages/api/auth/signup.ts",
       "example": "/api/auth/signup",
-      "normal": "invite-gated public signup",
+      "normal": "public; needs the server's invite code or a one-time setup link made on the server",
       "dataOnly": [
         "deny all"
       ]
@@ -260,7 +260,7 @@
     {
       "file": "pages/api/integrations/index.ts",
       "example": "/api/integrations",
-      "normal": "trusted operator session (or explicitly approved internal service)",
+      "normal": "trusted operator session (or explicitly approved internal service); an Apollo key is saved only after Apollo confirmed it, and never returned",
       "dataOnly": [
         "deny all"
       ]
@@ -722,6 +722,30 @@
       "dataOnly": [
         "deny all"
       ]
+    },
+    {
+      "file": "pages/api/guides/index.ts",
+      "example": "/api/guides",
+      "normal": "trusted operator session (or explicitly approved internal service); lists the known films this server has",
+      "dataOnly": [
+        "deny all"
+      ]
+    },
+    {
+      "file": "pages/api/guides/[file].ts",
+      "example": "/api/guides/05-Build-a-Campaign.mp4",
+      "normal": "trusted operator session (or explicitly approved internal service); only the films named in lib/guide-films.json, in parts",
+      "dataOnly": [
+        "deny all"
+      ]
+    },
+    {
+      "file": "pages/api/settings/people.ts",
+      "example": "/api/settings/people",
+      "normal": "trusted operator session (or explicitly approved internal service); addresses and roles of the accounts, never password data",
+      "dataOnly": [
+        "deny all"
+      ]
     }
   ],
   "pages": [
@@ -737,6 +761,7 @@
     "pages/dialer/scripts.tsx",
     "pages/dialer/settings.tsx",
     "pages/email-health.tsx",
+    "pages/guides.tsx",
     "pages/inbox.tsx",
     "pages/index.tsx",
     "pages/lists/[id].tsx",

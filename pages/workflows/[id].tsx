@@ -10,7 +10,7 @@ import { useRouter } from "next/router";
 import Link from "next/link";
 import { getDb } from "@/lib/db";
 import { toast } from "sonner";
-import { contactForTemplate, renderTemplate, templateData, type TemplateContact } from "@/lib/template";
+import { contactForTemplate, renderTemplate, TEMPLATE_VARIABLES, templateData, variableProblem, type TemplateContact } from "@/lib/template";
 import { OrModel } from "@/components/ui/ModelPicker";
 import FilterBar, { ActiveFilter, filtersToParams, FILTER_FIELDS } from "@/components/ui/FilterBar";
 import {
@@ -145,6 +145,7 @@ interface Account {
 interface Template {
   id: string;
   name: string;
+  body: string;
 }
 
 interface EmailAccount {
@@ -222,7 +223,7 @@ const STEP_COLORS: Record<string, string> = {
 };
 
 
-const VARIABLES = ["{{salutation}}", "{{first_name}}", "{{last_name}}", "{{company}}", "{{title}}"];
+const VARIABLES = TEMPLATE_VARIABLES.map(v => `{{${v}}}`);
 
 const STATE_PILL: Record<string, string> = {
   pending: "bg-base-300 text-base-content/70",
@@ -296,7 +297,7 @@ export const getServerSideProps: GetServerSideProps = async ({ params, query }) 
     )
     .all();
 
-  const templates = db.prepare("SELECT id, name FROM templates ORDER BY name").all();
+  const templates = db.prepare("SELECT id, name, body FROM templates ORDER BY name").all();
   const emailAccounts = db.prepare(`
     SELECT ea.id, ea.name, ea.from_email, ea.is_verified, ea.signature,
            trim(COALESCE(ea.imap_host, '')) != '' AS reads_replies, ea.daily_email_limit, ea.ramp_up_enabled,
@@ -395,6 +396,38 @@ interface ListTarget {
   company: string | null;
   linkedin_url: string;
   email?: string | null;
+}
+
+const SAMPLE_CONTACT: TemplateContact = { salutation: "Ms", first_name: "Alex", last_name: "Johnson", full_name: "Alex Johnson", company: "Acme Ltd", title: "Head of Growth", location: "London" };
+
+/** The saved texts a step may use. With several, each person gets one of them at random. */
+function TemplatePool({ templates, chosen, onChange }: { templates: Template[]; chosen: string[]; onChange: (ids: string[]) => void }) {
+  if (!templates.length) return null;
+  const left = templates.filter((t) => !chosen.includes(t.id));
+  return (
+    <div>
+      <p className="text-sm text-base-content/70 mb-1.5">Templates</p>
+      {chosen.length > 0 && (
+        <ul className="flex flex-wrap gap-1.5 mb-2">
+          {chosen.map((id) => {
+            const name = templates.find((t) => t.id === id)?.name ?? "Deleted template";
+            return (
+              <li key={id} className="inline-flex items-center gap-1 pl-2.5 pr-1 py-0.5 rounded-md text-xs font-medium bg-success/10 text-success border border-success/20">
+                {name}<button aria-label={`Remove ${name}`} type="button" onClick={() => onChange(chosen.filter((other) => other !== id))} className="ml-0.5 px-1 hover:text-error transition-colors">×</button>
+              </li>
+            );
+          })}
+        </ul>
+      )}
+      {left.length > 0 && (
+        <select aria-label="Add a template" className="select select-bordered select-sm bg-base-300/50 text-sm" value="" onChange={(e) => { if (e.target.value) onChange([...chosen, e.target.value]); }}>
+          <option value="">{chosen.length ? "+ Add another template" : "+ Use a template"}</option>
+          {left.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}
+        </select>
+      )}
+      <p className="text-xs text-base-content/70 mt-1.5">{chosen.length > 1 ? "Each person gets one of these at random." : chosen.length ? "This text is sent. Add another one to vary it between people." : "Use saved texts here, or write one below."}</p>
+    </div>
+  );
 }
 
 // ─── ModelPicker (wizard-local, controlled open state for single-dropdown behavior) ──
@@ -888,7 +921,7 @@ function Wizard({
           connect_note: ws.type === "connect" ? (ws.connectNote || null) : null,
           message_body: isMessage ? (ws.messageBody || null) : null,
           template_id: isMessage && ws.templateIds.length === 0 ? (ws.templateId ?? null) : null,
-          template_ids: isMessage ? ws.templateIds : [],
+          template_ids: isMessage || isEmail ? ws.templateIds : [],
           // InMail subject reuses the email_subject column (an InMail step never sends email).
           email_subject: isEmail ? (ws.emailSubject || null) : isInMail ? (ws.emailSubject || null) : null,
           email_body: isEmail ? (ws.emailBody || null) : null,
@@ -978,6 +1011,10 @@ function Wizard({
     onClose();
   }
 
+  // Which of several templates the preview and the test email show.
+  const [previewTemplate, setPreviewTemplate] = useState(0);
+  const emailText = (ws: WizardStep) => ws.templateIds.length ? templates.find((t) => t.id === ws.templateIds[previewTemplate % ws.templateIds.length])?.body ?? "" : ws.emailBody;
+
   async function sendTestEmail() {
     if (managementOnlyUi()) { toast.info("Test email sending is disabled."); return; }
     const ws = testEmailIdx !== null ? wizardSteps[testEmailIdx] : null;
@@ -988,16 +1025,8 @@ function Wizard({
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
         to: testEmailTo,
-        subject: ws.emailSubject
-          .replace(/\{\{first_name\}\}/g, "Alex")
-          .replace(/\{\{last_name\}\}/g, "Johnson")
-          .replace(/\{\{company\}\}/g, "Acme Corp")
-          .replace(/\{\{title\}\}/g, "Head of Growth"),
-        body: ws.emailBody
-          .replace(/\{\{first_name\}\}/g, "Alex")
-          .replace(/\{\{last_name\}\}/g, "Johnson")
-          .replace(/\{\{company\}\}/g, "Acme Corp")
-          .replace(/\{\{title\}\}/g, "Head of Growth"),
+        subject: renderTemplate(ws.emailSubject, SAMPLE_CONTACT),
+        body: renderTemplate(emailText(ws), SAMPLE_CONTACT),
       }),
     });
     setTestEmailSending(false);
@@ -1162,7 +1191,7 @@ function Wizard({
                     : l.name.toLowerCase().includes(listSearch.toLowerCase())
                 );
                 return (
-                  <div className="flex flex-col" style={{ minHeight: "calc(100vh - 220px)" }}>
+                  <div className="flex flex-col" style={{ minHeight: "calc(100vh - 260px)" }}>
                     <h2 className="text-xl font-semibold mb-1">{isAddContacts ? "Add contacts to campaign" : "Choose your prospects"}</h2>
                     <p className="text-base-content/70 text-sm mb-4">
                       {isAddContacts
@@ -1375,7 +1404,7 @@ function Wizard({
                           {ws.type === "connect" && ws.connectNote && (
                             <p className="text-[11px] text-base-content/70 truncate">Note: {ws.connectNote}</p>
                           )}
-                          {(ws.type === "message" || ws.type === "sales_inmail") && ws.templateIds.length > 0 && (
+                          {ws.type !== "visit" && ws.type !== "connect" && ws.templateIds.length > 0 && (
                             <p className="text-[11px] text-base-content/70">{ws.templateIds.length} template{ws.templateIds.length > 1 ? "s" : ""}</p>
                           )}
                           {ws.type === "sales_inmail" && hasPremium && ws.aiEnabled && (
@@ -2065,39 +2094,17 @@ function Wizard({
                       </div>
                     ) : (
                       <div className="space-y-3">
-                        {templates.length > 0 && (
-                          <div>
-                            <p className="text-xs text-base-content/70 mb-2">Templates <span className="text-base-content/70">(random per send)</span></p>
-                            {ws.templateIds.length > 0 && (
-                              <div className="flex flex-wrap gap-1.5 mb-2">
-                                {ws.templateIds.map((tid) => {
-                                  const t = templates.find((t) => t.id === tid);
-                                  return (
-                                    <span key={tid} className="inline-flex items-center gap-1 pl-2.5 pr-1 py-0.5 rounded-md text-xs font-medium bg-success/10 text-success border border-success/20">
-                                      {t?.name ?? tid}
-                                      <button aria-label="Close" type="button" onClick={() => updateStep(idx, { templateIds: ws.templateIds.filter((id) => id !== tid) })} className="ml-0.5 hover:text-error transition-colors">×</button>
-                                    </span>
-                                  );
-                                })}
-                              </div>
-                            )}
-                            {templates.filter((t) => !ws.templateIds.includes(t.id)).length > 0 && (
-                              <select className="select select-bordered select-sm bg-base-300/50 text-sm" value="" onChange={(e) => { const tid = e.target.value; if (tid && !ws.templateIds.includes(tid)) updateStep(idx, { templateIds: [...ws.templateIds, tid], messageBody: "" }); }}>
-                                <option value="">+ Add template</option>
-                                {templates.filter((t) => !ws.templateIds.includes(t.id)).map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}
-                              </select>
-                            )}
-                          </div>
-                        )}
-                        <div>
+                        <TemplatePool templates={templates} chosen={ws.templateIds} onChange={(templateIds) => updateStep(idx, { templateIds })} />
+                        {ws.templateIds.length === 0 && <div>
                           <div className="flex flex-wrap gap-1.5 mb-2">
                             {VARIABLES.map(v => (
                               <button key={v} type="button" onClick={() => updateStep(idx, { messageBody: ws.messageBody + v })} className="px-2 py-0.5 rounded bg-base-300/60 text-xs text-base-content/70 hover:text-base-content hover:bg-base-300 transition-colors font-mono">{v}</button>
                             ))}
                           </div>
-                          <textarea className={`textarea textarea-bordered w-full bg-base-300/50 text-sm h-32 resize-none font-mono ${ws.templateIds.length > 0 ? "opacity-40 pointer-events-none" : ""}`} placeholder="Hi {{first_name}}, I noticed..." value={ws.messageBody} onChange={(e) => updateStep(idx, { messageBody: e.target.value })} disabled={ws.templateIds.length > 0} />
+                          <textarea className={`textarea textarea-bordered w-full bg-base-300/50 text-sm h-32 resize-none font-mono`} placeholder="Hi {{first_name}}, I noticed..." value={ws.messageBody} onChange={(e) => updateStep(idx, { messageBody: e.target.value })} />
                           <p className="text-xs text-base-content/70 mt-1">{ws.messageBody.length} chars</p>
-                        </div>
+                          <p role="status" className="text-xs text-error">{variableProblem(ws.messageBody)}</p>
+                        </div>}
                       </div>
                     )}
                   </div>
@@ -2165,7 +2172,8 @@ function Wizard({
                           </div>
                           <input className="input input-bordered w-full bg-base-300/50 font-mono text-sm" placeholder="Hi {{first_name}}, quick question" value={ws.emailSubject} onChange={(e) => updateStep(idx, { emailSubject: e.target.value })} />
                         </div>
-                        <div>
+                        <TemplatePool templates={templates} chosen={ws.templateIds} onChange={(templateIds) => updateStep(idx, { templateIds })} />
+                        {ws.templateIds.length === 0 && <div>
                           <label className="text-sm text-base-content/70 block mb-1.5">Body</label>
                           <div className="flex flex-wrap gap-1.5 mb-2">
                             {VARIABLES.map(v => (
@@ -2174,7 +2182,8 @@ function Wizard({
                           </div>
                           <textarea className="textarea textarea-bordered w-full bg-base-300/50 text-sm resize-none font-mono" rows={7} placeholder={"Hi {{first_name}},\n\nI came across your profile..."} value={ws.emailBody} onChange={(e) => updateStep(idx, { emailBody: e.target.value })} />
                           <p className="text-xs text-base-content/70 mt-1">{ws.emailBody.length} chars</p>
-                        </div>
+                        </div>}
+                        <p role="status" className="text-xs text-error">{variableProblem(ws.emailSubject, ws.templateIds.length ? "" : ws.emailBody)}</p>
                       </div>
                     )}
 
@@ -2242,12 +2251,12 @@ function Wizard({
       {/* ── Email Preview Modal ── */}
       {emailPreviewIdx !== null && (() => {
         const ws = wizardSteps[emailPreviewIdx];
-        const SAMPLE_CONTACT: TemplateContact = { salutation: "Ms", first_name: "Alex", last_name: "Johnson", full_name: "Alex Johnson", company: "Acme Ltd", title: "Head of Growth", location: "London" };
+        const text = emailText(ws);
         const previewContact: TemplateContact = emailPreviewTarget ?? SAMPLE_CONTACT;
         const previewData = templateData(previewContact);
         const previewSubject = renderTemplate(ws.emailSubject, previewContact);
-        const previewBody = renderTemplate(ws.emailBody, previewContact);
-        const usedVars = Array.from(new Set(Array.from(`${ws.emailSubject} ${ws.emailBody}`.matchAll(/\{\{\s*(\w+)\s*\}\}/g)).map((m) => (m[1].toLowerCase() === "anrede" ? "salutation" : m[1].toLowerCase()))));
+        const previewBody = renderTemplate(text, previewContact);
+        const usedVars = Array.from(new Set(Array.from(`${ws.emailSubject} ${text}`.matchAll(/\{\{\s*(\w+)\s*\}\}/g)).map((m) => (m[1].toLowerCase() === "anrede" ? "salutation" : m[1].toLowerCase()))));
         const toLine = emailPreviewTarget ? `${emailPreviewTarget.full_name ?? ""} <${emailPreviewTarget.email ?? "no email"}>` : "Alex Johnson <alex@acmecorp.com>";
         const senderAccount = emailAccounts.find((e) => e.is_verified);
         const fromName = senderAccount?.name ?? "You";
@@ -2291,6 +2300,14 @@ function Wizard({
                   ))}
                 </select>
               </div>
+              {ws.templateIds.length > 1 && (
+                <div className="border-b border-gray-100 px-6 py-2 shrink-0 flex flex-wrap items-center gap-2 text-xs text-gray-600">
+                  <span>Each person gets one of {ws.templateIds.length} templates at random. Shown:</span>
+                  <select aria-label="Template shown" className="border border-gray-200 rounded-md px-2 py-1 bg-white text-gray-700" value={previewTemplate % ws.templateIds.length} onChange={(e) => setPreviewTemplate(Number(e.target.value))}>
+                    {ws.templateIds.map((tid, i) => <option key={tid} value={i}>{templates.find((t) => t.id === tid)?.name ?? "Deleted template"}</option>)}
+                  </select>
+                </div>
+              )}
               {/* Email header */}
               <div className="bg-white border-b border-gray-100 px-6 py-4 shrink-0">
                 <h2 className="text-lg font-semibold text-gray-900 mb-3">{previewSubject || <span className="text-gray-600 italic">(no subject)</span>}</h2>
@@ -3235,7 +3252,7 @@ export default function WorkflowDetailPage({
       </div>
 
       {/* Main layout */}
-      {activeTab === "prospects" && <div className="flex flex-col gap-4 md:flex-row md:gap-8 md:h-[calc(100vh-148px)]">
+      {activeTab === "prospects" && <div className="flex flex-col gap-4 md:flex-row md:gap-8 md:h-[calc(100vh-188px)]">
         {/* Sidebar */}
         <div className="w-full md:w-52 shrink-0 md:overflow-y-auto">
           {/* All prospects */}
