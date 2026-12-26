@@ -5,7 +5,7 @@ import CredentialsProvider from "next-auth/providers/credentials";
 import bcrypt from "bcryptjs";
 import { getDb } from "@/lib/db";
 import { accountEmail } from "@/lib/accounts";
-import { sessionIsCurrent } from "@/lib/session";
+import { sessionState } from "@/lib/session";
 import { clearAttempts, isRateLimited } from "@/lib/rate-limit";
 import { deploymentProfile, evaluationOwner, isEvaluationOwner } from "@/lib/internal-eval-policy";
 
@@ -59,7 +59,7 @@ export const authOptions: NextAuthOptions = {
     jwt({ token, user }) {
       if (user) return { ...token, v: (user as { v?: number }).v };
       // NextAuth then clears the cookie, and the page asks for the password.
-      if (!sessionIsCurrent(token)) throw new Error(SIGN_IN_ENDED);
+      if (sessionState(token) === false) throw new Error(SIGN_IN_ENDED);
       return token;
     },
     ...(linkiBasePath ? { redirect: ({ url }: { url: string }) => linkiSafeCallback(url) } : {}),

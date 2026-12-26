@@ -7,6 +7,14 @@
   const token=await encode({secret:process.env.NEXTAUTH_SECRET,token:{sub:process.env.LINKI_EVALUATION_OWNER_ID,email:"fixture@example.invalid"}});
   const headers={cookie:"next-auth.session-token="+token};
   const get=path=>fetch(base+path,{headers,signal:AbortSignal.timeout(5000)});
+  if(process.argv[2]==="seed"){
+    // Nobody is signed in without an account. The first attempt to sign in makes the database, and then the owner is put into it.
+    const first=await fetch(base+"/api/auth/csrf"),csrfToken=(await first.json()).csrfToken,cookie=first.headers.getSetCookie().map(c=>c.split(";")[0]).join("; ");
+    assert.equal((await get("/api/lists")).status,401,"an owner without an account");
+    await fetch(base+"/api/auth/callback/credentials",{method:"POST",redirect:"manual",headers:{cookie,"content-type":"application/x-www-form-urlencoded"},body:new URLSearchParams({csrfToken,email:"fixture@example.invalid",password:"none"})});
+    const db=new (require("better-sqlite3"))(process.env.LINKI_DB_PATH);
+    db.prepare("INSERT INTO users (id,email,password_hash) VALUES (?,?,?)").run(process.env.LINKI_EVALUATION_OWNER_ID,"fixture@example.invalid","none");db.close();
+  }
   const status=await get("/api/system/update"); assert.equal(status.status,200);
   const current=await status.json();
   assert.equal(current.current,process.env.APP_VERSION);

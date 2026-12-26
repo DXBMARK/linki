@@ -30,7 +30,7 @@ class Browser {
   }
   json = (path, method, body) => this.go(path, { method, headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
   form = async (path, fields) => this.go(path, { method: "POST", headers: { "Content-Type": "application/x-www-form-urlencoded" }, body: new URLSearchParams({ csrfToken: (await (await this.go("/api/auth/csrf")).json()).csrfToken, json: "true", ...fields }) });
-  async signIn(email, password) { await this.form("/api/auth/callback/credentials", { email, password }); return this.inside(); }
+  async signIn(email, password) { const res = await this.form("/api/auth/callback/credentials", { email, password }); if (process.env.SHOW_STEPS) console.log("sign-in", res.status, "cookies", [...this.jar.keys()].join(" ")); return this.inside(); }
   signOut = () => this.form("/api/auth/signout", {});
   inside = async () => (await this.go("/api/settings/people")).status === 200;
 }
