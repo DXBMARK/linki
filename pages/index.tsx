@@ -1,4 +1,4 @@
-import { dayLabel } from "@/lib/day-label";
+import { counted, dayLabel } from "@/lib/day-label";
 import { useServerMode } from "@/lib/use-linkedin-automation";
 import { linkiFetch } from "@/lib/app-path";
 import { waitForStatsSync } from "@/lib/stats-sync-client";
@@ -238,7 +238,7 @@ function ActivityChart({
                   {SERIES.filter(s => activeSeries.has(s.key)).map(s => (
                     <div key={s.key} className="flex items-center gap-2">
                       <span className="w-1.5 h-1.5 rounded-full" style={{ background: s.color }} />
-                      <span style={{ color: s.color }}>{d[s.key]} {s.label.toLowerCase()}</span>
+                      <span style={{ color: s.color }}>{counted(Number(d[s.key]), s.label.toLowerCase())}</span>
                     </div>
                   ))}
                 </div>
@@ -602,11 +602,11 @@ export default function Dashboard() {
           <div className="flex flex-wrap items-center gap-1.5 pl-2 border-l border-base-300/40">
             <span className="text-xs text-base-content/70 mr-0.5">Today</span>
             {[
-              { label: `${today.visits_today} visits`,       color: "#1d4ed8" },
-              { label: `${today.connections_today} connects`, color: "#166534" },
-              { label: `${today.messages_today} messages`,   color: "#92400e" },
-              { label: `${today.inmails_today} inmails`,     color: "#7e22ce" },
-              { label: `${today.emails_today} ${today.emails_today === 1 ? "email" : "emails"}`, color: "#be123c" },
+              { label: counted(today.visits_today, "visits"),       color: "#1d4ed8" },
+              { label: counted(today.connections_today, "connects"), color: "#166534" },
+              { label: counted(today.messages_today, "messages"),   color: "#92400e" },
+              { label: counted(today.inmails_today, "inmails"),     color: "#7e22ce" },
+              { label: counted(today.emails_today, "emails"), color: "#be123c" },
             ].map(p => (
               <span
                 key={p.label}

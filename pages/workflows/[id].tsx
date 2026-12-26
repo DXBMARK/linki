@@ -1,4 +1,4 @@
-import { dayLabel, waitLabel } from "@/lib/day-label";
+import { counted, dayLabel, waitLabel } from "@/lib/day-label";
 import { lacksAddress, prospectStatus, prospectStep } from "@/lib/prospect-labels";
 import Busy from "@/components/ui/Busy";
 import { useServerMode } from "@/lib/use-linkedin-automation";
@@ -2661,7 +2661,7 @@ function AnalyticsPanel({ workflowId, days: initialDays }: { workflowId: string;
                         {ANALYTICS_SERIES.map(s => (
                           <div key={s.key} className="flex items-center gap-2">
                             <span className="w-1.5 h-1.5 rounded-full" style={{ background: s.color }} />
-                            <span style={{ color: s.color }}>{d[s.key]} {s.label.toLowerCase()}</span>
+                            <span style={{ color: s.color }}>{counted(Number(d[s.key]), s.label.toLowerCase())}</span>
                           </div>
                         ))}
                       </div>

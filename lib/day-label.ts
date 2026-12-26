@@ -6,3 +6,6 @@ export const moment = (stored: string) => new Date(/Z|[+-]\d\d:?\d\d$/.test(stor
 
 /** The pause before a step: "Wait 1 day", "Wait 3 days". */
 export const waitLabel = (days: number) => `Wait ${days} ${days === 1 ? "day" : "days"}`;
+
+/** "1 email", "0 emails": a figure with its unit, given in the plural. */
+export const counted = (n: number, units: string) => `${n} ${n === 1 ? units.replace(/s$/, "") : units}`;
