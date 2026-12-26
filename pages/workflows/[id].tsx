@@ -1,4 +1,4 @@
-import { dayLabel } from "@/lib/day-label";
+import { dayLabel, waitLabel } from "@/lib/day-label";
 import { lacksAddress, prospectStatus, prospectStep } from "@/lib/prospect-labels";
 import Busy from "@/components/ui/Busy";
 import { useServerMode } from "@/lib/use-linkedin-automation";
@@ -1360,7 +1360,7 @@ function Wizard({
                             <div className="w-px h-2 bg-base-300/60" />
                           </div>
                           <span className="text-xs text-base-content/70">
-                            {ws.delayDaysBefore > 0 ? `Wait ${ws.delayDaysBefore}d` : "Immediately"}
+                            {ws.delayDaysBefore > 0 ? waitLabel(ws.delayDaysBefore) : "Immediately"}
                           </span>
                         </div>
                       )}
@@ -1688,7 +1688,7 @@ function Wizard({
                                   <div key={i}>
                                     {ws.delayDaysBefore > 0 && (
                                       <div className="flex items-center gap-1.5 text-xs text-base-content/70 px-5 py-1.5 bg-base-300/20">
-                                        <RiTimeLine size={10} /> Wait {ws.delayDaysBefore}d
+                                        <RiTimeLine size={10} /> {waitLabel(ws.delayDaysBefore)}
                                       </div>
                                     )}
                                     <div className="px-5 py-2.5 flex items-center gap-3">
@@ -1736,7 +1736,7 @@ function Wizard({
                                   <div key={i}>
                                     {ws.delayDaysBefore > 0 && (
                                       <div className="flex items-center gap-1.5 text-xs text-base-content/70 px-5 py-2 bg-base-300/20">
-                                        <RiTimeLine size={10} /> Wait {ws.delayDaysBefore}d
+                                        <RiTimeLine size={10} /> {waitLabel(ws.delayDaysBefore)}
                                       </div>
                                     )}
                                     <div className="px-5 py-3 flex items-center gap-3">
@@ -3291,7 +3291,7 @@ export default function WorkflowDetailPage({
                             className={`w-full flex items-center gap-2 py-1 px-3 rounded-lg transition-colors ${typeof selectedStep === "object" && selectedStep !== null && selectedStep.track === track && selectedStep.step_order === delayStep?.step_order ? "bg-base-300/60 text-base-content/70" : "text-base-content/70 hover:text-base-content hover:bg-base-200/60"}`}
                           >
                             <RiTimeLine size={11} className="shrink-0" />
-                            <span className="text-xs">Wait {delayDays}d</span>
+                            <span className="text-xs">{waitLabel(delayDays)}</span>
                           </button>
                           <div className="flex justify-center"><div className="w-px h-3 bg-base-content/20" /></div>
                         </>

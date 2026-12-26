@@ -95,7 +95,7 @@ export function suggestEnrichment(db: DB, listId: string, scope: Scope): string[
   const rows = db.prepare(
     `SELECT t.id, t.first_name, t.last_name, t.full_name FROM targets t JOIN list_targets lt ON lt.target_id = t.id
      WHERE lt.list_id = ? AND COALESCE(t.email, '') = '' AND NOT EXISTS (SELECT 1 FROM enrichment_items i WHERE i.target_id = t.id)
-     ORDER BY t.created_at DESC, t.id`).all(listId) as Row[];
+     ORDER BY t.created_at DESC, t.rowid`).all(listId) as Row[];
   return rows.filter(r => personName(r) && (!scope.approved || scope.approved.includes(r.id))).map(r => r.id).slice(0, scope.max);
 }
 

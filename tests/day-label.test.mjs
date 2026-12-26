@@ -9,3 +9,4 @@ for (const zone of ["Europe/London", "Asia/Dubai", "Pacific/Auckland", "America/
     for (const stored of ["2026-12-25 21:46:22", "2026-12-25T21:46:22Z", "2026-12-25T21:46:22.000Z", "2026-12-26T01:46:22+04:00"]) assert.equal(moment(stored).getTime(), Date.UTC(2026, 11, 25, 21, 46, 22), stored);
   } finally { if (before === undefined) delete process.env.TZ; else process.env.TZ = before; }
 });
+test("a pause is written out", async () => { const { waitLabel } = await import("../lib/day-label.ts"); assert.deepEqual([1, 3].map(waitLabel), ["Wait 1 day", "Wait 3 days"]); });

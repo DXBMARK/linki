@@ -134,7 +134,7 @@ const TOURS: Record<TourPage, DriveStep[]> = {
       element: '[data-tour="nav-companies"]',
       popover: {
         title: "Companies",
-        description: "Enriched organization records — industry, size, tech stack, revenue — that populate automatically as contacts get enriched. You can also add or edit one by hand.",
+        description: "Enriched organisation records — industry, size, tech stack, revenue — that populate automatically as contacts get enriched. You can also add or edit one by hand.",
       },
     },
   ],

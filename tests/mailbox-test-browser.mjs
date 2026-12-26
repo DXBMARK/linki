@@ -133,6 +133,11 @@ try {
   await button("Close").last().click(); await page.getByPlaceholder(/quick question/).waitFor(); assert.equal(await page.locator("textarea").first().inputValue(), "Hello {{first_name}}, one question.");
   console.log("ok a closed preview leads back to its email");
 
+  // A passing message never lies over the button that goes on.
+  await button("Done").click(); await button("Save draft").last().click(); await button("Open draft").click(); await next.waitFor(); assert.ok(await page.locator("[data-sonner-toast]").count(), "the message is still there");
+  assert.ok(await next.evaluate(node => { const { x, y, width, height } = node.getBoundingClientRect(); return [.1, .5, .9].every(at => node.contains(document.elementFromPoint(x + width * at, y + height / 2))); }), "a message covers Next");
+  console.log("ok messages leave the buttons free");
+
   // Email Health shows the moment in the reader's own time zone, and today's emails are counted on the Dashboard.
   db.prepare("INSERT INTO runs (id, workflow_id, list_id, status) VALUES ('run', 'wf', 'list', 'completed')").run(); db.prepare("INSERT INTO run_profiles (id, run_id, target_id, email_account_id) VALUES ('rp', 'run', 'ada', 'two')").run();
   const log1 = db.prepare("INSERT INTO logs (id, run_id, target_id, level, message, created_at) VALUES (?, 'run', 'ada', 'info', ?, datetime('now'))"); log1.run("l1", "Email sent to Ada Demo"); log1.run("l2", "Daily limit reached — rescheduled to 2027-01-04T09:15:00.000Z");
@@ -141,6 +146,6 @@ try {
   await page.goto(base + "/"); await page.getByText("1 email", { exact: true }).waitFor();
   console.log("ok emails of today, at the right time");
   assert.deepEqual(errors, []); db.close();
-  console.log("PASS mailbox test: no result, broken answers, expired session, both halves, two at once, kept, copied, steady buttons, renamed, gone, archive, notifications, preview, times");
+  console.log("PASS mailbox test: no result, broken answers, expired session, both halves, two at once, kept, copied, steady buttons, renamed, gone, archive, notifications, preview, free buttons, times");
 } catch (error) { console.error(log); throw error; }
 finally { await browser?.close(); if (app && app.exitCode === null) { app.kill("SIGTERM"); await Promise.race([new Promise(done => app.once("exit", done)), wait(5_000)]); } await rm(tmp, { recursive: true, force: true }); }

@@ -407,7 +407,7 @@ function LinkedInTab({ initialAccounts }: { initialAccounts: LiAccount[] }) {
             <form onSubmit={save} className="flex flex-col gap-3">
               <div>
                 <label className="label text-xs text-base-content/70 pb-1">Display name</label>
-                <input className="input input-bordered input-sm w-full bg-base-300/50" placeholder="e.g. Mohammad LinkedIn" value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} required />
+                <input className="input input-bordered input-sm w-full bg-base-300/50" placeholder="e.g. Sales team LinkedIn" value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} required />
               </div>
               <div>
                 <label className="label text-xs text-base-content/70 pb-1">Email</label>

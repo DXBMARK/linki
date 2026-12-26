@@ -14,7 +14,7 @@ export default function handler(req: NextApiRequest, res: NextApiResponse) {
         `SELECT t.* FROM targets t
          JOIN list_targets lt ON lt.target_id = t.id
          WHERE lt.list_id = ?
-         ORDER BY t.created_at DESC`
+         ORDER BY t.created_at DESC, t.rowid`
       )
       .all(id);
     return res.json({ ...list, targets });
