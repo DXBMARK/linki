@@ -20,7 +20,7 @@ function open() {
   const cols = "first_name,last_name,full_name,title,company,location,degree,object_urn,summary,open_link,company_industry,company_location,tenure_months,spotlight_badges,connection_requested_at,connected_at";
   db.exec(`CREATE TABLE lists (id TEXT PRIMARY KEY, sales_nav_url TEXT, account_id TEXT);
     CREATE TABLE accounts (id TEXT PRIMARY KEY, li_profile TEXT);
-    CREATE TABLE targets (id TEXT PRIMARY KEY, linkedin_url TEXT UNIQUE, sales_nav_url TEXT, ${cols});
+    CREATE TABLE companies (id TEXT PRIMARY KEY, name TEXT, domain TEXT, website TEXT); CREATE TABLE targets (id TEXT PRIMARY KEY, company_id TEXT, linkedin_url TEXT UNIQUE, sales_nav_url TEXT, ${cols});
     CREATE TABLE list_targets (list_id TEXT, target_id TEXT, PRIMARY KEY (list_id, target_id));
     CREATE TABLE list_imports (id TEXT, list_id TEXT, status TEXT, source TEXT);
     ${schema.join(";")};

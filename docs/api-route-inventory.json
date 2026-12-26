@@ -98,6 +98,22 @@
       ]
     },
     {
+      "file": "pages/api/companies/links.ts",
+      "example": "/api/companies/links",
+      "normal": "trusted operator session (or explicitly approved internal service)",
+      "dataOnly": [
+        "deny all"
+      ]
+    },
+    {
+      "file": "pages/api/export.ts",
+      "example": "/api/export",
+      "normal": "trusted operator session",
+      "dataOnly": [
+        "POST owner"
+      ]
+    },
+    {
       "file": "pages/api/companies/index.ts",
       "example": "/api/companies",
       "normal": "trusted operator session (or explicitly approved internal service)",

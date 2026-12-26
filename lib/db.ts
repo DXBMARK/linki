@@ -599,6 +599,23 @@ function runMigrations(db: Database.Database) {
       imported_at TEXT NOT NULL DEFAULT (datetime('now'))
     )`,
     "CREATE INDEX IF NOT EXISTS idx_csv_imports_user ON csv_imports(user_id, imported_at)",
+    // What each download of contacts or companies held. Counts only: no names, addresses or search words.
+    `CREATE TABLE IF NOT EXISTS data_exports (
+      id TEXT PRIMARY KEY,
+      user_id TEXT NOT NULL,
+      kind TEXT NOT NULL, format TEXT NOT NULL, scope TEXT NOT NULL,
+      records INTEGER NOT NULL,
+      app_revision TEXT,
+      exported_at TEXT NOT NULL DEFAULT (datetime('now'))
+    )`,
+    // Every time a person connected contacts to companies in one step, with what changed, so it can be undone.
+    `CREATE TABLE IF NOT EXISTS company_link_batches (
+      id TEXT PRIMARY KEY,
+      user_id TEXT NOT NULL,
+      changes TEXT NOT NULL,
+      made_at TEXT NOT NULL DEFAULT (datetime('now')),
+      undone_at TEXT
+    )`,
     `CREATE TABLE IF NOT EXISTS browser_job_leads (
       job_id TEXT NOT NULL REFERENCES browser_jobs(id) ON DELETE CASCADE,
       lead_key TEXT NOT NULL,

@@ -4,6 +4,7 @@ import { useServerMode } from "@/lib/use-linkedin-automation";
 import { useLinkiExtension } from "@/lib/use-browser-import";
 import { leadListUrl } from "@/lib/linkedin/browser-leads";
 import LinkAccount from "@/components/lists/LinkAccount";
+import ExportButton, { type ExportScope } from "@/components/ExportButton";
 import { BrowserJobCards, describeJob, useListReads } from "@/components/lists/BrowserJob";
 import { EnrichDialog, EnrichmentCard, useEnrichment } from "@/components/lists/Enrichment";
 import { providersAllowed } from "@/lib/limits";
@@ -32,6 +33,7 @@ interface Target {
   full_name: string | null;
   title: string | null;
   company: string | null;
+  company_id?: string | null;
   location: string | null;
   degree: number | null;
   connection_requested_at: string | null;
@@ -358,6 +360,11 @@ export default function ListDetailPage({
     ? filteredTargets.map((t) => t.id)
     : [...selected];
   const effectiveSelectedCount = allFilteredSelected ? filteredTargets.length : selected.size;
+  const exportScopes: ExportScope[] = [
+    ...(effectiveSelectedCount > 0 ? [{ key: "selected", label: `Selected contacts (${effectiveSelectedCount})`, selection: { scope: "selected" as const, ids: effectiveSelectedIds } }] : []),
+    ...(filteredTargets.length !== targets.length ? [{ key: "filtered", label: `Filtered results, every page (${filteredTargets.length})`, selection: { scope: "filtered" as const, ids: filteredTargets.map((t) => t.id) } }] : []),
+    { key: "all", label: `Everyone on this list (${targets.length})`, selection: { scope: "lists" as const, lists: [initialList.id] } },
+  ];
 
   async function deleteSelected() {
     if (effectiveSelectedCount === 0) return;
@@ -685,6 +692,7 @@ export default function ListDetailPage({
           >
             <RiDownloadLine size={15} /> {importing || reads.active?.kind === "import" ? "Importing…" : "Import"}
           </button>
+          {targets.length > 0 && <ExportButton kind="contacts" scopes={exportScopes} />}
         </div>
       </div>
 
@@ -877,7 +885,7 @@ export default function ListDetailPage({
                     </td>
                     <td className="font-medium whitespace-nowrap">{t.full_name ?? "—"}</td>
                     <td className="text-base-content/70 max-w-50 truncate">{t.title ?? "—"}</td>
-                    <td className="text-base-content/70">{t.company ?? "—"}</td>
+                    <td className="text-base-content/70" onClick={(e) => t.company_id && e.stopPropagation()}>{t.company_id ? <Link className="link link-hover" href={`/companies/${t.company_id}`}>{t.company ?? "Company"}</Link> : t.company ?? "—"}</td>
                     <td className="text-xs">
                       {t.email
                         ? <>{t.email}<span className={`block ${t.email_status === "verified" ? "text-success" : "text-warning"}`}>{t.email_status === "verified" ? "Confirmed" : t.email_status === "invalid" ? "Invalid" : "Not verified"}</span></>

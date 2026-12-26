@@ -56,7 +56,7 @@ test("first enabled start pauses leftover work once and keeps later operator wor
 test("a lead keeps one record when its Sales Navigator link changes between imports", () => {
   const db = new DatabaseSync(":memory:");
   const cols = "first_name,last_name,full_name,title,company,location,degree,object_urn,summary,open_link,company_industry,company_location,tenure_months,spotlight_badges";
-  db.exec(`CREATE TABLE targets (id TEXT PRIMARY KEY, linkedin_url TEXT UNIQUE, sales_nav_url TEXT, ${cols});
+  db.exec(`CREATE TABLE companies (id TEXT PRIMARY KEY, name TEXT, domain TEXT, website TEXT); CREATE TABLE targets (id TEXT PRIMARY KEY, company_id TEXT, linkedin_url TEXT UNIQUE, sales_nav_url TEXT, ${cols});
     CREATE TABLE list_targets (list_id TEXT, target_id TEXT, PRIMARY KEY (list_id, target_id));`);
   db.transaction = work => () => { db.exec("BEGIN"); try { const r = work(); db.exec("COMMIT"); return r; } catch (e) { db.exec("ROLLBACK"); throw e; } };
   const lead = (id, token, title) => ({ ...Object.fromEntries(["firstName", "lastName", "company", "location", "degree", "objectUrn", "summary", "companyIndustry", "companyLocation", "tenureMonths", "spotlightBadges"].map(k => [k, null])),
@@ -73,7 +73,7 @@ test("leads read by the browser update known contacts without erasing stored det
   const db = new DatabaseSync(":memory:");
   const cols = "first_name,last_name,full_name,title,company,location,degree,object_urn,summary,open_link,company_industry,company_location,tenure_months,spotlight_badges";
   db.exec(`CREATE TABLE lists (id TEXT PRIMARY KEY, sales_nav_url TEXT); INSERT INTO lists VALUES ('l', NULL);
-    CREATE TABLE targets (id TEXT PRIMARY KEY, linkedin_url TEXT UNIQUE, sales_nav_url TEXT, ${cols});
+    CREATE TABLE companies (id TEXT PRIMARY KEY, name TEXT, domain TEXT, website TEXT); CREATE TABLE targets (id TEXT PRIMARY KEY, company_id TEXT, linkedin_url TEXT UNIQUE, sales_nav_url TEXT, ${cols});
     CREATE TABLE list_targets (list_id TEXT, target_id TEXT, PRIMARY KEY (list_id, target_id));
     INSERT INTO targets (id, linkedin_url, sales_nav_url, full_name, company, summary, object_urn, open_link)
       VALUES ('known','https://www.linkedin.com/in/ACw_1','https://www.linkedin.com/sales/lead/ACw_1,NAME_SEARCH,old','A','Fixture Ltd','About','urn:1',1);`);

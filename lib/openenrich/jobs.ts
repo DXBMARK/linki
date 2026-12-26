@@ -3,6 +3,7 @@ import { randomUUID } from "node:crypto";
 import { LIST_ORDER } from "../list-order.ts";
 import type { OpenEnrich } from "./client.ts";
 import { companyDomain, judge, personName, plain, type Evidence, type Outcome, type Reading } from "./evidence.ts";
+import { fillCompanyDomains } from "../company-link.ts";
 import { callsItself, RESOLVER, resolveCompany, type Resolved } from "./resolve.ts";
 import { findPerson, READER, type SiteReader } from "./site.ts";
 import type { Claimed, LeadStore, Person } from "./store.ts";
@@ -264,5 +265,7 @@ export function copyResults(db: DB, id: string, results: Awaited<ReturnType<Lead
     const open = db.prepare("SELECT count(*) n FROM enrichment_items WHERE job_id = ? AND applied_at IS NULL").get(id) as { n: number };
     if (open.n) throw new Error("results_missing");
     db.prepare("UPDATE enrichment_jobs SET status = 'done', error = NULL, finished_at = datetime('now') WHERE id = ? AND status <> 'done'").run(id);
+    // A website that was confirmed now also serves the company record, where nobody has entered one.
+    fillCompanyDomains(db);
   })();
 }

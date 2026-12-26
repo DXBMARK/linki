@@ -6,7 +6,7 @@ const uuid = new RegExp('^' + id + '$');
 const readAuth = new Set(['/api/auth/providers', '/api/auth/session', '/api/auth/csrf']);
 const writeAuth = new Set(['/api/auth/callback/credentials', '/api/auth/signout']);
 const readData = new Set(['/api/lists', '/api/targets', '/api/companies', '/api/system/update']);
-const createData = new Set(['/api/lists', '/api/targets']);
+const createData = new Set(['/api/lists', '/api/targets', '/api/export']);
 const list = new RegExp('^/api/lists/' + id + '(?:/csv-template|/export-csv)?$');
 const target = new RegExp('^/api/targets/' + id + '$');
 const csvImport = new RegExp('^/api/lists/' + id + '/import-csv$');
@@ -41,7 +41,7 @@ const managementRead = new Set([
   '/api/accounts', '/api/email-accounts', '/api/integrations', '/api/premium-status',
   '/api/templates', '/api/settings/import-cap', '/api/workflows', '/api/dashboard/stats',
   '/api/dashboard/agent-stats', '/api/inbox', '/api/email-health', '/api/dialer',
-  '/api/dialer/analytics', '/api/dialer/scripts', '/api/tour', '/api/activity-logs', '/api/imports',
+  '/api/dialer/analytics', '/api/dialer/scripts', '/api/tour', '/api/companies/links', '/api/activity-logs', '/api/imports',
 ]);
 const byId = new RegExp('^/api/(?:accounts|email-accounts|companies)/' + id + '$');
 const localList = new RegExp('^/api/lists/' + id + '/(?:analyze|conflicts|import-status)$');
@@ -59,7 +59,7 @@ const localCompany = new RegExp('^/api/companies/' + id + '$');
 const localListDetail = new RegExp('^/api/lists/' + id + '$');
 const targetHours = new RegExp('^/api/targets/' + id + '/hours$');
 const targetRuns = new RegExp('^/api/targets/' + id + '/runs$');
-const localPost = new Set(['/api/accounts', '/api/companies', '/api/templates', '/api/workflows', '/api/tour', '/api/dialer/scripts', '/api/dialer', '/api/email-accounts', '/api/integrations', '/api/activity-logs']);
+const localPost = new Set(['/api/accounts', '/api/companies', '/api/templates', '/api/workflows', '/api/tour', '/api/dialer/scripts', '/api/dialer', '/api/email-accounts', '/api/integrations', '/api/activity-logs', '/api/companies/links']);
 
 export function operatorPage(method: string, pathname: string): boolean {
   if (method !== 'GET' && method !== 'HEAD') return false;

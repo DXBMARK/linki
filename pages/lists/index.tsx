@@ -7,6 +7,7 @@ import { useRouter } from "next/router";
 import { getDb } from "@/lib/db";
 import { getListSummaries } from "@/lib/list-summaries";
 import ListActions from "@/components/lists/ListActions";
+import ExportButton from "@/components/ExportButton";
 import { toast } from "sonner";
 import { RiAddLine, RiDeleteBinLine, RiCloseLine, RiCalendarLine } from "react-icons/ri";
 
@@ -133,9 +134,15 @@ export default function ListsPage({ initialLists }: { initialLists: List[] }) {
           <h1 className="text-xl font-semibold">Lists</h1>
           <p className="text-base-content/70 text-sm mt-0.5">Lead lists from Sales Navigator, CSV files and contacts you add.</p>
         </div>
+        <div className="flex flex-wrap items-center gap-2">
+        {lists.some((l) => l.target_count > 0) && (
+          <ExportButton kind="contacts" scopes={[{ key: "all", label: "All contacts", selection: { scope: "all" }, offersTest: true }]}
+            lists={lists.map((l) => ({ id: l.id, name: l.name, count: l.target_count }))} />
+        )}
         <button data-tour="lists-new" className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-sm font-medium bg-primary text-primary-content hover:bg-primary/90 transition-colors" onClick={() => setShowModal(true)}>
           <RiAddLine size={15} /> New List
         </button>
+        </div>
       </div>
 
       {/* Import jobs panel */}
