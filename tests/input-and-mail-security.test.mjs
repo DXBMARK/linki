@@ -11,7 +11,7 @@ import { testSmtpConnection, testImapConnection } from '../lib/email/sender.ts';
 
 function database(){
   const db=new Database(':memory:');
-  db.exec('CREATE TABLE targets (id TEXT PRIMARY KEY, linkedin_url TEXT UNIQUE, sales_nav_url TEXT, email TEXT, full_name TEXT, first_name TEXT, last_name TEXT, title TEXT, company TEXT, location TEXT, city TEXT, country TEXT, phone TEXT, headline TEXT, summary TEXT, notes TEXT); CREATE TABLE list_targets (list_id TEXT,target_id TEXT,PRIMARY KEY(list_id,target_id));');
+  db.exec('CREATE TABLE companies (id TEXT PRIMARY KEY, name TEXT, domain TEXT, website TEXT); CREATE TABLE targets (id TEXT PRIMARY KEY, company_id TEXT, linkedin_url TEXT UNIQUE, sales_nav_url TEXT, email TEXT, full_name TEXT, first_name TEXT, last_name TEXT, title TEXT, company TEXT, location TEXT, city TEXT, country TEXT, phone TEXT, headline TEXT, summary TEXT, notes TEXT); CREATE TABLE list_targets (list_id TEXT,target_id TEXT,PRIMARY KEY(list_id,target_id));');
   return db;
 }
 test('CSV rejects lookalike, credential-bearing and non-HTTPS profile references',()=>{

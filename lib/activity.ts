@@ -6,8 +6,8 @@ import { jobReport, type BrowserJob } from "./linkedin/browser-jobs.ts";
 // Nothing is filled in afterwards: a field that a job did not store is null and named under `gaps`.
 
 type DB = DatabaseType.Database;
-export type ActivityKind = "import" | "list_sync" | "account_sync" | "email_lookup";
-export type ActivitySource = "browser_extension" | "server_session" | "apollo" | "company_websites" | "csv_file" | "unknown";
+export type ActivityKind = "import" | "list_sync" | "account_sync" | "email_lookup" | "export";
+export type ActivitySource = "browser_extension" | "server_session" | "apollo" | "company_websites" | "csv_file" | "linki" | "unknown";
 export interface Activity {
   id: string;
   kind: ActivityKind;
@@ -28,9 +28,12 @@ export interface Activity {
   app_revision: string | null;
   error: string | null;
   gaps: string[];
+  /** For a download: what was in it, in words. */
+  about?: string;
 }
 
 const key = (value: string | null | undefined) => (value ? createHash("sha256").update(value).digest("hex").slice(0, 10) : null);
+const SCOPE: Record<string, string> = { all: "everything", selected: "selected records", filtered: "filtered results", lists: "chosen lists" };
 const linkedInList = (url: string | null) => /\/people\/(\d+)/.exec(url ?? "")?.[1] ?? null;
 
 export function listActivity(db: DB, userId: string, limit = 100): Activity[] {
@@ -108,7 +111,15 @@ export function listActivity(db: DB, userId: string, limit = 100): Activity[] {
     now: now(job.list_id), period: null, extension_version: null, app_revision: job.app_revision, error: job.error, gaps: gaps({ app_revision: job.app_revision }),
   }));
 
-  return [...reads, ...older, ...numbers, ...kept, ...lookups, ...files].sort((a, b) => b.started_at.localeCompare(a.started_at)).slice(0, limit);
+  const downloads = (db.prepare("SELECT * FROM data_exports WHERE user_id = ? ORDER BY exported_at DESC LIMIT ?").all(userId, limit) as {
+    id: string; kind: string; format: string; scope: string; records: number; app_revision: string | null; exported_at: string;
+  }[]).map((job): Activity => ({
+    id: job.id, kind: "export", source: "linki", status: "done", started_at: job.exported_at, finished_at: job.exported_at, list: null, account: null, list_key: null, account_key: null,
+    about: `${job.kind === "companies" ? "Companies" : "Contacts"}, ${job.format === "xlsx" ? "Excel" : "CSV"}, ${SCOPE[job.scope] ?? job.scope}`,
+    counts: { records: job.records }, now: null, period: null, extension_version: null, app_revision: job.app_revision, error: null, gaps: gaps({ app_revision: job.app_revision }),
+  }));
+
+  return [...reads, ...older, ...numbers, ...kept, ...lookups, ...files, ...downloads].sort((a, b) => b.started_at.localeCompare(a.started_at)).slice(0, limit);
 }
 
 /** The same record without names, for a report or a support request. */

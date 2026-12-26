@@ -2,7 +2,9 @@ import { operatorOnly, safeIds, signedReference } from "@/lib/operator-local";
 import type { NextApiRequest, NextApiResponse } from "next";
 import { getDb } from "@/lib/db";
 import { randomUUID } from "crypto";
+import { linkNewContacts } from "@/lib/company-link";
 import type { ActiveFilter, FilterOp } from "@/components/ui/FilterBar";
+import { buildFilterClause, searchClause } from "@/lib/contact-filter";
 
 // Parse f[0][field], f[0][op], f[0][value], f[1][field], ... from query
 function parseFilters(query: NextApiRequest["query"]): ActiveFilter[] {
@@ -16,101 +18,6 @@ function parseFilters(query: NextApiRequest["query"]): ActiveFilter[] {
     i++;
   }
   return filters;
-}
-
-function buildFilterClause(filters: ActiveFilter[]): { sql: string; params: unknown[] } {
-  const parts: string[] = [];
-  const params: unknown[] = [];
-
-  for (const f of filters) {
-    // connection_status is derived — map to real columns
-    if (f.field === "connection_status") {
-      let expr: string;
-      switch (f.value) {
-        case "replied":
-          expr = "t.last_replied_at IS NOT NULL";
-          break;
-        case "messaged":
-          expr = "t.message_sent_at IS NOT NULL AND t.last_replied_at IS NULL";
-          break;
-        case "connected":
-          expr = "t.degree = 1 AND t.message_sent_at IS NULL";
-          break;
-        case "request_sent":
-          expr = "t.connection_requested_at IS NOT NULL AND (t.degree IS NULL OR t.degree != 1)";
-          break;
-        case "not_contacted":
-        default:
-          expr = "t.connection_requested_at IS NULL AND t.message_sent_at IS NULL";
-      }
-      if (f.op === "is_not") expr = `NOT (${expr})`;
-      parts.push(expr);
-      continue;
-    }
-
-    // Safe-list of allowed columns
-    const ALLOWED: Record<string, string> = {
-      seniority: "t.seniority",
-      email_status: "t.email_status",
-      degree: "t.degree",
-      email: "t.email",
-      apollo_enriched_at: "t.apollo_enriched_at",
-      connection_requested_at: "t.connection_requested_at",
-      connected_at: "t.connected_at",
-      message_sent_at: "t.message_sent_at",
-      last_replied_at: "t.last_replied_at",
-      open_link: "t.open_link",
-      email_domain_catchall: "t.email_domain_catchall",
-      company_size: "t.company_size",
-      tenure_months: "t.tenure_months",
-      country: "t.country",
-      company_industry: "t.company_industry",
-      company: "t.company",
-    };
-
-    const col = ALLOWED[f.field];
-    if (!col) continue;
-
-    switch (f.op) {
-      case "is_set":
-        parts.push(`${col} IS NOT NULL AND ${col} != ''`);
-        break;
-      case "is_not_set":
-        parts.push(`(${col} IS NULL OR ${col} = '')`);
-        break;
-      case "is_true":
-        parts.push(`${col} = 1`);
-        break;
-      case "is_false":
-        parts.push(`(${col} = 0 OR ${col} IS NULL)`);
-        break;
-      case "is":
-        parts.push(`LOWER(${col}) = LOWER(?)`);
-        params.push(f.value ?? "");
-        break;
-      case "is_not":
-        parts.push(`LOWER(${col}) != LOWER(?)`);
-        params.push(f.value ?? "");
-        break;
-      case "contains":
-        parts.push(`${col} LIKE ?`);
-        params.push(`%${f.value ?? ""}%`);
-        break;
-      case "gt":
-        parts.push(`CAST(${col} AS REAL) > ?`);
-        params.push(Number(f.value ?? 0));
-        break;
-      case "lt":
-        parts.push(`CAST(${col} AS REAL) < ?`);
-        params.push(Number(f.value ?? 0));
-        break;
-    }
-  }
-
-  return {
-    sql: parts.length > 0 ? " AND " + parts.join(" AND ") : "",
-    params,
-  };
 }
 
 export default function handler(req: NextApiRequest, res: NextApiResponse) {
@@ -146,6 +53,7 @@ export default function handler(req: NextApiRequest, res: NextApiResponse) {
         if (operatorOnly() && typeof list_id === "string" && list_id) {
           db.prepare("INSERT INTO list_targets (list_id, target_id) VALUES (?, ?)").run(list_id, id);
         }
+        linkNewContacts(db, [id]);
       })();
     } catch (e: unknown) {
       if (e instanceof Error && e.message.includes("UNIQUE")) {
@@ -192,24 +100,13 @@ export default function handler(req: NextApiRequest, res: NextApiResponse) {
   const { list_id, page = "0", limit = "50", search } = req.query;
   const offset = Number(page) * Number(limit);
 
-  const extraClauses: string[] = [];
-  const extraParams: unknown[] = [];
-
-  if (search && typeof search === "string" && search.trim()) {
-    const like = `%${search.trim()}%`;
-    extraClauses.push("(t.full_name LIKE ? OR t.company LIKE ? OR t.title LIKE ?)");
-    extraParams.push(like, like, like);
-  }
-
-  const filters = parseFilters(req.query);
-  const { sql: filterSql, params: filterParams } = buildFilterClause(filters);
-
-  const extraWhere =
-    (extraClauses.length > 0 ? " AND " + extraClauses.join(" AND ") : "") + filterSql;
-  const allExtraParams = [...extraParams, ...filterParams];
+  const found = searchClause(search);
+  const { sql: filterSql, params: filterParams } = buildFilterClause(parseFilters(req.query));
+  const extraWhere = found.sql + filterSql;
+  const allExtraParams = [...found.params, ...filterParams];
 
   // ?full=1 → every column (used by the MCP); default stays a light list projection
-  const SELECT = `SELECT ${req.query.full === "1" ? "t.*" : `t.id, t.linkedin_url, t.full_name, t.title, t.company, t.location,
+  const SELECT = `SELECT ${req.query.full === "1" ? "t.*" : `t.id, t.linkedin_url, t.full_name, t.title, t.company, t.company_id, t.location,
           t.email, t.email_status, t.degree,
           t.connection_requested_at, t.connected_at, t.message_sent_at, t.last_replied_at,
           t.apollo_enriched_at, t.seniority, t.created_at`}

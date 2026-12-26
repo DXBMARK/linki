@@ -1,5 +1,6 @@
 import type DatabaseType from "better-sqlite3";
 import { randomUUID } from "node:crypto";
+import { linkNewContacts } from "../company-link.ts";
 import type { ScrapedProfile } from "@/lib/linkedin/scraper";
 
 /** Save scraped leads to a list. A lead already known by its Sales Navigator ID is updated, never duplicated.
@@ -38,11 +39,13 @@ export function insertProfiles(db: DatabaseType.Database, listId: string, profil
 
   let imported = 0;
   let skipped = 0;
+  const created: string[] = [];
   db.transaction(() => {
     for (const p of profiles) {
       const leadKey = /^https:\/\/www\.linkedin\.com\/sales\/lead\/[^,]+,/.exec(p.salesNavUrl ?? "")?.[0];
       const known = leadKey ? findByLead.get(leadKey.length, leadKey) as { linkedin_url: string } | undefined : undefined;
       const url = known?.linkedin_url ?? p.linkedinUrl ?? p.salesNavUrl;
+      const isNew = !findTarget.get(url);
       insertTarget.run(
         randomUUID(), url, p.salesNavUrl,
         p.firstName, p.lastName, p.fullName,
@@ -52,10 +55,12 @@ export function insertProfiles(db: DatabaseType.Database, listId: string, profil
         p.tenureMonths, p.spotlightBadges
       );
       const target = findTarget.get(url) as { id: string };
+      if (isNew) created.push(target.id);
       const result = insertLink.run(listId, target.id);
       if (result.changes > 0) imported++;
       else skipped++;
     }
+    linkNewContacts(db, created);
   })();
   return { imported, skipped };
 }

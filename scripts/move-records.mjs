@@ -15,7 +15,7 @@ import path from "node:path";
 import Database from "better-sqlite3";
 
 /** Records that name the account which did the work: table, the column with the account, the column that tells the rows apart. */
-const RECORDS = [["browser_jobs", "user_id", "id"], ["account_reads", "user_id", "id"], ["csv_imports", "user_id", "id"], ["enrichment_jobs", "user_id", "id"], ["linkedin_oidc_receipts", "operator_id", "account_id"]];
+const RECORDS = [["browser_jobs", "user_id", "id"], ["account_reads", "user_id", "id"], ["csv_imports", "user_id", "id"], ["enrichment_jobs", "user_id", "id"], ["company_link_batches", "user_id", "id"], ["data_exports", "user_id", "id"], ["linkedin_oidc_receipts", "operator_id", "account_id"]];
 /** These belong to the sign-in itself, so they stay: open sign-ins and one-time links are not work that somebody did. */
 const STAY = ["account_links", "linkedin_oidc_attempts", "oauth_auth_codes", "oauth_tokens"];
 

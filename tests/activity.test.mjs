@@ -12,12 +12,12 @@ import { ENRICHMENT_TABLES } from "../lib/openenrich/jobs.ts";
 
 const LIST = "https://www.linkedin.com/sales/lists/people/7000000000000000001", SHA = "a".repeat(40);
 const source = readFileSync(new URL("../lib/db.ts", import.meta.url), "utf8");
-const tables = [...source.matchAll(/`(CREATE TABLE IF NOT EXISTS (?:browser_job|account_re|csv_imports)[^`]+)`/g)].map(m => m[1]);
+const tables = [...source.matchAll(/`(CREATE TABLE IF NOT EXISTS (?:browser_job|account_re|csv_imports|data_exports)[^`]+)`/g)].map(m => m[1]);
 function open() {
   const db = new Database(":memory:");
   db.exec(`CREATE TABLE lists (id TEXT PRIMARY KEY, name TEXT, sales_nav_url TEXT, account_id TEXT);
     CREATE TABLE accounts (id TEXT PRIMARY KEY, name TEXT, li_profile TEXT, li_connections INT, li_pending INT, li_profile_views INT, li_views_period TEXT, li_stats_source TEXT, li_stats_synced_at TEXT);
-    CREATE TABLE targets (id TEXT PRIMARY KEY, linkedin_url TEXT UNIQUE, sales_nav_url TEXT, first_name, last_name, full_name, title, company, location, degree, object_urn, summary, open_link, company_industry, company_location, tenure_months, spotlight_badges, connection_requested_at, connected_at);
+    CREATE TABLE companies (id TEXT PRIMARY KEY, name TEXT, domain TEXT, website TEXT); CREATE TABLE targets (id TEXT PRIMARY KEY, company_id TEXT, linkedin_url TEXT UNIQUE, sales_nav_url TEXT, first_name, last_name, full_name, title, company, location, degree, object_urn, summary, open_link, company_industry, company_location, tenure_months, spotlight_badges, connection_requested_at, connected_at);
     CREATE TABLE list_targets (list_id TEXT, target_id TEXT, PRIMARY KEY (list_id, target_id));
     CREATE TABLE list_imports (id TEXT, list_id TEXT, status TEXT, total INT, count INT, imported INT, skipped INT, error TEXT, started_at TEXT, finished_at TEXT, account_id TEXT, sales_nav_url TEXT, source TEXT);
     ${tables.join(";")}; ${ENRICHMENT_TABLES.join(";")};

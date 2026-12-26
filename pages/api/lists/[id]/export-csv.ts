@@ -12,8 +12,8 @@ export default function handler(req: NextApiRequest, res: NextApiResponse) {
   const db = getDb();
   if (!db.prepare("SELECT id FROM lists WHERE id = ?").get(id)) return res.status(404).json({error:"List not found"});
   const rows = db.prepare("SELECT " + fields.map(field => "t." + field).join(", ") +
-    " FROM targets t JOIN list_targets lt ON lt.target_id = t.id WHERE lt.list_id = ? " + LIST_ORDER + " LIMIT 5001").all(id);
-  if (rows.length > 5000) return res.status(413).json({error:"Export exceeds 5000 rows"});
+    " FROM targets t JOIN list_targets lt ON lt.target_id = t.id WHERE lt.list_id = ? " + LIST_ORDER + " LIMIT 20001").all(id);
+  if (rows.length > 20000) return res.status(413).json({error:"Export exceeds 5000 rows"});
   const data = (rows as Record<string, unknown>[]).map(row=>fields.map(field=>row[field] ?? ""));
   const csv = Papa.unparse({fields:[...fields],data}, {escapeFormulae:true});
   res.setHeader("Content-Type","text/csv; charset=utf-8");

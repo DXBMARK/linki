@@ -79,7 +79,7 @@ test("answers that are incomplete, paid or about someone else are refused", () =
 /** Linki's own database, PostgreSQL with the deployed functions, and an OpenEnrich that answers from memory. */
 async function world(t, answers = {}) {
   const db = new Database(":memory:"); db.pragma("foreign_keys = ON");
-  db.exec("CREATE TABLE lists (id TEXT PRIMARY KEY); CREATE TABLE companies (id TEXT PRIMARY KEY, website TEXT, domain TEXT); CREATE TABLE targets (id TEXT PRIMARY KEY, first_name TEXT, last_name TEXT, full_name TEXT, title TEXT, company TEXT, location TEXT, company_id TEXT, email TEXT, email_status TEXT, created_at TEXT DEFAULT (datetime('now'))); CREATE TABLE list_targets (list_id TEXT, target_id TEXT)");
+  db.exec("CREATE TABLE lists (id TEXT PRIMARY KEY); CREATE TABLE companies (id TEXT PRIMARY KEY, name TEXT, website TEXT, domain TEXT); CREATE TABLE targets (id TEXT PRIMARY KEY, first_name TEXT, last_name TEXT, full_name TEXT, title TEXT, company TEXT, location TEXT, company_id TEXT, email TEXT, email_status TEXT, created_at TEXT DEFAULT (datetime('now'))); CREATE TABLE list_targets (list_id TEXT, target_id TEXT)");
   for (const sql of ENRICHMENT_TABLES) db.exec(sql);
   db.prepare("INSERT INTO lists VALUES ('uk'), ('other')").run();
   const people = [["Ada Byrne", "Acme Estates Ltd", "=HYPERLINK(\"https://x\")"], ["Zoë O'Neil", "Acme Estates Ltd", "Head, \"Sales\""], ["Omar Haddad", "Northwind Capital", "Partner"], ["Lee Fourth", "Acme Estates Ltd", "Broker"]];

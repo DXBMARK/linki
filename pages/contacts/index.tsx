@@ -1,10 +1,13 @@
 import { linkiFetch } from "@/lib/app-path";
 import Busy from "@/components/ui/Busy";
 import Head from "next/head";
+import Link from "next/link";
+import ExportButton, { type ExportScope } from "@/components/ExportButton";
 import { useState, useEffect, useRef } from "react";
 import { GetServerSideProps } from "next";
 import { useRouter } from "next/router";
 import { getDb } from "@/lib/db";
+import { TEST_CONTACTS } from "@/lib/test-contacts";
 import { toast } from "sonner";
 import {
   RiExternalLinkLine, RiArrowLeftSLine, RiArrowRightSLine,
@@ -23,6 +26,7 @@ interface Contact {
   full_name: string | null;
   title: string | null;
   company: string | null;
+  company_id?: string | null;
   location: string | null;
   email: string | null;
   email_status: string | null;
@@ -59,7 +63,8 @@ export const getServerSideProps: GetServerSideProps = async () => {
       .prepare("SELECT COUNT(*) as c FROM targets t WHERE EXISTS (SELECT 1 FROM list_targets lt WHERE lt.target_id = t.id)")
       .get() as { c: number }
   ).c;
-  return { props: { lists, total } };
+  const tests = (db.prepare(`SELECT COUNT(*) c FROM (${TEST_CONTACTS})`).get() as { c: number }).c;
+  return { props: { lists, total, tests } };
 };
 
 function ConnectionIcon({ t }: { t: Contact }) {
@@ -76,7 +81,7 @@ function ConnectionIcon({ t }: { t: Contact }) {
   );
 }
 
-export default function ContactsPage({ lists: initialLists, total: initialTotal }: { lists: ListOption[]; total: number }) {
+export default function ContactsPage({ lists: initialLists, total: initialTotal, tests }: { lists: ListOption[]; total: number; tests: number }) {
   const router = useRouter();
   const [lists, setLists] = useState(initialLists);
   const [contacts, setContacts] = useState<Contact[]>([]);
@@ -240,6 +245,11 @@ export default function ContactsPage({ lists: initialLists, total: initialTotal 
   }
 
   const hasActiveFilters = filters.length > 0 || listId || search;
+  const exportScopes: ExportScope[] = [
+    ...(selected.size > 0 ? [{ key: "selected", label: `Selected contacts (${selected.size})`, selection: { scope: "selected" as const, ids: [...selected] } }] : []),
+    ...(hasActiveFilters ? [{ key: "filtered", label: "Filtered results, every page", selection: { scope: "filtered" as const, list_id: listId || undefined, search: debouncedSearch || undefined, filters }, offersTest: !listId }] : []),
+    { key: "all", label: "All contacts", selection: { scope: "all" as const }, offersTest: true },
+  ];
 
   return (
     <>
@@ -258,14 +268,18 @@ export default function ContactsPage({ lists: initialLists, total: initialTotal 
             <p className="text-base-content/70 text-sm mt-0.5">
               {total.toLocaleString()} contact{total !== 1 ? "s" : ""}
               {hasActiveFilters ? " matching filters" : " total"}
+              {!hasActiveFilters && tests > 0 ? `, ${tests} of them for testing` : ""}
             </p>
           </div>
-          <button
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-sm font-medium bg-primary text-primary-content hover:bg-primary/90 transition-colors"
-            onClick={() => setShowNewContact(true)}
-          >
-            <RiAddLine size={15} /> New Contact
-          </button>
+          <div className="flex flex-wrap items-center gap-2">
+            <ExportButton kind="contacts" scopes={exportScopes} lists={lists.map((l) => ({ id: l.id, name: l.name, count: l.target_count }))} />
+            <button
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-sm font-medium bg-primary text-primary-content hover:bg-primary/90 transition-colors"
+              onClick={() => setShowNewContact(true)}
+            >
+              <RiAddLine size={15} /> New Contact
+            </button>
+          </div>
         </div>
 
         {/* Filter row */}
@@ -381,7 +395,9 @@ export default function ContactsPage({ lists: initialLists, total: initialTotal 
                         </div>
                       </td>
                       <td className="text-base-content/70 max-w-44 truncate">{c.title ?? "—"}</td>
-                      <td className="text-base-content/70 truncate max-w-36">{c.company ?? "—"}</td>
+                      <td className="text-base-content/70 truncate max-w-36" onClick={(e) => c.company_id && e.stopPropagation()}>
+                        {c.company_id ? <Link className="link link-hover" href={`/companies/${c.company_id}`}>{c.company ?? "Company"}</Link> : c.company ?? "—"}
+                      </td>
                       <td className="text-base-content/70 text-xs truncate max-w-32">{c.location ?? "—"}</td>
                       <td className="text-base-content/70 text-xs font-mono max-w-40" onClick={(e) => e.stopPropagation()}>
                         {c.email ? (

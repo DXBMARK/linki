@@ -6,6 +6,8 @@ import { GetServerSideProps } from "next";
 import Link from "next/link";
 import { getDb } from "@/lib/db";
 import { toast } from "sonner";
+import ExportButton, { type ExportScope } from "@/components/ExportButton";
+import CompanyLinks from "@/components/CompanyLinks";
 import { RiAddLine, RiDeleteBinLine, RiBuildingLine, RiGlobalLine } from "react-icons/ri";
 
 interface Company {
@@ -42,6 +44,7 @@ export default function CompaniesPage({ initialCompanies }: { initialCompanies: 
   const [form, setForm] = useState(BLANK_FORM);
   const [loading, setLoading] = useState(false);
   const [search, setSearch] = useState("");
+  const [selected, setSelected] = useState<Set<string>>(new Set());
 
   async function refresh() {
     // full=1 + no paging → full company rows as a single list (page does its own search/filter)
@@ -104,6 +107,14 @@ export default function CompaniesPage({ initialCompanies }: { initialCompanies: 
     !search || c.name.toLowerCase().includes(search.toLowerCase()) || (c.domain ?? "").toLowerCase().includes(search.toLowerCase())
   );
 
+  const shownSelected = filtered.filter((c) => selected.has(c.id));
+  const allShownSelected = filtered.length > 0 && shownSelected.length === filtered.length;
+  const exportScopes: ExportScope[] = [
+    ...(shownSelected.length > 0 ? [{ key: "selected", label: `Selected companies (${shownSelected.length})`, selection: { scope: "selected" as const, ids: shownSelected.map((c) => c.id) } }] : []),
+    ...(search ? [{ key: "filtered", label: `Search results (${filtered.length})`, selection: { scope: "filtered" as const, ids: filtered.map((c) => c.id) } }] : []),
+    { key: "all", label: "All companies", selection: { scope: "all" as const } },
+  ];
+
   return (
     <>
       <Head>
@@ -111,11 +122,14 @@ export default function CompaniesPage({ initialCompanies }: { initialCompanies: 
         <meta name="robots" content="noindex, nofollow" />
       </Head>
       <div>
-        <div className="flex items-center justify-between mb-6">
+        <div className="flex flex-wrap items-center justify-between gap-3 mb-6">
           <div>
             <h1 className="text-xl font-semibold">Companies</h1>
             <p className="text-base-content/70 text-sm mt-0.5">Organisations associated with your contacts</p>
           </div>
+          <div className="flex flex-wrap items-center gap-2">
+          <CompanyLinks onChanged={refresh} />
+          <ExportButton kind="companies" scopes={exportScopes} />
           <button
             data-tour="companies-new"
             className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-sm font-medium bg-primary text-primary-content hover:bg-primary/90 transition-colors"
@@ -123,6 +137,7 @@ export default function CompaniesPage({ initialCompanies }: { initialCompanies: 
           >
             <RiAddLine size={15} /> Add Company
           </button>
+          </div>
         </div>
 
         <div className="mb-4">
@@ -143,6 +158,10 @@ export default function CompaniesPage({ initialCompanies }: { initialCompanies: 
             <table className="table w-full text-sm">
               <thead>
                 <tr className="border-base-300/50 text-base-content/70 text-xs uppercase tracking-wide">
+                  <th className="w-8">
+                    <input type="checkbox" aria-label="Select every company shown" className="checkbox checkbox-xs" checked={allShownSelected}
+                      onChange={() => setSelected(allShownSelected ? new Set() : new Set(filtered.map((c) => c.id)))} />
+                  </th>
                   <th>Name</th>
                   <th>Domain</th>
                   <th>Industry</th>
@@ -154,6 +173,10 @@ export default function CompaniesPage({ initialCompanies }: { initialCompanies: 
               <tbody>
                 {filtered.map((c) => (
                   <tr key={c.id} className="border-base-300/30 hover:bg-base-200/50">
+                    <td>
+                      <input type="checkbox" aria-label={`Select ${c.name}`} className="checkbox checkbox-xs" checked={selected.has(c.id)}
+                        onChange={() => setSelected((prev) => { const n = new Set(prev); if (n.has(c.id)) n.delete(c.id); else n.add(c.id); return n; })} />
+                    </td>
                     <td>
                       <div className="flex items-center gap-2">
                         <span className="w-6 h-6 rounded-md bg-base-300 flex items-center justify-center shrink-0">

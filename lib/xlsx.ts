@@ -1,4 +1,4 @@
-import { crc32 } from "node:zlib";
+import { crc32, deflateRawSync } from "node:zlib";
 
 // A one-sheet workbook whose first row holds the headings: they are bold, stay in view and can be filtered, and
 // each column is as wide as what it holds, within reason. Every cell is stored as text, so a spreadsheet never runs a value as a formula.
@@ -7,14 +7,18 @@ const xml = (value: string) => value.replace(/[^\t\n\r\u0020-\uD7FF\uE000-\uFFFD
 const column = (n: number): string => (n >= 26 ? column(Math.floor(n / 26) - 1) : "") + String.fromCharCode(65 + (n % 26));
 const HEAD = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>';
 
-/** Uncompressed ZIP, which every spreadsheet program reads. */
+/** Excel refuses a workbook with a longer cell. */
+const CELL_LIMIT = 32_767;
+
+/** A ZIP, which every spreadsheet program reads. Large parts are compressed; small ones are kept as they are. */
 function zip(files: [string, string][]): Buffer {
   const local: Buffer[] = [], central: Buffer[] = [];
   let offset = 0;
   for (const [name, body] of files) {
-    const path = Buffer.from(name), data = Buffer.from(body), fields = Buffer.alloc(26);
-    fields.writeUInt16LE(20, 0); fields.writeUInt16LE(0x0800, 2); fields.writeUInt16LE(0x21, 8);
-    fields.writeUInt32LE(crc32(data), 10); fields.writeUInt32LE(data.length, 14); fields.writeUInt32LE(data.length, 18); fields.writeUInt16LE(path.length, 22);
+    const path = Buffer.from(name), plain = Buffer.from(body), fields = Buffer.alloc(26);
+    const packed = plain.length > 1 << 20, data = packed ? deflateRawSync(plain) : plain;
+    fields.writeUInt16LE(20, 0); fields.writeUInt16LE(0x0800, 2); fields.writeUInt16LE(packed ? 8 : 0, 4); fields.writeUInt16LE(0x21, 8);
+    fields.writeUInt32LE(crc32(plain), 10); fields.writeUInt32LE(data.length, 14); fields.writeUInt32LE(plain.length, 18); fields.writeUInt16LE(path.length, 22);
     local.push(Buffer.from("PK\x03\x04", "latin1"), fields, path, data);
     const tail = Buffer.alloc(14); tail.writeUInt32LE(offset, 10);
     central.push(Buffer.from("PK\x01\x02\x14\x00", "latin1"), fields, tail, path);
@@ -26,7 +30,7 @@ function zip(files: [string, string][]): Buffer {
 }
 
 export function workbook(sheet: string, rows: string[][]): Buffer {
-  const cells = rows.map((row, r) => `<row r="${r + 1}">${row.map((value, c) => `<c r="${column(c)}${r + 1}"${r === 0 ? ' s="1"' : ""} t="inlineStr"><is><t xml:space="preserve">${xml(value)}</t></is></c>`).join("")}</row>`).join("");
+  const cells = rows.map((row, r) => `<row r="${r + 1}">${row.map((value, c) => `<c r="${column(c)}${r + 1}"${r === 0 ? ' s="1"' : ""} t="inlineStr"><is><t xml:space="preserve">${xml(value.slice(0, CELL_LIMIT))}</t></is></c>`).join("")}</row>`).join("");
   const count = Math.max(0, ...rows.map(row => row.length));
   const widths = Array.from({ length: count }, (_, c) => Math.min(48, Math.max(10, ...rows.slice(0, 500).map(row => (row[c] ?? "").length + 3))));
   const cols = count ? `<cols>${widths.map((w, c) => `<col min="${c + 1}" max="${c + 1}" width="${w}" customWidth="1"/>`).join("")}</cols>` : "";

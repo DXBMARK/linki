@@ -1,6 +1,7 @@
 import Papa from "papaparse";
 import type DatabaseType from "better-sqlite3";
 import { randomUUID } from "crypto";
+import { linkNewContacts } from "./company-link.ts";
 
 type DB = DatabaseType.Database;
 
@@ -157,6 +158,7 @@ export function importCsv(db: DB, listId: string, csvText: string): CsvImportRes
   `);
   const linkToList = db.prepare("INSERT OR IGNORE INTO list_targets (list_id, target_id) VALUES (?, ?)");
 
+  const created: string[] = [];
   db.transaction(() => {
     for (const row of rows) {
       let targetId: string;
@@ -180,6 +182,7 @@ export function importCsv(db: DB, listId: string, csvText: string): CsvImportRes
         }
       }
 
+      if (isNew) created.push(targetId);
       const linkResult = linkToList.run(listId, targetId);
       if (linkResult.changes > 0) {
         if (isNew) imported++; else updated++;
@@ -187,6 +190,7 @@ export function importCsv(db: DB, listId: string, csvText: string): CsvImportRes
         skipped++; // already in this list, no changes
       }
     }
+    linkNewContacts(db, created);
   })();
 
   return { imported, updated, skipped, errors };
