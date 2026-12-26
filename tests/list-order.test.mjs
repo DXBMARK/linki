@@ -1,8 +1,9 @@
 // People imported in the same second keep the order of their file: on the list, in its CSV and when Linki proposes whom to look up.
-import test from "node:test"; import assert from "node:assert/strict"; import { DatabaseSync } from "node:sqlite"; import { registerHooks } from "node:module";
+import test from "node:test"; import assert from "node:assert/strict"; import { readFileSync } from "node:fs"; import { DatabaseSync } from "node:sqlite"; import { registerHooks } from "node:module";
 const db = new DatabaseSync(":memory:"); globalThis.__listOrderDb = db;
 const hook = registerHooks({ resolve(s, c, next) {
   if (s === "@/lib/db") return { url: "data:text/javascript,export const getDb=()=>globalThis.__listOrderDb", shortCircuit: true };
+  if (s === "@/lib/list-order") return { url: new URL("../lib/list-order.ts", import.meta.url).href, shortCircuit: true };
   if (s === "@/lib/operator-local") return { url: "data:text/javascript,export const operatorOnly=h=>h,signedReference=()=>null", shortCircuit: true };
   return next(s, c);
 } });
@@ -16,3 +17,6 @@ const ask = handler => { let body; const res = { status() { return this; }, setH
 test("the list shows the newest import first and keeps the order of the file", () => assert.deepEqual(ask(page).targets.map(t => t.full_name), wanted));
 test("the CSV of the list has the same order", () => { const text = String(ask(file)); assert.deepEqual(wanted.map(n => text.indexOf(n.split(" ")[0])).every((at, i, all) => at > 0 && (!i || at > all[i - 1])), true, text); });
 test("the people proposed for a lookup have the same order", () => assert.deepEqual(suggestEnrichment(db, "l", { approved: null, max: 9 }), ["7", "9", "5", "1"]));
+// The page that opens a list, and the campaign that takes its people, read them with their own queries.
+for (const [what, path, rule] of [["the page of the list", "../pages/lists/[id].tsx", /WHERE lt\.list_id = \? \$\{LIST_ORDER\}`/], ["the start of a campaign", "../pages/api/runs/index.ts", /WHERE lt\.list_id = \? \$\{LIST_ORDER\}`/], ["the people of a campaign", "../pages/api/runs/[id]/index.ts", /ORDER BY rp\.rowid\$\{pageClause\}/]])
+  test(`${what} keeps the same order`, () => assert.match(readFileSync(new URL(path, import.meta.url), "utf8"), rule));

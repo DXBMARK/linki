@@ -1,6 +1,7 @@
 import { operatorOnly, signedReference } from "@/lib/operator-local";
 import type { NextApiRequest, NextApiResponse } from "next";
 import { getDb } from "@/lib/db";
+import { LIST_ORDER } from "@/lib/list-order";
 
 export default function handler(req: NextApiRequest, res: NextApiResponse) {
   const db = getDb();
@@ -14,7 +15,7 @@ export default function handler(req: NextApiRequest, res: NextApiResponse) {
         `SELECT t.* FROM targets t
          JOIN list_targets lt ON lt.target_id = t.id
          WHERE lt.list_id = ?
-         ORDER BY t.created_at DESC, t.rowid`
+         ${LIST_ORDER}`
       )
       .all(id);
     return res.json({ ...list, targets });
