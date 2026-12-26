@@ -150,3 +150,8 @@ test("films are sent in parts, and no other file can be named", async () => {
   for (const range of [`bytes=${bytes.length}-`, "bytes=5-2", "bytes=-", "pages=1-2"]) assert.equal((await get(name, range)).status, 416, range);
   for (const file of ["private.mp4", "../app.db", "..%2fapp.db", "05-Build-a-Campaign.mp4/", ["05-Build-a-Campaign.mp4", "x"], "01-Getting-Started-and-Email.mp4"]) assert.equal((await get(file)).status, 404, String(file));
 });
+
+test("the account link command is part of the image", () => {
+  const kept = readFileSync(new URL("../.dockerignore", import.meta.url), "utf8").split(/\r?\n/);
+  assert.ok(kept.indexOf("!scripts/account-link.mjs") > kept.indexOf("scripts/*"), "scripts/* leaves the command out of the image");
+});
