@@ -168,7 +168,7 @@ export default function CompanyDetailPage({ company }: { company: Company }) {
           <div className="bg-base-200 border border-base-300/50 rounded-xl p-5 mb-4">
             <p className="text-[11px] text-base-content/70 uppercase tracking-wide mb-3">Details</p>
             <div className="grid grid-cols-2 gap-x-6 gap-y-3">
-              {company.employee_count && (
+              {!!company.employee_count && (
                 <div className="flex items-center gap-2 text-sm text-base-content/70">
                   <RiGroupLine size={13} className="text-base-content/70 shrink-0" />
                   <span>{company.employee_count.toLocaleString()} employees</span>

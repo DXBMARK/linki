@@ -154,7 +154,7 @@ export default function EmailHealth() {
                       <td className="px-5 py-3">
                         <div className="font-medium text-base-content/90 text-xs">{a.name}</div>
                         <div className="text-base-content/70 text-xs mt-0.5">{a.from_email}</div>
-                        {a.ramp_start_date && (
+                        {!!a.ramp_up_enabled && a.ramp_start_date && (
                           <div className="text-base-content/70 text-[11px] mt-0.5">
                             Ramp from {dayLabel(a.ramp_start_date.slice(0, 10))}
                           </div>
@@ -184,7 +184,7 @@ export default function EmailHealth() {
                       ))}
                       <td className="px-5 py-3 text-right text-xs text-base-content/70">
                         {a.effective_limit_today}
-                        {a.ramp_up_enabled && a.ramp_start_date && a.effective_limit_today < a.daily_email_limit && (
+                        {!!a.ramp_up_enabled && a.ramp_start_date && a.effective_limit_today < a.daily_email_limit && (
                           <span className="ml-1 text-base-content/70">(ramp)</span>
                         )}
                       </td>
