@@ -29,6 +29,7 @@ import {
   RiCrosshairLine,
   RiFileCopyLine,
   RiArchiveLine,
+  RiFlaskLine,
   RiInboxUnarchiveLine,
   RiArrowDownSLine,
 } from "react-icons/ri";
@@ -38,6 +39,7 @@ interface WorkflowCard {
   name: string;
   description: string | null;
   is_archived: number;
+  is_test: number;
   step_count: number;
   action_step_count: number;
   total_prospects: number;
@@ -126,8 +128,8 @@ export const getServerSideProps: GetServerSideProps = async () => {
   const prospectMap = Object.fromEntries(prospectRows.map(r => [r.workflow_id, r]));
 
   const workflows = db.prepare(
-    "SELECT id, name, description, is_archived, created_at FROM workflows ORDER BY created_at DESC"
-  ).all() as { id: string; name: string; description: string | null; is_archived: number; created_at: string }[];
+    "SELECT id, name, description, is_archived, is_test, created_at FROM workflows ORDER BY created_at DESC"
+  ).all() as { id: string; name: string; description: string | null; is_archived: number; is_test: number; created_at: string }[];
 
   const merged: WorkflowCard[] = workflows.map(w => ({
     ...w,
@@ -201,6 +203,13 @@ export default function WorkflowsPage({ initialWorkflows }: { initialWorkflows: 
     if (!res.ok) { toast.error((await res.json().catch(() => ({}))).error ?? "The campaign could not be changed"); return; }
     setWorkflows((prev) => prev.map((w) => w.id === id ? { ...w, is_archived: archive ? 1 : 0 } : w));
     toast.success(archive ? "Campaign archived" : "Campaign restored");
+  }
+
+  async function toggleTest(id: string, test: boolean) {
+    const res = await linkiFetch(`/api/workflows/${id}`, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ is_test: test }) });
+    if (!res.ok) { toast.error((await res.json().catch(() => ({}))).error ?? "The campaign could not be changed"); return; }
+    setWorkflows((prev) => prev.map((w) => w.id === id ? { ...w, is_test: test ? 1 : 0 } : w));
+    toast.success(test ? "Marked as a test. The dashboard's totals leave it out, and the list that only it uses." : "The dashboard's totals count it again.");
   }
 
   async function pauseRun(workflowId: string, runId: string) {
@@ -288,6 +297,7 @@ export default function WorkflowsPage({ initialWorkflows }: { initialWorkflows: 
                   <div className="flex-1 min-w-0">
                     <div className="flex items-center gap-2 flex-wrap mb-1">
                       <span className="font-semibold text-sm truncate">{w.name}</span>
+                      {w.is_test === 1 && <span className="inline-flex items-center px-1.5 py-0.5 rounded text-xs font-medium bg-base-300/60 text-base-content/70 shrink-0">Test</span>}
                       {isRunning && (
                         <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-xs font-medium bg-success/15 text-success shrink-0">
                           <span className="w-1.5 h-1.5 rounded-full bg-success animate-pulse inline-block" />
@@ -376,6 +386,12 @@ export default function WorkflowsPage({ initialWorkflows }: { initialWorkflows: 
                     >
                       <RiFileCopyLine size={12} />
                     </button>
+                    <button aria-label={w.is_test ? `Count ${w.name} in the dashboard's totals` : `Mark ${w.name} as a test`} title={w.is_test ? "Count it in the dashboard's totals" : "Mark as a test"} aria-pressed={w.is_test === 1}
+                      className="inline-flex items-center p-1.5 rounded-md text-xs bg-base-300/60 text-base-content/70 border border-base-300/50 hover:bg-base-300 hover:text-base-content transition-colors aria-pressed:text-primary aria-pressed:border-primary/40"
+                      onClick={() => toggleTest(w.id, !w.is_test)}
+                    >
+                      <RiFlaskLine size={12} />
+                    </button>
                     <button
                       title="Archive"
                       className="inline-flex items-center p-1.5 rounded-md text-xs bg-base-300/60 text-base-content/70 border border-base-300/50 hover:bg-base-300 hover:text-base-content transition-colors"
@@ -426,10 +442,16 @@ export default function WorkflowsPage({ initialWorkflows }: { initialWorkflows: 
                         <Icon size={15} className={style.icon} />
                       </div>
                       <div className="flex-1 min-w-0">
-                        <p className="text-sm font-medium truncate">{w.name}</p>
+                        <p className="text-sm font-medium flex items-center gap-2 min-w-0"><span className="truncate">{w.name}</span>{w.is_test === 1 && <span className="inline-flex items-center px-1.5 py-0.5 rounded text-xs font-medium bg-base-300/60 text-base-content/70 shrink-0">Test</span>}</p>
                         <p className="text-xs text-base-content/70">{w.action_step_count} steps · {w.total_prospects} prospects</p>
                       </div>
                       <div className="flex items-center gap-1 shrink-0">
+                        <button aria-label={w.is_test ? `Count ${w.name} in the dashboard's totals` : `Mark ${w.name} as a test`} title={w.is_test ? "Count it in the dashboard's totals" : "Mark as a test"} aria-pressed={w.is_test === 1}
+                          className="inline-flex items-center p-1.5 rounded-md text-xs bg-base-300/60 text-base-content/70 border border-base-300/50 hover:bg-base-300 hover:text-base-content transition-colors aria-pressed:text-primary aria-pressed:border-primary/40"
+                          onClick={() => toggleTest(w.id, !w.is_test)}
+                        >
+                          <RiFlaskLine size={12} />
+                        </button>
                         <button
                           title="Restore"
                           className="inline-flex items-center p-1.5 rounded-md text-xs bg-base-300/60 text-base-content/70 border border-base-300/50 hover:bg-base-300 hover:text-base-content transition-colors"
