@@ -1,10 +1,9 @@
 import type { NextApiRequest, NextApiResponse } from "next";
-import { simpleParser } from "mailparser";
 import { getDb } from "@/lib/db";
 import { sendEmail, type EmailAccount } from "@/lib/email/sender";
 import { decryptSecret } from "@/lib/crypto";
-import { openMailbox, type MailboxSignIn } from "@/lib/email/imap";
-import { keepSent, withSent, type EmailMessage } from "@/lib/email/sent";
+import { ownAddresses, readThread } from "@/lib/email/thread";
+import { keepSent, withSent } from "@/lib/email/sent";
 import { randomUUID } from "crypto";
 
 // Email conversation for one contact, account-resolved automatically so callers (incl. the MCP)
@@ -67,7 +66,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     let lastErr: unknown = null;
     for (let attempt = 1; attempt <= 2; attempt++) {
       try {
-        const messages = await fetchThread(cfg, target.email.toLowerCase());
+        const messages = (await readThread(cfg, target.email, ownAddresses(db))).map(m => ({ ...m, html: null }));
         return res.json({ email_account_id: account.id, contact_email: target.email, messages: withSent(db, targetId, account.id, messages) });
       } catch (err) {
         lastErr = err;
@@ -126,67 +125,4 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
 
   res.setHeader("Allow", ["GET", "POST"]);
   return res.status(405).end();
-}
-
-
-async function fetchThread(cfg: MailboxSignIn, contactEmail: string): Promise<EmailMessage[]> {
-  return new Promise((resolve, reject) => {
-    const imap = openMailbox(cfg);
-    const done = (err?: Error) => { try { imap.end(); } catch { /* ignore */ } if (err) reject(err); };
-    const messages: EmailMessage[] = [];
-
-    imap.once("error", (err: Error) => done(err));
-    imap.once("ready", () => {
-      imap.openBox("INBOX", true, (boxErr) => {
-        if (boxErr) { done(boxErr); return; }
-        imap.search([["OR", ["FROM", contactEmail], ["TO", contactEmail]]], (searchErr, uids) => {
-          if (searchErr) { done(searchErr); return; }
-          if (uids.length === 0) { resolve([]); done(); return; }
-          const toFetch = uids.slice(-20);
-          const fetch = imap.fetch(toFetch, { bodies: "", struct: false });
-          const pending: Promise<void>[] = [];
-
-          fetch.on("message", (msg) => {
-            let uid = 0;
-            msg.on("attributes", (attrs) => { uid = attrs.uid; });
-            const p = new Promise<void>((res2) => {
-              const chunks: Buffer[] = [];
-              let bodyEnded = false;
-              msg.on("body", (stream) => {
-                stream.on("data", (c: Buffer) => chunks.push(c));
-                stream.once("end", async () => {
-                  bodyEnded = true;
-                  try {
-                    const parsed = await simpleParser(Buffer.concat(chunks));
-                    messages.push({
-                      uid,
-                      from: parsed.from?.text ?? "",
-                      to: parsed.to ? (Array.isArray(parsed.to) ? parsed.to.map(a => a.text).join(", ") : parsed.to.text) : "",
-                      subject: parsed.subject ?? "(no subject)",
-                      date: parsed.date?.toISOString() ?? new Date().toISOString(),
-                      text: parsed.text ?? "",
-                      html: null,
-                      messageId: parsed.messageId ?? null,
-                    });
-                  } catch { /* skip malformed */ }
-                  res2();
-                });
-              });
-              msg.once("end", () => { if (!bodyEnded) res2(); });
-            });
-            pending.push(p);
-          });
-
-          fetch.once("error", (fetchErr: Error) => done(fetchErr));
-          fetch.once("end", async () => {
-            await Promise.allSettled(pending);
-            messages.sort((a, b) => a.date.localeCompare(b.date));
-            resolve(messages);
-            done();
-          });
-        });
-      });
-    });
-    imap.connect();
-  });
 }

@@ -298,6 +298,19 @@ test("a conversation shows what was sent as well as the answer, and a reply stay
   const sent = await ask("reply", "POST", {}, { emailAccountId: "mail", targetId: "ada", to: "ada@example.invalid", subject: "Re: Hello", body: "Thank you.", inReplyTo: thread[1].messageId }); assert.equal(sent.status, 200);
   assert.match(sink.mail.at(-1).text, /In-Reply-To: <answer@example\.invalid>/); thread = await read(); assert.equal(thread.length, 3); assert.equal(thread.at(-1).text, "Thank you.");
 });
+test("a conversation leaves out what somebody else wrote to the contact", async () => {
+  launch({ target_ids: ["ada"] }); due(); await tick(); const mine = db.prepare("SELECT from_email FROM email_accounts").get().from_email;
+  const to = (text, who) => text.replace(/^To: .*$/m, "To: " + who);
+  inbox.letters = [
+    to(letter("Notices <notices@other.invalid>", "Your code is 1234.", "09:00"), "ada@example.invalid"),
+    to(letter("Nada Demo <nada@example.invalid>", "Another person.", "09:10"), mine),
+    to(letter(`Us <${mine}>`, "Written by hand.", "09:20"), "Ada <ada@example.invalid>"),
+    letter("Ada Demo <ada@example.invalid>", "Yes please.", "10:00"),
+  ];
+  readFrom(minutesAgo(1));
+  const { body } = await ask("thread", "GET", { targetId: "ada", emailAccountId: "mail" }), texts = body.messages.filter(m => m.uid).map(m => m.text.trim());
+  assert.deepEqual(texts, ["Written by hand.", "Yes please."]);
+});
 test("a draft keeps its list, its people and its mailbox until it starts", () => {
   const kept = { list_id: "list", target_ids: ["ada"], account_id: null, email_account_ids: ["mail"] };
   assert.equal(call("workflow", "PUT", "wf", { draft: { ...kept, anything: "else" } }).status, 200); const read = () => JSON.parse(db.prepare("SELECT draft_json FROM workflows WHERE id = 'wf'").get().draft_json);
