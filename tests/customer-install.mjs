@@ -77,7 +77,7 @@ try {
   const up = kit("upgrade", image); assert.ok(up.ok, up.text); assert.equal(await desk.inside(), true); assert.deepEqual(await kept(), ["Kept list"]);
   // The extension comes with the installation. This one has a test address without HTTPS, so it hands out the version that asks for the address.
   assert.equal((await new Browser().go("/api/extension/download")).status, 401); const offer = await (await desk.go("/api/extension")).json(), packed = await desk.go("/api/extension/download"), zip = Buffer.from(await packed.arrayBuffer());
-  assert.deepEqual([offer.host, packed.status, packed.headers.get("content-disposition"), createHash("sha256").update(zip).digest("hex")], [null, 200, `attachment; filename="linki-extension-${offer.latest}.zip"`, offer.sha256]); assert.ok(!zip.includes("dxbmark.com"), "no address of ours travels"); pass("the browser extension is handed out to signed-in people");
+  assert.deepEqual([offer.host, packed.status, packed.headers.get("content-disposition"), createHash("sha256").update(zip).digest("hex")], [null, 200, `attachment; filename="linki-extension-${offer.latest}.zip"`, offer.sha256]); assert.ok(!/dxbmark/i.test(zip.toString("latin1")), "no address of ours travels"); pass("the browser extension is handed out to signed-in people");
   assert.equal(inside("console.log(JSON.stringify(d.prepare('SELECT email, role FROM users').all()))"), JSON.stringify([{ email: owner.toLowerCase(), role: "owner" }])); pass("an upgrade keeps the customer's data and brings no account back");
 
   const saved = readdirSync(join(dir, "backups")).filter(f => f.endsWith(".tar.gz")).sort(); assert.ok(saved.length >= 2); const copy = `${project}_copy`;

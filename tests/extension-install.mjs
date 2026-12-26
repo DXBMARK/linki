@@ -20,7 +20,7 @@ const start = async options => { await open?.context.close(); return open = awai
 /** What the page hears when it asks for the extension. */
 const answers = page => page.evaluate(() => new Promise(done => {
   const heard = [];
-  addEventListener("message", ({ data }) => { if (data?.from === "linki-extension" && data.type === "ready") heard.push(data); });
+  addEventListener("message", ({ data, origin }) => { if (origin === location.origin && data?.from === "linki-extension" && data.type === "ready") heard.push(data); });
   postMessage({ from: "linki-page", type: "ping" }, location.origin);
   setTimeout(() => done(heard), 700);
 }));
