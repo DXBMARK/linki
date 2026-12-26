@@ -2055,15 +2055,11 @@ function Wizard({
                       </button>
                     </div>
                     ) : (
-                      <a data-pilot-off="" href="https://opsily.com?utm_source=linki&utm_medium=app&utm_campaign=ai-writer" target="_blank" rel="noopener noreferrer"
-                        className="flex items-center gap-3 p-3 rounded-xl bg-primary/5 border border-primary/20 hover:bg-primary/10 transition-colors">
-                        <RiRobot2Line size={15} className="text-primary shrink-0" />
-                        <div className="flex-1">
-                          <p className="text-sm text-base-content/80">AI message writer <span className="ml-1 inline-flex items-center px-1.5 py-0.5 rounded text-[11px] font-medium bg-primary/15 text-primary align-middle">Premium</span></p>
-                          <p className="text-xs text-base-content/70 mt-0.5">Auto-personalise every message from lead context. Upgrade to enable.</p>
-                        </div>
-                        <span className="text-xs font-medium text-primary shrink-0">Upgrade →</span>
-                      </a>
+                      <div data-pilot-off="" className="flex items-center gap-3 p-3 rounded-xl bg-base-200 border border-base-300/50">
+                        <RiRobot2Line size={15} className="text-base-content/60 shrink-0" />
+                        <p className="flex-1 text-sm text-base-content/80">Write with AI</p>
+                        <span className="text-xs text-base-content/70 shrink-0">Not in this edition</span>
+                      </div>
                     )}
                     {hasPremium && ws.aiEnabled ? (
                       <div className="space-y-4">
@@ -2124,15 +2120,11 @@ function Wizard({
                       </button>
                     </div>
                     ) : (
-                      <a data-pilot-off="" href="https://opsily.com?utm_source=linki&utm_medium=app&utm_campaign=ai-writer" target="_blank" rel="noopener noreferrer"
-                        className="flex items-center gap-3 p-3 rounded-xl bg-primary/5 border border-primary/20 hover:bg-primary/10 transition-colors">
-                        <RiRobot2Line size={15} className="text-primary shrink-0" />
-                        <div className="flex-1">
-                          <p className="text-sm text-base-content/80">AI email writer <span className="ml-1 inline-flex items-center px-1.5 py-0.5 rounded text-[11px] font-medium bg-primary/15 text-primary align-middle">Premium</span></p>
-                          <p className="text-xs text-base-content/70 mt-0.5">Auto-generate subject + body from lead context. Upgrade to enable.</p>
-                        </div>
-                        <span className="text-xs font-medium text-primary shrink-0">Upgrade →</span>
-                      </a>
+                      <div data-pilot-off="" className="flex items-center gap-3 p-3 rounded-xl bg-base-200 border border-base-300/50">
+                        <RiRobot2Line size={15} className="text-base-content/60 shrink-0" />
+                        <p className="flex-1 text-sm text-base-content/80">Write with AI</p>
+                        <span className="text-xs text-base-content/70 shrink-0">Not in this edition</span>
+                      </div>
                     )}
                     {hasPremium && ws.aiEnabled ? (
                       <div className="space-y-4">
