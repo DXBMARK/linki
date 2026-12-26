@@ -85,7 +85,7 @@ export default function Setup() {
             {state.operator ? <p>You are signed in as {state.operator.email}.</p> : <p>This is a service connection, not a person. Sign in to use Linki.</p>}
           </Item>
 
-          <Item tone={!state.reading || extension === undefined ? "off" : title.tone === "ok" ? "ready" : "action"} title={`Linki extension in this browser${state.reading ? `: ${title.text.charAt(0).toLowerCase()}${title.text.slice(1)}` : ""}`}>
+          <Item tone={!state.reading || extension === undefined ? "off" : title.tone === "ok" ? "ready" : "action"} title={`Linki extension${state.reading ? `: ${title.text.charAt(0).toLowerCase()}${title.text.slice(1)}` : ""}`}>
             {state.reading ? <ExtensionCard seen={extension} release={release} accounts={state.accounts} ask={ask} /> : <p>Reading LinkedIn is turned off on this server.</p>}
           </Item>
 

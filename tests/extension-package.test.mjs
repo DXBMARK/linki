@@ -1,9 +1,8 @@
-import { createPublicKey } from "node:crypto";
 // The packages: the same source gives the same file, and each asks for nothing beyond what it uses.
 import test from "node:test";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { createHash } from "node:crypto";
+import { createHash, createPublicKey } from "node:crypto";
 import { mkdtempSync, readFileSync, readdirSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
