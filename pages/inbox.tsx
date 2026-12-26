@@ -527,13 +527,7 @@ export default function InboxPage() {
                 {reclassifyingAll ? "Reclassifying…" : "Reclassify all"}
               </button>
             </>
-          ) : hasPremium === false && (
-            <a data-pilot-off="" href="https://opsily.com?utm_source=linki&utm_medium=app&utm_campaign=reply-ai" target="_blank" rel="noopener noreferrer"
-              title="AI reply classification + auto-followup is a premium feature"
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium bg-primary/10 border border-primary/20 text-primary hover:bg-primary/20 transition-colors">
-              Auto-classify replies · Upgrade →
-            </a>
-          )}
+          ) : null}
         </div>
       </div>
 
