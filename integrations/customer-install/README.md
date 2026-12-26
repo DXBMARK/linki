@@ -21,14 +21,13 @@ from somewhere else. It creates no administrator and no default account.
 
 ### The browser extension
 
-The extension works with one Linki address only, so the customer gets a package of their own. DXBMARK makes it from the same
-source and hands over both files with their checksums:
+Nothing has to be packed for a customer. After signing in, the customer opens **Setup** and chooses **Download**. Linki hands out
+the extension made for the address it was installed under, with the steps and the SHA-256 checksum next to it. **Settings,
+Integrations** shows the same, and says when a newer version is waiting.
 
-```sh
-python3 scripts/package-extension.py OUTPUT_FOLDER --host linki.example.com
-```
-
-A package made for another address, such as DXBMARK's own test server, does not work here and should not be handed over.
+A Linki under an address without HTTPS, or with a port, hands out the version for any address instead. That one asks for the
+address of Linki when it is turned on, and works only with an HTTPS address. It is also on
+[GitHub](https://github.com/DXBMARK/linki/releases).
 
 ## Afterwards
 

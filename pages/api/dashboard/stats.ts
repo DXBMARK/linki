@@ -1,5 +1,6 @@
 import type { NextApiRequest, NextApiResponse } from "next";
 import { getDb } from "@/lib/db";
+import { NOT_A_TEST_LIST, NOT_A_TEST_LOG } from "@/lib/test-campaigns";
 
 export default function handler(req: NextApiRequest, res: NextApiResponse) {
   if (req.method !== "GET") return res.status(405).end();
@@ -16,7 +17,8 @@ export default function handler(req: NextApiRequest, res: NextApiResponse) {
     const lists = db.prepare("SELECT id, name FROM lists ORDER BY name").all() as { id: string; name: string }[];
     const workflows = db.prepare("SELECT id, name FROM workflows ORDER BY name").all() as { id: string; name: string }[];
 
-    // Today's summary (always global — not scoped to filter)
+    // Today's summary (always global — not scoped to filter). A test counts only while it is the one that was chosen.
+    const chosen = workflowId || listId;
     const today = db.prepare(`
       SELECT
         COUNT(CASE WHEN message LIKE 'Visited%' THEN 1 END) AS visits_today,
@@ -25,26 +27,26 @@ export default function handler(req: NextApiRequest, res: NextApiResponse) {
         COUNT(CASE WHEN message LIKE 'InMail sent%' THEN 1 END) AS inmails_today,
         COUNT(CASE WHEN message LIKE 'Email sent%' THEN 1 END) AS emails_today
       FROM logs
-      WHERE date(created_at) = date('now')
-    `).get() as Record<string, number>;
+      WHERE date(created_at) = date('now') AND (${NOT_A_TEST_LOG}${chosen ? ` OR run_id IN (SELECT id FROM runs WHERE ${workflowId ? "workflow_id" : "list_id"} = ?)` : ""})
+    `).get(...(chosen ? [chosen] : [])) as Record<string, number>;
 
     if (!workflowId && !listId) {
       // ── Unfiltered: use targets fields (fast, global) ──────────────────────
-      const ACTIVE = `id IN (SELECT DISTINCT target_id FROM list_targets)`;
+      const ACTIVE = `id IN (SELECT DISTINCT target_id FROM list_targets WHERE ${NOT_A_TEST_LIST})`;
 
       const totals = db.prepare(`
         SELECT
           (SELECT COUNT(*) FROM targets WHERE ${ACTIVE}) AS total_targets,
-          (SELECT COUNT(DISTINCT target_id) FROM logs WHERE message LIKE 'Visited%') AS profiles_visited,
+          (SELECT COUNT(DISTINCT target_id) FROM logs WHERE message LIKE 'Visited%' AND ${NOT_A_TEST_LOG}) AS profiles_visited,
           (SELECT COUNT(*) FROM targets WHERE ${ACTIVE} AND connection_requested_at IS NOT NULL) AS connections_requested,
           (SELECT COUNT(*) FROM targets WHERE ${ACTIVE} AND connected_at IS NOT NULL) AS connected,
           (SELECT COUNT(*) FROM targets WHERE ${ACTIVE} AND message_sent_at IS NOT NULL) AS messages_sent,
           (SELECT COUNT(*) FROM targets WHERE ${ACTIVE} AND inmail_sent_at IS NOT NULL) AS inmails_sent,
           (SELECT COUNT(*) FROM targets WHERE ${ACTIVE} AND last_replied_at IS NOT NULL) AS replies_received,
-          (SELECT COUNT(*) FROM runs WHERE status = 'running') AS active_runs,
-          (SELECT COUNT(*) FROM lists) AS total_lists,
-          (SELECT COUNT(*) FROM workflows) AS total_workflows,
-          (SELECT COUNT(*) FROM logs WHERE message LIKE 'Email sent%') AS emails_sent,
+          (SELECT COUNT(*) FROM runs r JOIN workflows w ON w.id = r.workflow_id WHERE r.status = 'running' AND w.is_test = 0) AS active_runs,
+          (SELECT COUNT(*) FROM lists WHERE ${NOT_A_TEST_LIST.replace("list_id", "id")}) AS total_lists,
+          (SELECT COUNT(*) FROM workflows WHERE is_test = 0) AS total_workflows,
+          (SELECT COUNT(*) FROM logs WHERE message LIKE 'Email sent%' AND ${NOT_A_TEST_LOG}) AS emails_sent,
           (SELECT COUNT(*) FROM targets WHERE ${ACTIVE} AND email_replied_at IS NOT NULL) AS email_replies
       `).get() as Record<string, number>;
 
@@ -57,7 +59,7 @@ export default function handler(req: NextApiRequest, res: NextApiResponse) {
           COUNT(CASE WHEN message LIKE 'InMail sent%' THEN 1 END) AS inmails,
           COUNT(CASE WHEN message LIKE 'Email sent%' THEN 1 END) AS emails
         FROM logs
-        WHERE created_at >= datetime('now', '-${days} days')
+        WHERE created_at >= datetime('now', '-${days} days') AND ${NOT_A_TEST_LOG}
         GROUP BY date(created_at)
         ORDER BY day ASC
       `).all() as { day: string; visits: number; connections: number; messages: number; inmails: number; emails: number }[];

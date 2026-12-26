@@ -1,4 +1,4 @@
-# Chrome Web Store listing: Linki for Sales Navigator 1.4.2
+# Chrome Web Store listing: Linki for Sales Navigator 1.5.0
 
 **Status: prepared, not submitted.** See [Before submitting](#before-submitting) and the [readiness review](readiness.md), which also covers the Linki Companion package.
 
@@ -8,7 +8,7 @@
 | Category | Workflow and planning |
 | Language | English (United Kingdom) |
 | Visibility | Private, trusted testers only |
-| Package | `python3 scripts/package-extension.py` writes `dist/linki-extension-1.4.2.zip`, `dist/linki-companion-1.4.2.zip` and their SHA-256 |
+| Package | `python3 scripts/package-extension.py` writes `dist/linki-extension-1.5.0.zip`, for any address, and its SHA-256. With `--host linki.example.com` it writes the extension and the companion for that address only |
 | Icon | `extension/icons/128.png` |
 | Screenshots | 1280 x 800, taken from the test application with invented people: `SCREENSHOTS=<folder> node tests/extension-import-app.mjs` |
 | Privacy policy, support page | To be published by DXBMARK. Draft: [privacy-policy.md](privacy-policy.md) |
@@ -34,10 +34,10 @@ LinkedIn does not permit extensions that copy data from its pages without its au
 | Permission | Why it is needed |
 |---|---|
 | `scripting` | Reads the rows and the numbers on the LinkedIn page that the extension opened for the user |
-| `storage` | Remembers whether the user agreed. Nothing else is stored |
+| `storage` | Remembers whether the user agreed, and the address of their Linki. Nothing else is stored |
 | `https://www.linkedin.com/*` | The pages that are read are on this site. They are opened only when the user starts a read |
-| The Linki address | The panel asks your own Linki for your lists and the state of the latest jobs |
-| Content script on the Linki address | Passes the user's request from Linki to the extension, and the result back |
+| The Linki address, optional | Every organisation runs Linki under its own address. The user enters it, and Chrome asks to allow that one address and no other. The panel asks it for your lists and the state of the latest jobs |
+| Page script on the Linki address | Passes the user's request from Linki to the extension, and the result back. It is registered for that address only |
 
 **Remote code.** None. All code is in the package.
 
@@ -46,10 +46,13 @@ LinkedIn does not permit extensions that copy data from its pages without its au
 **Certifications.** The data is not sold, not used for anything unrelated to the single purpose, and not used for creditworthiness or lending.
 
 ## Notes for the reviewer
-1. Install the extension. Its page opens. Choose **Agree and turn on**.
+1. Install the extension. Its page opens. Enter the Linki address, choose **Agree and turn on** and allow the address when Chrome asks.
 2. Open the Linki address and sign in with the demo operator. **[Account to be created by DXBMARK and entered in the dashboard only, never in this file.]** It holds invented people.
-3. Open **Setup**. The extension is shown as running.
+3. Open **Setup**. The extension is shown as up to date.
 4. Importing needs a LinkedIn account with Sales Navigator. The screenshots show the result with invented data.
+
+## Release notes 1.5.0
+See [the release text](release-1.5.0.md).
 
 ## Release notes 1.4.2
 - The linked account is recognised again after LinkedIn changed the address of the own profile page. Reading a list and the account's numbers works as before.
@@ -67,6 +70,8 @@ LinkedIn does not permit extensions that copy data from its pages without its au
 - New icons.
 
 ## Before submitting
+The line `key` in the packed `manifest.json`, from `identity.pub`, keeps the identity of a copy loaded from a folder. The store gives its own, so take the line out for the first upload.
+
 Each of these stops the submission:
 
 1. **LinkedIn's agreement.** The LinkedIn User Agreement forbids browser extensions that scrape its services or copy profiles. The client's consent does not change that. The Chrome Web Store also refuses extensions that give unauthorised access to a website's content. Submit only with LinkedIn's written permission or an approved LinkedIn API.
@@ -74,4 +79,4 @@ Each of these stops the submission:
 3. **Publisher.** The DXBMARK developer account, its verified contact address, and the acceptance of Google's terms need the account owner.
 4. **Privacy policy and support page.** Completed and published.
 
-Until then the extension is loaded from the `extension` folder on the operator's own computer. Chrome shows its usual notice for this. Chrome's checks must not be bypassed.
+Until then each Linki hands out the extension for its own address, under **Setup**, and the version for any address is on [GitHub](https://github.com/DXBMARK/linki/releases). It is loaded from a folder on the operator's own computer. Chrome shows its usual notice for this. Chrome's checks must not be bypassed.

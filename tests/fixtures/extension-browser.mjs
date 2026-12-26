@@ -6,10 +6,9 @@ import { request } from "node:http";
 import { createServer } from "node:https";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { fileURLToPath } from "node:url";
 import { chromium } from "playwright";
+import { fullExtension } from "./extension-files.mjs";
 
-const source = fileURLToPath(new URL("../../extension", import.meta.url));
 const tls = mkdtempSync(join(tmpdir(), "linki-extension-tls-"));
 execFileSync("openssl", ["req", "-x509", "-newkey", "rsa:2048", "-nodes", "-keyout", join(tls, "key"), "-out", join(tls, "crt"), "-days", "1", "-subj", "/CN=fixture"], { stdio: "ignore" });
 const [key, cert] = [readFileSync(join(tls, "key")), readFileSync(join(tls, "crt"))];
@@ -48,15 +47,18 @@ const counters = {
 export const STATS = { connections: 2315, pending: 8, profile_views: 197 };
 
 /** appPort: a running Linki that answers for the Linki host instead of the empty fixture page. */
-/** agree: whether the person turns the extension on after it is installed. */
-/** extension: the unpacked folder, and worker: whether it has a background part. linkiAnswer: [status, JSON] for each path of the Linki host. */
+/** agree: whether the person turns the extension on after it is installed. asks: whether its own page is expected to open, as it does when
+ * nobody has agreed yet. */
+/** profileDir: a browser profile to come back to; without it each browser starts fresh. extension: the unpacked folder, by default the package this Linki hands out; false: none. */
+/** worker: whether it has a background part. linkiAnswer: [status, JSON] for each path of the Linki host. */
 /** ownPage: what /in/me/ does. "moves" to the profile's address, "stays" and shows the owner's edit link, "silent" stays without one. */
 /** profile: who is signed in, asked on every look. onList: called for each list page; "signed-out" ends the session there. */
-export async function browserWith({ total, signIn = "ready", appPort, profile = () => "meridian-owner", degree = () => "2nd", onList = () => {}, counter = path => counters[path], agree = true, extension = source, worker = true, linkiAnswer, ownPage = "moves" }) {
+export async function browserWith({ total, signIn = "ready", appPort, profile = () => "meridian-owner", degree = () => "2nd", onList = () => {}, counter = path => counters[path], agree = true, asks = agree, extension, profileDir = "", args = [], worker = extension !== false, linkiAnswer, ownPage = "moves" }) {
+  extension ??= fullExtension(new URL(ORIGIN).host);
   let signedIn = signIn === "ready";
   const answer = url => {
     if (url.hostname === new URL(LINKI).hostname) return html("<h1>Linki fixture</h1>");
-    if (url.hostname !== "www.linkedin.com") return null;
+    if (url.hostname !== "www.linkedin.com") return html("<h1>Another site</h1>");
     if (url.pathname.startsWith("/sales/lists/people/")) {
       if (onList(Number(url.searchParams.get("page") ?? 1)) === "signed-out") return html("<script>location.replace('/login?again')</script>");
       return signedIn ? listPage(Number(url.searchParams.get("page") ?? 1), typeof total === "function" ? total() : total, degree()) : forward("/sales/login", 0);
@@ -82,21 +84,23 @@ export async function browserWith({ total, signIn = "ready", appPort, profile = 
     res.writeHead(page ? 200 : 404, { "content-type": "text/html" }).end(page ?? "");
   });
   await new Promise(done => server.listen(0, "127.0.0.1", done));
-  const context = await chromium.launchPersistentContext("", {
+  const context = await chromium.launchPersistentContext(profileDir, {
     headless: true, ignoreHTTPSErrors: true, viewport: { width: 1200, height: 800 },
     ...(process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH ? { executablePath: process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH } : { channel: "chromium" }),
-    args: [`--disable-extensions-except=${extension}`, `--load-extension=${extension}`, "--ignore-certificate-errors", `--host-resolver-rules=MAP * 127.0.0.1:${server.address().port}`],
+    args: [...(extension ? [`--disable-extensions-except=${extension}`, `--load-extension=${extension}`] : []), ...args, "--ignore-certificate-errors", `--host-resolver-rules=MAP * 127.0.0.1:${server.address().port}`],
   });
   context.on("close", () => server.close());
-  if (!worker) return { context };
+  if (!worker) { const linki = await context.newPage(); if (!appPort) await linki.goto(LINKI); return { context, linki }; }
   if (!context.serviceWorkers().length) await context.waitForEvent("serviceworker");
   const welcomeUrl = new URL("/welcome.html", context.serviceWorkers()[0].url()).href;
   const welcomePages = () => context.pages().filter(page => page.url() === welcomeUrl);
-  if (agree) {
+  if (asks) {
     // The extension opens this page by itself once and takes over any empty tab for it. A tab opened here at the same moment
     // can be lost to that, so nothing is opened until the page is there, or the extension had no window to open it in.
     for (let i = 0; i < 100 && !welcomePages().length; i++) await new Promise(done => setTimeout(done, 100));
     if (!welcomePages().length) await (await context.newPage()).goto(welcomeUrl);
+  }
+  if (agree) {
     const [welcome] = welcomePages();
     await welcome.getByRole("button", { name: "Agree and turn on" }).click(); await welcome.getByText("The extension is on.").waitFor();
   }

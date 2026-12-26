@@ -4,7 +4,8 @@ import { RiMailLine, RiPuzzle2Line, RiSearchLine } from "react-icons/ri";
 import Busy from "@/components/ui/Busy";
 import { linkiFetch } from "@/lib/app-path";
 import { useGuides, watchTime } from "@/lib/use-guides";
-import { useLinkiExtension } from "@/lib/use-browser-import";
+import ExtensionCard, { extensionTitle } from "@/components/ExtensionCard";
+import { useExtensionRelease, useLinkiExtension } from "@/lib/use-browser-import";
 import type { SavedKey } from "@/pages/api/integrations";
 import type { SetupState } from "@/pages/api/setup";
 
@@ -110,7 +111,7 @@ export default function Integrations({ hasPremium, onOpenEmail }: { hasPremium: 
   const [open, setOpen] = useState<string | null>(null);
   const [checking, setChecking] = useState(false);
   const [checked, setChecked] = useState(false);
-  const { extension } = useLinkiExtension();
+  const { extension, ask } = useLinkiExtension(), release = useExtensionRelease(), about = extensionTitle(extension, release);
   const film = useGuides().find(f => f.id === "01-Getting-Started-and-Email");
   const loadSetup = useCallback(async () => { const res = await linkiFetch("/api/setup", { cache: "no-store" }); if (!res.ok) throw new Error(); setSetup(await res.json()); }, []);
   const loadKeys = useCallback(async () => { const res = await linkiFetch("/api/integrations", { cache: "no-store" }); if (res.ok) setKeys(await res.json()); }, []);
@@ -146,11 +147,13 @@ export default function Integrations({ hasPremium, onOpenEmail }: { hasPremium: 
           button={finder.configured ? "Check now" : undefined} busy={checking}
           onButton={async () => { setChecking(true); await loadSetup().then(() => setChecked(true), () => setFailed(true)); setChecking(false); }} />
         <Service id="extension" name="Linki extension" colour="#0369a1" mark={<RiPuzzle2Line size={20} />} what="Reads a Sales Navigator list in your own browser, when you ask."
-          tone={!reading || extension === undefined ? "off" : extension === null ? "off" : extension.current && extension.on !== false ? "ok" : "ask"}
-          state={!reading ? "Off on this server" : extension === undefined ? "Looking for it" : extension === null ? "Not in this browser" : !extension.current ? `Version ${extension.version}, update needed` : extension.on === false ? `Version ${extension.version}, not turned on yet` : `Version ${extension.version} in this browser`}
+          tone={reading ? about.tone : "off"} state={reading ? about.text : "Off on this server"}
           button={reading ? (extension?.current ? "Configure" : "Connect") : undefined} main={reading && extension === null} open={open === "extension"} onButton={() => toggle("extension")}>
-          <Facts rows={[["LinkedIn figures", readAt ? `Last read on ${day(readAt)}` : "Not read yet"], ["Reads", "Lists of leads, and your own account figures"], ["LinkedIn's view", <Link key="rules" className="link link-primary" href="/setup#linkedin-rules">It has not authorised this. What that means</Link>]]} />
-          <Link className={`${PLAIN} inline-flex items-center`} href="/setup">Open Setup</Link>
+          <ExtensionCard seen={extension} release={release} accounts={accounts} ask={ask} />
+          <div className="mt-4 pt-4 border-t border-base-300">
+            <Facts rows={[["LinkedIn figures", readAt ? `Last read on ${day(readAt)}` : "Not read yet"], ["Reads", "Lists of leads, and your own account figures"], ["LinkedIn's view", <Link key="rules" className="link link-primary" href="/setup#linkedin-rules">It has not authorised this. What that means</Link>]]} />
+            <Link className={`${PLAIN} inline-flex items-center`} href="/setup">Open Setup</Link>
+          </div>
         </Service>
         <Service id="apollo" name="Apollo.io" colour="#4f46e5" mark="Ap" what="Adds job details, company facts and email addresses to a list. Paid by your own Apollo plan."
           tone={apolloTone} state={apolloState} button={providers ? (apollo?.configured ? "Configure" : "Connect") : undefined} main={!apollo?.configured} open={open === "apollo"} onButton={() => toggle("apollo")}>

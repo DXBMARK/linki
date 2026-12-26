@@ -14,6 +14,7 @@ scripts/*
 # Creates the administrator and owner accounts on a running server. See docs/accounts-and-guides.md
 !scripts/account-link.mjs
 !scripts/install-check.mjs
+!scripts/move-records.mjs
 mcp/
 playwright-browsers/
 .env*

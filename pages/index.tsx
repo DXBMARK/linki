@@ -322,7 +322,8 @@ function LinkedInCard({ account, onSynced }: { account: AccountRow | null; onSyn
     : !mode.enabled ? "Reading LinkedIn is turned off on this server."
     : inBrowser || onServer ? null
     : extension === null ? "The Linki extension is not running in this browser."
-    : !extension.current ? "The Linki extension in this browser is too old."
+    : extension.twice ? "Two Linki extensions answer in this browser. Remove the older one."
+    : !extension.current ? "The Linki extension in this browser has to be updated."
     : "No LinkedIn profile has been confirmed for this account yet.";
 
   return (

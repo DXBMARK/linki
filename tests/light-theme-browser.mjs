@@ -220,7 +220,7 @@ try {
   await page.setViewportSize({ width: 1440, height: 900 });
   assert(await main.getByText("Campaigns").isVisible(), "names are readable without pointing at anything");
   // Setup without the extension looks again when the person comes back to the tab.
-  await page.goto(base + "/setup"); await page.getByText("The extension is not running in this browser.").waitFor();
+  await page.goto(base + "/setup"); await page.locator("[data-extension-state=missing]").waitFor();
   await Promise.all([page.waitForEvent("load"), page.evaluate(() => { document.dispatchEvent(new Event("visibilitychange")); })]);
   // Nothing sent yet: the dashboard shows the lists and leaves out a page of zeros.
   { const quiet = new Database(dbPath); quiet.exec("UPDATE targets SET connection_requested_at = NULL"); quiet.close(); }

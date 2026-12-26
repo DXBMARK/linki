@@ -541,6 +541,8 @@ function runMigrations(db: Database.Database) {
     "ALTER TABLE email_accounts ADD COLUMN connection_test TEXT",
     // Why the last reading of the inbox failed. NULL: it worked. Follow-ups wait while it is set (lib/email/inbox.ts)
     "ALTER TABLE email_accounts ADD COLUMN inbox_error TEXT",
+    // A campaign that only tried something out. It keeps its history and stays out of the overall numbers (lib/test-campaigns.ts)
+    "ALTER TABLE workflows ADD COLUMN is_test INTEGER NOT NULL DEFAULT 0",
     // Lists read in the operator's own browser: the job, its pages (staged, then applied) and the leads it has seen
     `CREATE TABLE IF NOT EXISTS browser_jobs (
       id TEXT PRIMARY KEY,

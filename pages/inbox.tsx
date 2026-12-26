@@ -16,6 +16,7 @@ import {
 } from "react-icons/ri";
 import type { InboxReply } from "./api/inbox/index";
 import type { EmailMessage } from "@/lib/email/sent";
+import EmailLetter from "@/components/EmailLetter";
 import type { SetupState } from "./api/setup";
 
 /** What has to work before a reply can arrive. An empty inbox must not look like silence from people when nothing listens. */
@@ -109,6 +110,9 @@ interface ReplyModalProps {
 
 function ReplyModal({ reply, onClose, onActionDone, hasPremium }: ReplyModalProps) {
   const [messages, setMessages] = useState<EmailMessage[]>([]);
+  // Letters that are older than the campaign, or about something else, are shown apart from it.
+  const talk = messages.filter(m => m.part !== "history"), others = messages.filter(m => m.part === "history");
+  const letter = (m: EmailMessage, i: number, showSubject = false) => <EmailLetter key={i} letter={m} showSubject={showSubject} theirs={m.from.toLowerCase().includes((reply.email ?? "").toLowerCase())} />;
   const [loadingThread, setLoadingThread] = useState(() => Boolean(reply.email_account_id && reply.email));
   const [replyText, setReplyText] = useState("");
   const [replySubject, setReplySubject] = useState("");
@@ -170,8 +174,8 @@ function ReplyModal({ reply, onClose, onActionDone, hasPremium }: ReplyModalProp
       .then((d) => {
         if (controller.signal.aborted) return;
         setMessages(d.messages ?? []);
-        // Pre-fill reply subject from last message
-        const last = (d.messages ?? []).at(-1) as EmailMessage | undefined;
+        // The answer goes to the campaign's conversation, not to an unrelated letter that came later.
+        const all: EmailMessage[] = d.messages ?? [], last = all.findLast(m => m.part !== "history") ?? all.at(-1);
         if (last) {
           setReplySubject(last.subject.startsWith("Re:") ? last.subject : `Re: ${last.subject}`);
         }
@@ -195,7 +199,7 @@ function ReplyModal({ reply, onClose, onActionDone, hasPremium }: ReplyModalProp
         body: JSON.stringify({
           emailAccountId: reply.email_account_id,
           targetId: reply.id,
-          inReplyTo: messages.findLast(m => m.messageId)?.messageId ?? undefined,
+          inReplyTo: (talk.length ? talk : messages).findLast(m => m.messageId)?.messageId ?? undefined,
           to: reply.email,
           subject: replySubject,
           body: replyText,
@@ -223,8 +227,8 @@ function ReplyModal({ reply, onClose, onActionDone, hasPremium }: ReplyModalProp
       {/* Modal */}
       <div className="relative z-10 w-full max-w-2xl max-h-[85vh] flex flex-col bg-base-100 border border-base-300/50 rounded-xl shadow-2xl mx-4">
         {/* Header */}
-        <div className="flex items-center justify-between px-5 py-4 border-b border-base-300/50">
-          <div>
+        <div className="flex items-center justify-between gap-3 px-5 py-4 border-b border-base-300/50">
+          <div className="min-w-0 wrap-anywhere">
             <div className="font-semibold text-base-content">
               {reply.full_name ?? reply.email ?? "Unknown"}
             </div>
@@ -298,7 +302,7 @@ function ReplyModal({ reply, onClose, onActionDone, hasPremium }: ReplyModalProp
         )}
 
         {/* Thread */}
-        <div className="flex-1 overflow-y-auto px-5 py-4 space-y-4 min-h-0">
+        <div className="flex-1 overflow-y-auto overflow-x-hidden px-4 sm:px-5 py-4 space-y-4 min-h-0" data-conversation>
           {loadingThread ? (
             <div className="flex items-center justify-center gap-2 text-base-content/70 py-10">
               <RiLoader4Line size={18} className="animate-spin" />
@@ -309,27 +313,15 @@ function ReplyModal({ reply, onClose, onActionDone, hasPremium }: ReplyModalProp
               {canReply ? "No messages found in thread" : "No email account linked to this reply"}
             </div>
           ) : (
-            messages.map((msg, i) => {
-              const isFromContact = msg.from.toLowerCase().includes((reply.email ?? "").toLowerCase());
-              return (
-                <div
-                  key={i}
-                  className={`rounded-lg p-3.5 ${
-                    isFromContact
-                      ? "bg-base-200 border border-base-300/40"
-                      : "bg-primary/8 border border-primary/20"
-                  }`}
-                >
-                  <div className="flex items-center justify-between mb-2">
-                    <span className="text-xs font-medium text-base-content/70">{msg.from}</span>
-                    <span className="text-xs text-base-content/70">{formatDate(msg.date)}</span>
-                  </div>
-                  <p className="text-sm text-base-content whitespace-pre-wrap leading-relaxed">
-                    {msg.text || "(no text content)"}
-                  </p>
-                </div>
-              );
-            })
+            <>
+              {others.length > 0 && (
+                <details open={talk.length === 0 || others.some(m => m.date > talk[0].date)} className="rounded-lg border border-base-300/50 text-sm">
+                  <summary className="cursor-pointer px-3.5 py-2.5 text-base-content/70">{others.length} other letter{others.length === 1 ? "" : "s"} with this contact, not part of this campaign</summary>
+                  <div className="space-y-3 px-3 pb-3">{others.map((m, i) => letter(m, i, true))}</div>
+                </details>
+              )}
+              {talk.map((m, i) => letter(m, i))}
+            </>
           )}
           <div ref={threadEndRef} />
         </div>
@@ -592,7 +584,7 @@ export default function InboxPage() {
           </div>
         </div>
       ) : (
-        <div className="rounded-lg border border-base-300/50 overflow-hidden">
+        <div className="rounded-lg border border-base-300/50 overflow-x-auto">
           <table className="w-full text-sm">
             <thead>
               <tr className="border-b border-base-300/50 bg-base-200/60">
@@ -614,7 +606,7 @@ export default function InboxPage() {
                   {/* Contact */}
                   <td className="px-4 py-3">
                     <div className="flex items-center gap-2.5">
-                      <div>
+                      <div className="max-w-72 min-w-32 wrap-anywhere">
                         <div className="flex items-center gap-1.5">
                           <span className="font-medium text-base-content">
                             {r.full_name ?? r.email ?? r.linkedin_url ?? "Unknown"}

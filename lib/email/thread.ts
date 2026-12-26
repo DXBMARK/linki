@@ -16,6 +16,7 @@ export const ownAddresses = (db: Database.Database): string[] => [...new Set(
 /**
  * The letters between this contact and Linki's own mailboxes. A mailbox can also hold letters somebody else wrote to the
  * contact, such as forwarded notifications: those are nobody's conversation with the contact, and are never shown.
+ * Which of the letters belong to a campaign is decided in letter.ts.
  */
 export function readThread(mailbox: MailboxSignIn, contact: string, own: string[]): Promise<EmailMessage[]> {
   const them = contact.toLowerCase().trim();
@@ -39,6 +40,7 @@ export function readThread(mailbox: MailboxSignIn, contact: string, own: string[
             done({
               uid, from: mail.from?.text ?? "", to: [mail.to ?? []].flat().map(a => a.text).join(", "), subject: mail.subject ?? "(no subject)",
               date: mail.date?.toISOString() ?? new Date().toISOString(), text: mail.text ?? "", html: mail.html || null, messageId: mail.messageId ?? null,
+              refs: [...new Set([mail.inReplyTo ?? [], mail.references ?? []].flat().flatMap(ids => ids.match(/<[^<>\s]+>/g) ?? []))],
             });
           } catch { done(null); /* a letter that cannot be read is left out */ }
         });

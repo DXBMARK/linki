@@ -1,17 +1,16 @@
 import { useCallback, useEffect, useState } from "react";
 import { linkiFetch } from "@/lib/app-path";
+import { canRead, compareVersions, type ExtensionRelease, type SeenExtension } from "@/lib/extension-version";
 import type { JobKind, JobReport } from "@/lib/linkedin/browser-jobs";
 
 // Talks to the Linki extension. Every request has its own ID; anything that arrives with another ID is ignored,
 // so a late message from an earlier read can never land in the current one.
 
-/** The message format of the extension. An older one is asked to update. */
-export const EXTENSION_PROTOCOL = 2;
 const SILENCE_LIMIT_MS = 400_000;
 
 export interface ReadProgress { step: "sign-in" | "contract" | "reading" | "checking"; count?: number; total?: number; page?: number }
-/** `on`: whether the person has agreed to it. Versions before 1.4.1 do not say, so it stays undefined. */
-export interface LinkiExtension { version: string; current: boolean; on?: boolean }
+/** `current`: Linki can read with it. `twice`: another version answered as well, so each read would run two times. */
+export interface LinkiExtension extends SeenExtension { current: boolean; twice?: boolean }
 export interface AccountNumbers { profile: string; profile_after: string; connections: number; pending: number; profile_views: number; period: string | null }
 
 type Incoming = { from: "linki-extension"; id?: string } & Record<string, unknown>;
@@ -28,13 +27,23 @@ let installed: string | null = null;
 export const installedExtension = (): string | null => installed;
 const tell = (message: object) => window.postMessage({ from: "linki-page", ...message }, window.location.origin);
 
+const REMEMBERED = "linki-extension";
+/** The version this browser last had. Chrome does not say whether an extension that is silent was removed or only turned off. */
+export function lastExtension(): string | null { try { return localStorage.getItem(REMEMBERED); } catch { return null; } }
+
 /** The Linki extension in this browser: undefined while asking, null when it does not answer.
  * Chrome adds the extension to a page only while the page loads, so `ask` loads the page again. */
 export function useLinkiExtension(): { extension: LinkiExtension | null | undefined; ask: () => void } {
   const [extension, setExtension] = useState<LinkiExtension | null | undefined>(undefined);
   useEffect(() => {
+    const answers = new Map<string, SeenExtension>();
     const stop = listen(message => {
-      if (message.type === "ready" && typeof message.version === "string") { installed = message.version; setExtension({ version: message.version, current: message.protocol === EXTENSION_PROTOCOL, on: typeof message.on === "boolean" ? message.on : undefined }); }
+      if (message.type !== "ready" || typeof message.version !== "string") return;
+      answers.set(message.version, { version: message.version, protocol: message.protocol, on: typeof message.on === "boolean" ? message.on : undefined });
+      const [newest] = [...answers.values()].sort((a, b) => compareVersions(b.version, a.version) ?? 0), twice = answers.size > 1;
+      installed = newest.version;
+      try { localStorage.setItem(REMEMBERED, newest.version); } catch { /* a browser that keeps nothing */ }
+      setExtension({ ...newest, twice, current: canRead(newest) && !twice });
     });
     tell({ type: "ping" });
     const silent = setTimeout(() => setExtension(known => known ?? null), 1_500);
@@ -42,6 +51,14 @@ export function useLinkiExtension(): { extension: LinkiExtension | null | undefi
   }, []);
   const ask = useCallback(() => window.location.reload(), []);
   return { extension, ask };
+}
+/** What this Linki hands out: undefined while asking, null when it could not be asked. */
+export function useExtensionRelease(): ExtensionRelease | null | undefined {
+  const [release, setRelease] = useState<ExtensionRelease | null | undefined>(undefined);
+  useEffect(() => {
+    linkiFetch("/api/extension", { cache: "no-store" }).then(async res => setRelease(res.ok ? await res.json() : null)).catch(() => setRelease(null));
+  }, []);
+  return release;
 }
 
 interface Handlers {

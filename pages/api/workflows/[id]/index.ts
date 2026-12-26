@@ -46,7 +46,8 @@ export default function handler(req: NextApiRequest, res: NextApiResponse) {
   }
 
   if (req.method === "PATCH") {
-    const { is_archived } = req.body;
+    const { is_archived, is_test } = req.body;
+    if (is_test !== undefined) db.prepare("UPDATE workflows SET is_test = ? WHERE id = ?").run(is_test ? 1 : 0, id);
     if (is_archived !== undefined) {
       db.prepare("UPDATE workflows SET is_archived = ? WHERE id = ?").run(is_archived ? 1 : 0, id);
     }

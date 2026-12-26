@@ -740,6 +740,22 @@
       ]
     },
     {
+      "file": "pages/api/extension/index.ts",
+      "example": "/api/extension",
+      "normal": "trusted operator session (or explicitly approved internal service); version, address and checksum of the browser extension this server hands out",
+      "dataOnly": [
+        "deny all"
+      ]
+    },
+    {
+      "file": "pages/api/extension/download.ts",
+      "example": "/api/extension/download",
+      "normal": "trusted operator session (or explicitly approved internal service); the extension packed for the address in NEXTAUTH_URL, never for one from the request",
+      "dataOnly": [
+        "deny all"
+      ]
+    },
+    {
       "file": "pages/api/settings/people.ts",
       "example": "/api/settings/people",
       "normal": "trusted operator session (or explicitly approved internal service); addresses and roles of the accounts, never password data",
