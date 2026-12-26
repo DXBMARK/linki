@@ -32,11 +32,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   }
 
   const authPassword = process.env.AUTH_PASSWORD;
-  if (!authPassword) {
-    return res.status(500).json({ error: "AUTH_PASSWORD is not configured on this server." });
-  }
-
-  if (inviteCode !== authPassword) {
+  if (!authPassword || inviteCode !== authPassword) {
     return res.status(403).json({ error: "This code is not valid. A setup link works once and for 24 hours." });
   }
 

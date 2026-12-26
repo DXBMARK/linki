@@ -1,4 +1,5 @@
 import { linkiFetch, linkiPath } from "@/lib/app-path";
+import type { GetServerSideProps } from "next";
 import Head from "next/head";
 import Image from "next/image";
 import { signIn } from "next-auth/react";
@@ -11,7 +12,10 @@ import { RiLockPasswordLine, RiMailLine, RiKeyLine } from "react-icons/ri";
 /** setup: opened with a one-time link. Its code stands behind the # and is sent only when the form is. */
 type Mode = "signin" | "signup" | "setup";
 
-export default function LoginPage() {
+/** Without an invite code on the server nobody can sign up, so the page does not offer it. */
+export const getServerSideProps: GetServerSideProps<{ signUp: boolean }> = async () => ({ props: { signUp: !!process.env.AUTH_PASSWORD } });
+
+export default function LoginPage({ signUp }: { signUp: boolean }) {
   const router = useRouter();
   const [mode, setMode] = useState<Mode>("signin");
 
@@ -99,7 +103,7 @@ export default function LoginPage() {
         </div>
 
         {/* Tab toggle */}
-        {mode !== "setup" && <div className="flex bg-base-300/50 rounded-lg p-1 mb-4">
+        {signUp && mode !== "setup" && <div className="flex bg-base-300/50 rounded-lg p-1 mb-4">
           <button
             type="button"
             onClick={() => switchMode("signin")}
