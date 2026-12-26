@@ -14,6 +14,7 @@ const IMAP_POLL_INTERVAL_MS = 24 * 60 * 60 * 1000; // daily — replies only nee
 // apart over successive cycles instead of staying clustered together forever.
 const IMAP_POLL_JITTER_MS = 30 * 60 * 1000; // 30 min
 const FOLLOW_UP_CHECK_MS = 10 * 60 * 1000; // before a follow-up leaves, the inbox was read at most this long ago
+const CLOCK_MARGIN_MS = 5 * 60 * 1000; // the clocks of two servers are never quite the same
 const DAY_MS = 24 * 60 * 60 * 1000;
 /** The database writes UTC without saying so. */
 const readAt = (utc: string) => new Date(utc.includes("T") ? utc : utc.replace(" ", "T") + "Z").getTime();
@@ -154,20 +155,20 @@ export function shouldSyncEmailInbox(emailAccountId: string, followUpDue = false
   return Date.now() - readAt(account.inbox_synced_at) >= dueAfterMs;
 }
 
-/** Headers-only fetch of the From address for each uid (chunked), uid -> lowercase address. */
-async function fetchFromAddresses(imap: Imap, uids: number[], failed: (e: Error) => void): Promise<Map<number, string>> {
-  const out = new Map<number, string>();
+/** Headers-only fetch of the From address for each uid (chunked), uid -> lowercase address and when the letter arrived. */
+async function fetchFromAddresses(imap: Imap, uids: number[], failed: (e: Error) => void): Promise<Map<number, { from: string; at: number }>> {
+  const out = new Map<number, { from: string; at: number }>();
   for (let i = 0; i < uids.length; i += 1000) {
     await new Promise<void>((resolve) => {
       const f = imap.fetch(uids.slice(i, i + 1000), { bodies: "HEADER.FIELDS (FROM)", struct: false });
       f.on("message", (msg) => {
         let header = "";
-        let uid = 0;
+        let uid = 0, at = Infinity; // a server that does not say when: the letter counts
         msg.on("body", (stream) => { stream.on("data", (c: Buffer) => { header += c.toString(); }); });
-        msg.once("attributes", (attrs) => { uid = attrs.uid; });
+        msg.once("attributes", (attrs) => { uid = attrs.uid; if (attrs.date) at = new Date(attrs.date).getTime() || Infinity; });
         msg.once("end", () => {
           const addr = header.match(/<([^>]+)>/)?.[1] ?? header.match(/[^\s<>"]+@[^\s<>"]+/)?.[0];
-          if (uid && addr) out.set(uid, addr.toLowerCase().trim());
+          if (uid && addr) out.set(uid, { from: addr.toLowerCase().trim(), at });
         });
       });
       f.once("error", (e: Error) => { failed(e); resolve(); });
@@ -214,7 +215,8 @@ async function readInbox(emailAccountId: string): Promise<{ replies: number; bou
   // Leads emailed via this account that haven't replied yet. Those of paused and finished campaigns too:
   // most people answer the last email, and their reply belongs in the inbox as well.
   const pendingTargets = db.prepare(`
-    SELECT t.id, t.email, MIN(rt.last_step_at) AS first_sent
+    SELECT t.id, t.email, MIN(rt.last_step_at) AS first_sent,
+      MIN(MIN(datetime(rp.created_at)), COALESCE((SELECT datetime(MIN(s.sent_at)) FROM sent_emails s WHERE s.target_id = t.id AND s.email_account_id = rp.email_account_id), datetime('now'))) AS written_to
     FROM targets t
     JOIN run_profiles rp ON rp.target_id = t.id
     JOIN runs r ON r.id = rp.run_id
@@ -227,7 +229,7 @@ async function readInbox(emailAccountId: string): Promise<{ replies: number; bou
       AND rt.last_step_at IS NOT NULL AND datetime(rt.last_step_at) >= datetime('now', '-${MAX_SCAN_DAYS} days')
       AND rp.email_account_id = ?
     GROUP BY t.id
-  `).all(emailAccountId) as { id: string; email: string; first_sent: string | null }[];
+  `).all(emailAccountId) as { id: string; email: string; first_sent: string | null; written_to: string | null }[];
 
   if (pendingTargets.length === 0) return { replies: 0, bounces: 0 };
 
@@ -287,8 +289,12 @@ async function readInbox(emailAccountId: string): Promise<{ replies: number; bou
         const leadByEmail = new Map(pendingTargets.map((t) => [t.email.toLowerCase().trim(), t]));
         const latestUidByLead = new Map<string, number>(); // lead email -> newest uid
         const bounceUids: number[] = [];
-        for (const [uid, from] of fromByUid) {
+        for (const [uid, { from, at }] of fromByUid) {
           if (isBounce(from)) { bounceUids.push(uid); continue; }
+          // The search goes by whole days, so it also finds letters from before the person was in a campaign or was written to: those
+          // answer nothing. In doubt a letter counts, because the other mistake is another email to somebody who has answered.
+          const written = leadByEmail.get(from)?.written_to;
+          if (written && at < readAt(written) - CLOCK_MARGIN_MS) continue;
           if (leadByEmail.has(from) && uid > (latestUidByLead.get(from) ?? 0)) latestUidByLead.set(from, uid);
         }
 

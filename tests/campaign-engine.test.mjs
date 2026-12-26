@@ -67,7 +67,9 @@ const smtp = socket => {
   });
 };
 /** An inbox that holds the given letters. It understands only what Linki asks: sign in, open, search, and read by number. */
-const inbox = { letters: [], asked: [] };
+const inbox = { letters: [], asked: [], arrived: null };
+/** When a letter came in, as the server says it. Without a date in the test that is now, after everything Linki sent. */
+const internalDate = () => { const at = inbox.arrived ?? new Date(); return `${String(at.getUTCDate()).padStart(2, "0")}-${at.toLocaleString("en-US", { month: "short", timeZone: "UTC" })}-${at.getUTCFullYear()} ${at.toISOString().slice(11, 19)} +0000`; };
 const imap = socket => {
   let buffer = "";
   const say = line => socket.write(line + "\r\n");
@@ -83,7 +85,7 @@ const imap = socket => {
       else if (line.startsWith("UID FETCH")) inbox.letters.forEach((letter, i) => {
         const wanted = line.split(" ")[2]; if (/^\d+$/.test(wanted) && Number(wanted) !== i + 1) return;
         const header = line.includes("HEADER.FIELDS (FROM)"), text = header ? letter.split("\r\n").find(l => l.startsWith("From:")) + "\r\n\r\n" : letter;
-        socket.write(`* ${i + 1} FETCH (UID ${i + 1} FLAGS () INTERNALDATE "24-Dec-2026 10:00:00 +0000" BODY[${header ? "HEADER.FIELDS (FROM)" : ""}] {${Buffer.byteLength(text)}}\r\n${text})\r\n`);
+        socket.write(`* ${i + 1} FETCH (UID ${i + 1} FLAGS () INTERNALDATE "${internalDate()}" BODY[${header ? "HEADER.FIELDS (FROM)" : ""}] {${Buffer.byteLength(text)}}\r\n${text})\r\n`);
       });
       say(`${tag} OK done`); if (line === "LOGOUT") socket.end();
     }
@@ -100,7 +102,7 @@ before(async () => {
   const load = async path => { const m = await import(new URL(path, root)); return m.default?.default ?? m.default ?? m; };
   db = (await import(new URL("lib/db.ts", root))).getDb();
   runner = await import(new URL("lib/linkedin/runner.ts", root)); tick = () => runner.tick(db);
-  routes = { create: await load("pages/api/runs/index.ts"), account: await load("pages/api/email-accounts/[id]/index.ts"), run: await load("pages/api/runs/[id]/index.ts"), start: await load("pages/api/runs/[id]/start.ts"), retry: await load("pages/api/runs/[id]/retry.ts"), unenroll: await load("pages/api/runs/[id]/unenroll.ts"), workflow: await load("pages/api/workflows/[id]/index.ts"), check: await load("pages/api/inbox/check.ts"), thread: await load("pages/api/inbox/thread.ts"), reply: await load("pages/api/inbox/reply.ts"), mailbox: await load("pages/api/email-accounts/[id]/test.ts"), person: await load("pages/api/targets/[id]/emails.ts") };
+  routes = { create: await load("pages/api/runs/index.ts"), account: await load("pages/api/email-accounts/[id]/index.ts"), run: await load("pages/api/runs/[id]/index.ts"), start: await load("pages/api/runs/[id]/start.ts"), retry: await load("pages/api/runs/[id]/retry.ts"), unenroll: await load("pages/api/runs/[id]/unenroll.ts"), workflow: await load("pages/api/workflows/[id]/index.ts"), check: await load("pages/api/inbox/check.ts"), thread: await load("pages/api/inbox/thread.ts"), contact: await load("pages/api/targets/[id]/emails.ts"), reply: await load("pages/api/inbox/reply.ts"), mailbox: await load("pages/api/email-accounts/[id]/test.ts"), person: await load("pages/api/targets/[id]/emails.ts") };
 });
 after(() => { server?.close(); imapServer?.close(); db?.close(); rmSync(tmp, { recursive: true, force: true }); assert.deepEqual(world.outside, [], "nothing connected outside this machine"); });
 
@@ -114,7 +116,7 @@ const steps = (workflow, list) => {
 beforeEach(() => {
   // The database is this test's own, in a temporary folder.
   for (const table of ["logs", "run_profile_tracks", "run_profiles", "runs", "workflow_steps", "workflows", "list_targets", "lists", "targets", "email_accounts", "accounts", "email_replies", "sent_emails", "integrations"]) db.prepare(`DELETE FROM ${table}`).run();
-  Object.assign(sink, { mail: [], refuse: false, onMail: null }); world.linkedin = []; world.provider = []; world.onLinkedin = null; Object.assign(inbox, { letters: [], asked: [] });
+  Object.assign(sink, { mail: [], refuse: false, onMail: null }); world.linkedin = []; world.provider = []; world.onLinkedin = null; Object.assign(inbox, { letters: [], asked: [], arrived: null });
   for (const [id, signedIn] of [["li", 1], ["li-out", 0]]) db.prepare("INSERT INTO accounts (id, name, email, is_authenticated, active_hours_start, active_hours_end, working_days, timezone) VALUES (?, ?, ?, ?, 0, 24, '1,2,3,4,5,6,7', 'UTC')").run(id, id, id + "@example.invalid", signedIn);
   db.prepare("INSERT INTO email_accounts (id, name, from_email, smtp_host, smtp_port, smtp_secure, imap_host, imap_port, username, password, daily_email_limit, active_hours_start, active_hours_end, working_days, timezone) VALUES ('mail', 'mail', 'demo@example.invalid', 'localhost', ?, 1, 'localhost', 1, 'demo', 'fixture', 50, 0, 24, '1,2,3,4,5,6,7', 'UTC')").run(server.address().port);
   db.prepare("UPDATE email_accounts SET inbox_synced_at = ?").run(new Date().toISOString()); // the inbox is read only where a test asks for it
@@ -297,6 +299,32 @@ test("a conversation shows what was sent as well as the answer, and a reply stay
   assert.deepEqual(thread.map(m => [m.text.trim(), m.subject]), [["Body 1", "Hello ada"], ["Yes please.", "Re: Hello"]]);
   const sent = await ask("reply", "POST", {}, { emailAccountId: "mail", targetId: "ada", to: "ada@example.invalid", subject: "Re: Hello", body: "Thank you.", inReplyTo: thread[1].messageId }); assert.equal(sent.status, 200);
   assert.match(sink.mail.at(-1).text, /In-Reply-To: <answer@example\.invalid>/); thread = await read(); assert.equal(thread.length, 3); assert.equal(thread.at(-1).text, "Thank you.");
+});
+test("a letter from before the campaign is not an answer to it", async () => {
+  steps("wf", ["email", "email"]); launch({ target_ids: ["ada", "ben"] }); due(); await tick(); assert.deepEqual(received(), ["ada", "ben"]);
+  inbox.letters = [letter("Ada Demo <ada@example.invalid>", "About something else.")]; inbox.arrived = new Date(Date.now() - 6 * 3_600_000); readFrom(minutesAgo(60)); due(); await tick();
+  assert.deepEqual(received(), ["ada", "ada", "ben", "ben"], "both get the follow-up"); assert.equal(db.prepare("SELECT count(*) n FROM email_replies").get().n, 0); assert.equal(db.prepare("SELECT count(*) n FROM targets WHERE email_replied_at IS NOT NULL").get().n, 0);
+  inbox.arrived = null; readFrom(minutesAgo(60)); assert.equal((await ask("check", "POST", {})).body.replies, 1, "one that comes afterwards is");
+  // From before Linki kept a copy of what it sent: only the second letter is known, and the answer came before it.
+  inbox.arrived = new Date(Date.now() - 6 * 3_600_000); db.prepare("UPDATE run_profiles SET created_at = datetime('now', '-2 days') WHERE target_id = 'ben'").run(); inbox.letters = [letter("Ben Demo <ben@example.invalid>", "Stop please.")]; readFrom(minutesAgo(60));
+  assert.equal((await ask("check", "POST", {})).body.replies, 1, "in doubt it is an answer");
+});
+test("letters outside the campaign are told apart from its conversation", async () => {
+  launch({ target_ids: ["ada"] }); due(); await tick(); const { message_id: mine } = db.prepare("SELECT message_id FROM sent_emails").get();
+  db.prepare("UPDATE sent_emails SET sent_at = '2026-12-24T09:30:00.000Z'").run(); const ada = "Ada Demo <ada@example.invalid>", about = (text, subject) => text.replace(/^Subject: .*$/m, "Subject: " + subject);
+  inbox.letters = [
+    about(letter(ada, "Forwarded, a month before.", "08:00"), "Fwd: A job for you"),
+    letter(ada, "Yes please.", "10:00", `Message-ID: <answer@example.invalid>\r\nIn-Reply-To: ${mine}\r\n`),
+    about(letter(ada, "And one more thing.", "10:10", "References: <first@example.invalid>\r\n <answer@example.invalid>\r\n"), "Another subject"),
+    about(letter(ada, "No header, same subject.", "10:20"), "AW: RE: Hello  ada"),
+    about(letter(ada, "Something else entirely.", "10:30"), "Invoice 12"),
+  ];
+  readFrom(minutesAgo(1)); const { body } = await ask("thread", "GET", { targetId: "ada", emailAccountId: "mail" });
+  assert.deepEqual(body.messages.map(m => [m.part, m.text.trim()]), [["history", "Forwarded, a month before."], ["conversation", "Body 1"], ["conversation", "Yes please."], ["conversation", "And one more thing."], ["conversation", "No header, same subject."], ["history", "Something else entirely."]]);
+  assert.deepEqual((await ask("contact", "GET", { id: "ada" })).body.messages.map(m => m.part), body.messages.map(m => m.part), "the contact's own page and the MCP server say the same");
+  db.prepare("DELETE FROM sent_emails").run(); db.prepare("UPDATE run_profiles SET created_at = '2026-12-24 10:05:00'").run();
+  const older = (await ask("thread", "GET", { targetId: "ada", emailAccountId: "mail" })).body.messages; assert.deepEqual(older.map(m => m.part), ["history", "history", "conversation", "conversation", "conversation"], "without a copy of what was sent the date decides");
+  db.prepare("DELETE FROM run_profiles").run(); assert.ok((await ask("thread", "GET", { targetId: "ada", emailAccountId: "mail" })).body.messages.every(m => m.part === "history"), "no campaign, no conversation of one");
 });
 test("a conversation leaves out what somebody else wrote to the contact", async () => {
   launch({ target_ids: ["ada"] }); due(); await tick(); const mine = db.prepare("SELECT from_email FROM email_accounts").get().from_email;
