@@ -12,7 +12,7 @@
     const first=await fetch(base+"/api/auth/csrf"),csrfToken=(await first.json()).csrfToken,cookie=first.headers.getSetCookie().map(c=>c.split(";")[0]).join("; ");
     assert.equal((await get("/api/lists")).status,401,"an owner without an account");
     await fetch(base+"/api/auth/callback/credentials",{method:"POST",redirect:"manual",headers:{cookie,"content-type":"application/x-www-form-urlencoded"},body:new URLSearchParams({csrfToken,email:"fixture@example.invalid",password:"none"})});
-    const db=new (require("better-sqlite3"))(process.env.LINKI_DB_PATH);
+    const db=new (await import("better-sqlite3")).default(process.env.LINKI_DB_PATH);
     db.prepare("INSERT INTO users (id,email,password_hash) VALUES (?,?,?)").run(process.env.LINKI_EVALUATION_OWNER_ID,"fixture@example.invalid","none");db.close();
   }
   const status=await get("/api/system/update"); assert.equal(status.status,200);
