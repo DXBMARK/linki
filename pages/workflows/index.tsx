@@ -5,6 +5,7 @@ import { useState } from "react";
 import { GetServerSideProps } from "next";
 import { useRouter } from "next/router";
 import { getDb } from "@/lib/db";
+import { REPLIED } from "@/lib/prospect-labels";
 import { toast } from "sonner";
 import {
   RiAddLine,
@@ -100,10 +101,10 @@ export const getServerSideProps: GetServerSideProps = async () => {
        COUNT(DISTINCT CASE WHEN NOT EXISTS (
          SELECT 1 FROM run_profile_tracks rt
          WHERE rt.run_profile_id = rp.id AND rt.state NOT IN ('completed','failed','skipped')
-       ) AND EXISTS (
+       ) AND (${REPLIED} OR EXISTS (
          SELECT 1 FROM run_profile_tracks rt2
          WHERE rt2.run_profile_id = rp.id AND rt2.state = 'completed'
-       ) THEN rp.id END) as completed_prospects,
+       )) THEN rp.id END) as completed_prospects,
        COUNT(DISTINCT CASE WHEN t.connection_requested_at IS NOT NULL THEN rp.target_id END) as connections_sent,
        COUNT(DISTINCT CASE WHEN t.connected_at IS NOT NULL THEN rp.target_id END) as connections_accepted,
        MAX(CASE WHEN r.status = 'running' THEN r.id ELSE NULL END) as active_run_id,

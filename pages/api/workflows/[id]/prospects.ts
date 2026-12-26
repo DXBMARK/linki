@@ -1,5 +1,6 @@
 import type { NextApiRequest, NextApiResponse } from "next";
 import { getDb } from "@/lib/db";
+import { REPLIED } from "@/lib/prospect-labels";
 import type { ActiveFilter, FilterOp } from "@/components/ui/FilterBar";
 
 function parseFilters(query: NextApiRequest["query"]): ActiveFilter[] {
@@ -106,22 +107,26 @@ export default function handler(req: NextApiRequest, res: NextApiResponse) {
         if (s === "in_progress") {
           return "EXISTS (SELECT 1 FROM run_profile_tracks rt_sf WHERE rt_sf.run_profile_id = rp.id AND rt_sf.state = 'in_progress')";
         }
+        if (s === "replied") {
+          // Stopped because the person answered: a result, not a failure
+          return `NOT EXISTS (SELECT 1 FROM run_profile_tracks rt_sf WHERE rt_sf.run_profile_id = rp.id AND rt_sf.state NOT IN ('failed','skipped')) AND ${REPLIED}`;
+        }
         if (s === "failed") {
           // No active tracks, no completed tracks, has a failed track
           return `NOT EXISTS (SELECT 1 FROM run_profile_tracks rt_sf WHERE rt_sf.run_profile_id = rp.id AND rt_sf.state IN ('in_progress','pending'))
                   AND NOT EXISTS (SELECT 1 FROM run_profile_tracks rt_sf2 WHERE rt_sf2.run_profile_id = rp.id AND rt_sf2.state = 'completed')
-                  AND EXISTS (SELECT 1 FROM run_profile_tracks rt_sf3 WHERE rt_sf3.run_profile_id = rp.id AND rt_sf3.state = 'failed')`;
+                  AND EXISTS (SELECT 1 FROM run_profile_tracks rt_sf3 WHERE rt_sf3.run_profile_id = rp.id AND rt_sf3.state = 'failed') AND NOT ${REPLIED}`;
         }
         if (s === "skipped") {
           // No active tracks, no completed, no failed, has a skipped track
           return `NOT EXISTS (SELECT 1 FROM run_profile_tracks rt_sf WHERE rt_sf.run_profile_id = rp.id AND rt_sf.state IN ('in_progress','pending'))
                   AND NOT EXISTS (SELECT 1 FROM run_profile_tracks rt_sf2 WHERE rt_sf2.run_profile_id = rp.id AND rt_sf2.state = 'completed')
                   AND NOT EXISTS (SELECT 1 FROM run_profile_tracks rt_sf3 WHERE rt_sf3.run_profile_id = rp.id AND rt_sf3.state = 'failed')
-                  AND EXISTS (SELECT 1 FROM run_profile_tracks rt_sf4 WHERE rt_sf4.run_profile_id = rp.id AND rt_sf4.state = 'skipped')`;
+                  AND EXISTS (SELECT 1 FROM run_profile_tracks rt_sf4 WHERE rt_sf4.run_profile_id = rp.id AND rt_sf4.state = 'skipped') AND NOT ${REPLIED}`;
         }
         return "EXISTS (SELECT 1 FROM run_profile_tracks rt_sf WHERE rt_sf.run_profile_id = rp.id AND rt_sf.state = ?)";
       });
-      const filteredStates = states.filter(s => !["completed","in_progress","failed","skipped"].includes(s));
+      const filteredStates = states.filter(s => !["completed","in_progress","failed","skipped","replied"].includes(s));
       conditions.push(`(${stateConditions.join(" OR ")})`);
       params.push(...filteredStates);
     }

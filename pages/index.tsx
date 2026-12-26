@@ -1,3 +1,4 @@
+import { counted, dayLabel } from "@/lib/day-label";
 import { useServerMode } from "@/lib/use-linkedin-automation";
 import { linkiFetch } from "@/lib/app-path";
 import { waitForStatsSync } from "@/lib/stats-sync-client";
@@ -29,6 +30,7 @@ interface DashboardStats {
     connections_today: number;
     messages_today: number;
     inmails_today: number;
+    emails_today: number;
   };
   activity: { day: string; visits: number; connections: number; messages: number; inmails: number; emails: number }[];
   lists: { id: string; name: string }[];
@@ -232,11 +234,11 @@ function ActivityChart({
               <div key={d.day} className="flex flex-col items-center flex-1 min-w-0 group relative h-full justify-end">
                 {/* Tooltip */}
                 <div className="absolute bottom-full mb-2 left-1/2 -translate-x-1/2 bg-base-200 border border-base-300 shadow-md rounded-lg px-3 py-2 text-xs whitespace-nowrap opacity-0 group-hover:opacity-100 pointer-events-none z-10 shadow-xl transition-opacity">
-                  <div className="text-base-content/70 mb-1.5 font-medium">{d.day}</div>
+                  <div className="text-base-content/70 mb-1.5 font-medium">{dayLabel(d.day)}</div>
                   {SERIES.filter(s => activeSeries.has(s.key)).map(s => (
                     <div key={s.key} className="flex items-center gap-2">
                       <span className="w-1.5 h-1.5 rounded-full" style={{ background: s.color }} />
-                      <span style={{ color: s.color }}>{d[s.key]} {s.label.toLowerCase()}</span>
+                      <span style={{ color: s.color }}>{counted(Number(d[s.key]), s.label.toLowerCase())}</span>
                     </div>
                   ))}
                 </div>
@@ -256,7 +258,7 @@ function ActivityChart({
                 </div>
                 {showLabel && (
                   <span className="text-[11px] text-base-content/70 mt-1 leading-none shrink-0 whitespace-nowrap">
-                    {d.day.slice(5)}
+                    {dayLabel(d.day)}
                   </span>
                 )}
               </div>
@@ -396,7 +398,7 @@ function AiUsagePanel({ data, days }: { data: AgentStats["daily"]; days: number 
             return (
               <div key={d.day} className="flex flex-col items-center flex-1 group relative justify-end" style={{ height: "100%" }}>
                 <div className="absolute bottom-full mb-1.5 left-1/2 -translate-x-1/2 bg-base-300 border border-base-300 rounded-lg px-2.5 py-1.5 text-xs whitespace-nowrap opacity-0 group-hover:opacity-100 pointer-events-none z-10 shadow-xl">
-                  <div className="text-base-content/70 mb-1">{d.day}</div>
+                  <div className="text-base-content/70 mb-1">{dayLabel(d.day)}</div>
                   <div style={{ color: "#6d28d9" }}>${(d.cost_usd ?? 0).toFixed(5)}</div>
                   <div className="text-base-content/70">{((d.input_tokens ?? 0) + (d.output_tokens ?? 0)).toLocaleString()} tok</div>
                 </div>
@@ -405,7 +407,7 @@ function AiUsagePanel({ data, days }: { data: AgentStats["daily"]; days: number 
                   style={{ height, background: "#6d28d9", opacity: (d.cost_usd ?? 0) === 0 ? 0.08 : 0.65 }}
                 />
                 {showLabel && (
-                  <span className="text-[11px] text-base-content/70 mt-1 leading-none">{d.day.slice(5)}</span>
+                  <span className="text-[11px] text-base-content/70 mt-1 leading-none">{dayLabel(d.day)}</span>
                 )}
               </div>
             );
@@ -600,10 +602,11 @@ export default function Dashboard() {
           <div className="flex flex-wrap items-center gap-1.5 pl-2 border-l border-base-300/40">
             <span className="text-xs text-base-content/70 mr-0.5">Today</span>
             {[
-              { label: `${today.visits_today} visits`,       color: "#1d4ed8" },
-              { label: `${today.connections_today} connects`, color: "#166534" },
-              { label: `${today.messages_today} messages`,   color: "#92400e" },
-              { label: `${today.inmails_today} inmails`,     color: "#7e22ce" },
+              { label: counted(today.visits_today, "visits"),       color: "#1d4ed8" },
+              { label: counted(today.connections_today, "connects"), color: "#166534" },
+              { label: counted(today.messages_today, "messages"),   color: "#92400e" },
+              { label: counted(today.inmails_today, "inmails"),     color: "#7e22ce" },
+              { label: counted(today.emails_today, "emails"), color: "#be123c" },
             ].map(p => (
               <span
                 key={p.label}

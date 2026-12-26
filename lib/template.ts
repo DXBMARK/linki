@@ -8,7 +8,7 @@ export interface TemplateContact {
   company?: string | null;
   title?: string | null;
   location?: string | null;
-  salutation?: string | null; // "Anrede": Herr / Frau / Herr Dr. …
+  salutation?: string | null; // Mr / Ms / Dr / Herr / Frau …
 }
 
 // What /api/targets/[id] returns: its `company` is the linked company record, not the name an email uses.

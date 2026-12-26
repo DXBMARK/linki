@@ -13,6 +13,7 @@ import { GetServerSideProps } from "next";
 import Link from "next/link";
 import { useRouter } from "next/router";
 import { getDb } from "@/lib/db";
+import { LIST_ORDER } from "@/lib/list-order";
 import { toast } from "sonner";
 import {
   RiArrowLeftLine, RiDownloadLine, RiExternalLinkLine, RiDeleteBinLine,
@@ -80,7 +81,7 @@ export const getServerSideProps: GetServerSideProps = async ({ params }) => {
     .prepare(
       `SELECT t.* FROM targets t
        JOIN list_targets lt ON lt.target_id = t.id
-       WHERE lt.list_id = ? ORDER BY t.created_at DESC`
+       WHERE lt.list_id = ? ${LIST_ORDER}`
     )
     .all(id);
   const accounts = db.prepare("SELECT id, name, is_authenticated, li_profile FROM accounts ORDER BY name").all();
@@ -1120,7 +1121,7 @@ export default function ListDetailPage({
                     <RiDownloadLine size={18} className="text-primary mt-0.5" />
                     <span>
                       <span className="block text-sm font-medium">CSV file</span>
-                      <span className="block text-xs text-base-content/70 mt-0.5">Upload contacts you are authorized to import. This does not sync LinkedIn.</span>
+                      <span className="block text-xs text-base-content/70 mt-0.5">Upload contacts you are authorised to import. This does not sync LinkedIn.</span>
                     </span>
                   </button>
                   {apolloConfigured && providers && (

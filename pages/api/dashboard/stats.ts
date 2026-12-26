@@ -22,7 +22,8 @@ export default function handler(req: NextApiRequest, res: NextApiResponse) {
         COUNT(CASE WHEN message LIKE 'Visited%' THEN 1 END) AS visits_today,
         COUNT(CASE WHEN message LIKE 'Connection request sent%' THEN 1 END) AS connections_today,
         COUNT(CASE WHEN message LIKE 'Message sent%' THEN 1 END) AS messages_today,
-        COUNT(CASE WHEN message LIKE 'InMail sent%' THEN 1 END) AS inmails_today
+        COUNT(CASE WHEN message LIKE 'InMail sent%' THEN 1 END) AS inmails_today,
+        COUNT(CASE WHEN message LIKE 'Email sent%' THEN 1 END) AS emails_today
       FROM logs
       WHERE date(created_at) = date('now')
     `).get() as Record<string, number>;

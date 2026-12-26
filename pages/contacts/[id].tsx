@@ -46,7 +46,7 @@ interface CampaignRun {
   logs: { id: string; level: string; message: string; created_at: string }[];
 }
 
-const SALUTATIONS = ["Herr", "Frau", "Herr Dr.", "Frau Dr.", "Herr Prof.", "Frau Prof."];
+const SALUTATIONS = ["Mr", "Mrs", "Ms", "Miss", "Mx", "Dr", "Prof", "Herr", "Frau", "Herr Dr.", "Frau Dr.", "Herr Prof.", "Frau Prof."];
 
 interface Target {
   id: string;

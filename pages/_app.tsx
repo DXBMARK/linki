@@ -41,7 +41,8 @@ export default function App({ Component, pageProps: { session, ...pageProps } }:
         <Layout>
           {managementOnly && <p role="status" className="mb-4 rounded-lg border border-base-300 px-3 py-2 text-sm">Internal operator workspace. External account connections, imports and sending are disabled.</p>}
           <Component {...pageProps} />
-          <Toaster theme="light" position="bottom-right" expand />
+          {/* At the top: the buttons that go on or send are at the bottom right, and a message must not cover them. */}
+          <Toaster theme="light" position="top-center" expand mobileOffset={{ top: 64 }} />
         </Layout>
       </AuthGuard>
     </SessionProvider>

@@ -51,7 +51,7 @@ export default function handler(req: NextApiRequest, res: NextApiResponse) {
          LEFT JOIN run_profile_tracks rt_li ON rt_li.run_profile_id = rp.id AND rt_li.track = 'linkedin'
          LEFT JOIN run_profile_tracks rt_email ON rt_email.run_profile_id = rp.id AND rt_email.track = 'email'
          WHERE ${profileWhere}
-         ORDER BY rp.id${pageClause}`
+         ORDER BY rp.rowid${pageClause}`
       )
       .all(...profileArgs, ...pageArgs);
 

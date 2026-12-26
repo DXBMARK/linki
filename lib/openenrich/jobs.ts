@@ -1,5 +1,6 @@
 import type DatabaseType from "better-sqlite3";
 import { randomUUID } from "node:crypto";
+import { LIST_ORDER } from "../list-order.ts";
 import type { OpenEnrich } from "./client.ts";
 import { companyDomain, judge, personName, plain, type Evidence, type Outcome, type Reading } from "./evidence.ts";
 import { callsItself, RESOLVER, resolveCompany, type Resolved } from "./resolve.ts";
@@ -95,7 +96,7 @@ export function suggestEnrichment(db: DB, listId: string, scope: Scope): string[
   const rows = db.prepare(
     `SELECT t.id, t.first_name, t.last_name, t.full_name FROM targets t JOIN list_targets lt ON lt.target_id = t.id
      WHERE lt.list_id = ? AND COALESCE(t.email, '') = '' AND NOT EXISTS (SELECT 1 FROM enrichment_items i WHERE i.target_id = t.id)
-     ORDER BY t.created_at DESC, t.id`).all(listId) as Row[];
+     ${LIST_ORDER}`).all(listId) as Row[];
   return rows.filter(r => personName(r) && (!scope.approved || scope.approved.includes(r.id))).map(r => r.id).slice(0, scope.max);
 }
 

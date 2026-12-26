@@ -1,3 +1,4 @@
+import { counted, dayLabel, waitLabel, untilLabel } from "@/lib/day-label";
 import { lacksAddress, prospectStatus, prospectStep } from "@/lib/prospect-labels";
 import Busy from "@/components/ui/Busy";
 import { useServerMode } from "@/lib/use-linkedin-automation";
@@ -84,6 +85,7 @@ interface Stats {
   active_prospects: number;
   completed_prospects: number;
   failed_prospects: number;
+  replied_prospects: number;
   connections_sent: number;
   connections_accepted: number;
   acceptance_rate: number;
@@ -235,11 +237,7 @@ const STATE_PILL: Record<string, string> = {
 function formatNextAction(next_step_at: string | null, state: string): string {
   if (state === "completed" || state === "failed" || state === "skipped") return "—";
   if (!next_step_at) return "Soon";
-  const diff = new Date(next_step_at).getTime() - Date.now();
-  if (diff <= 0) return "Now";
-  const hours = diff / 3600_000;
-  if (hours < 24) return `in ${Math.round(hours)}h`;
-  return `in ${Math.round(hours / 24)}d`;
+  return untilLabel(new Date(next_step_at));
 }
 
 // ─── Server-side ──────────────────────────────────────────────────────────────
@@ -1008,7 +1006,7 @@ function Wizard({
       toast.error(`Failed to send: ${err.error}`);
     } else {
       toast.success(`Test email sent to ${testEmailTo}`);
-      setTestEmailIdx(null);
+      setTestEmailIdx(null); setConfigIdx(testEmailIdx);
       setTestEmailTo("");
     }
   }
@@ -1359,7 +1357,7 @@ function Wizard({
                             <div className="w-px h-2 bg-base-300/60" />
                           </div>
                           <span className="text-xs text-base-content/70">
-                            {ws.delayDaysBefore > 0 ? `Wait ${ws.delayDaysBefore}d` : "Immediately"}
+                            {ws.delayDaysBefore > 0 ? waitLabel(ws.delayDaysBefore) : "Immediately"}
                           </span>
                         </div>
                       )}
@@ -1687,7 +1685,7 @@ function Wizard({
                                   <div key={i}>
                                     {ws.delayDaysBefore > 0 && (
                                       <div className="flex items-center gap-1.5 text-xs text-base-content/70 px-5 py-1.5 bg-base-300/20">
-                                        <RiTimeLine size={10} /> Wait {ws.delayDaysBefore}d
+                                        <RiTimeLine size={10} /> {waitLabel(ws.delayDaysBefore)}
                                       </div>
                                     )}
                                     <div className="px-5 py-2.5 flex items-center gap-3">
@@ -1735,7 +1733,7 @@ function Wizard({
                                   <div key={i}>
                                     {ws.delayDaysBefore > 0 && (
                                       <div className="flex items-center gap-1.5 text-xs text-base-content/70 px-5 py-2 bg-base-300/20">
-                                        <RiTimeLine size={10} /> Wait {ws.delayDaysBefore}d
+                                        <RiTimeLine size={10} /> {waitLabel(ws.delayDaysBefore)}
                                       </div>
                                     )}
                                     <div className="px-5 py-3 flex items-center gap-3">
@@ -2244,7 +2242,7 @@ function Wizard({
       {/* ── Email Preview Modal ── */}
       {emailPreviewIdx !== null && (() => {
         const ws = wizardSteps[emailPreviewIdx];
-        const SAMPLE_CONTACT: TemplateContact = { salutation: "Herr", first_name: "Alex", last_name: "Johnson", full_name: "Alex Johnson", company: "Acme Corp", title: "Head of Growth", location: "Berlin" };
+        const SAMPLE_CONTACT: TemplateContact = { salutation: "Ms", first_name: "Alex", last_name: "Johnson", full_name: "Alex Johnson", company: "Acme Ltd", title: "Head of Growth", location: "London" };
         const previewContact: TemplateContact = emailPreviewTarget ?? SAMPLE_CONTACT;
         const previewData = templateData(previewContact);
         const previewSubject = renderTemplate(ws.emailSubject, previewContact);
@@ -2266,7 +2264,7 @@ function Wizard({
                 </div>
                 <p className="text-xs text-gray-500 font-medium">Email Preview — {emailPreviewTarget ? "real contact data" : "sample data"}</p>
                 <button aria-label="Close"
-                  onClick={() => setEmailPreviewIdx(null)}
+                  onClick={() => { setEmailPreviewIdx(null); setConfigIdx(emailPreviewIdx); }} // back to the email it shows
                   className="text-gray-600 hover:text-gray-600 transition-colors w-6 h-6 flex items-center justify-center rounded"
                 >✕</button>
               </div>
@@ -2493,7 +2491,7 @@ function Wizard({
             <div className="flex items-center justify-end gap-2 mt-5">
               <button
                 type="button"
-                onClick={() => { setTestEmailIdx(null); setTestEmailTo(""); }}
+                onClick={() => { setTestEmailIdx(null); setTestEmailTo(""); setConfigIdx(testEmailIdx); }}
                 className="inline-flex items-center px-3 py-1.5 rounded-lg text-sm text-base-content/70 hover:text-base-content hover:bg-base-300/50 transition-colors"
               >
                 Cancel
@@ -2655,11 +2653,11 @@ function AnalyticsPanel({ workflowId, days: initialDays }: { workflowId: string;
                   return (
                     <div key={d.day} className="flex flex-col items-center flex-1 group relative h-full justify-end">
                       <div className="absolute bottom-full mb-2 left-1/2 -translate-x-1/2 bg-base-300 border border-base-300 rounded-lg px-2.5 py-2 text-xs whitespace-nowrap opacity-0 group-hover:opacity-100 pointer-events-none z-10 shadow-xl">
-                        <div className="text-base-content/70 mb-1 font-medium">{d.day}</div>
+                        <div className="text-base-content/70 mb-1 font-medium">{dayLabel(d.day)}</div>
                         {ANALYTICS_SERIES.map(s => (
                           <div key={s.key} className="flex items-center gap-2">
                             <span className="w-1.5 h-1.5 rounded-full" style={{ background: s.color }} />
-                            <span style={{ color: s.color }}>{d[s.key]} {s.label.toLowerCase()}</span>
+                            <span style={{ color: s.color }}>{counted(Number(d[s.key]), s.label.toLowerCase())}</span>
                           </div>
                         ))}
                       </div>
@@ -2677,7 +2675,7 @@ function AnalyticsPanel({ workflowId, days: initialDays }: { workflowId: string;
                         ))}
                       </div>
                       {showLabel && (
-                        <span className="text-[11px] text-base-content/70 mt-1 leading-none shrink-0">{d.day.slice(5)}</span>
+                        <span className="text-[11px] text-base-content/70 mt-1 leading-none shrink-0">{dayLabel(d.day)}</span>
                       )}
                     </div>
                   );
@@ -2713,13 +2711,13 @@ function AnalyticsPanel({ workflowId, days: initialDays }: { workflowId: string;
                     return (
                       <div key={d.day} className="flex flex-col items-center flex-1 group relative justify-end" style={{ height: "100%" }}>
                         <div className="absolute bottom-full mb-1.5 left-1/2 -translate-x-1/2 bg-base-300 border border-base-300 rounded-lg px-2.5 py-1.5 text-xs whitespace-nowrap opacity-0 group-hover:opacity-100 pointer-events-none z-10 shadow-xl">
-                          <div className="text-base-content/70 mb-1">{d.day}</div>
+                          <div className="text-base-content/70 mb-1">{dayLabel(d.day)}</div>
                           <div style={{ color: "#6d28d9" }}>${(d.cost_usd ?? 0).toFixed(5)}</div>
                           <div className="text-base-content/70">{((d.input_tokens ?? 0) + (d.output_tokens ?? 0)).toLocaleString()} tok</div>
                         </div>
                         <div className="w-full rounded-t-sm" style={{ height, background: "#6d28d9", opacity: (d.cost_usd ?? 0) === 0 ? 0.08 : 0.65 }} />
                         {showLabel && (
-                          <span className="text-[11px] text-base-content/70 mt-1 leading-none">{d.day.slice(5)}</span>
+                          <span className="text-[11px] text-base-content/70 mt-1 leading-none">{dayLabel(d.day)}</span>
                         )}
                       </div>
                     );
@@ -2837,7 +2835,7 @@ export default function WorkflowDetailPage({
   const [prospectsPage, setProspectsPage] = useState(0);
   const PROSPECTS_PAGE_SIZE = 25;
   // selectedStep: { track, step_order } for a specific step, or a string sentinel for outcome filters
-  const [selectedStep, setSelectedStep] = useState<{ track: string; step_order: number } | "completed" | "failed" | null>(null);
+  const [selectedStep, setSelectedStep] = useState<{ track: string; step_order: number } | "completed" | "failed" | "replied" | null>(null);
   const [showWizard, setShowWizard] = useState(autoSetup || initial.steps.length === 0);
   const [wizardMode, setWizardMode] = useState<WizardMode>(internalOperator ? "edit" : "launch");
   const [showStop, setShowStop] = useState(false);
@@ -2885,12 +2883,13 @@ export default function WorkflowDetailPage({
   useEffect(() => {
     const controller = new AbortController();
     const params = new URLSearchParams();
-    if (selectedStep !== null && selectedStep !== "completed" && selectedStep !== "failed") {
+    if (selectedStep !== null && selectedStep !== "completed" && selectedStep !== "failed" && selectedStep !== "replied") {
       params.set("step", String(selectedStep.step_order));
       params.set("track", selectedStep.track);
     }
     if (selectedStep === "completed") params.set("state", "completed");
     if (selectedStep === "failed") params.set("state", "failed,skipped");
+    if (selectedStep === "replied") params.set("state", "replied");
     params.set("page", String(prospectsPage));
     if (search.trim()) params.set("search", search.trim());
     filtersToParams(prospectFilters).forEach((v, k) => params.set(k, v));
@@ -3062,6 +3061,7 @@ export default function WorkflowDetailPage({
     active_prospects: 0,
     completed_prospects: 0,
     failed_prospects: 0,
+    replied_prospects: 0,
     connections_sent: 0,
     connections_accepted: 0,
     acceptance_rate: 0,
@@ -3290,7 +3290,7 @@ export default function WorkflowDetailPage({
                             className={`w-full flex items-center gap-2 py-1 px-3 rounded-lg transition-colors ${typeof selectedStep === "object" && selectedStep !== null && selectedStep.track === track && selectedStep.step_order === delayStep?.step_order ? "bg-base-300/60 text-base-content/70" : "text-base-content/70 hover:text-base-content hover:bg-base-200/60"}`}
                           >
                             <RiTimeLine size={11} className="shrink-0" />
-                            <span className="text-xs">Wait {delayDays}d</span>
+                            <span className="text-xs">{waitLabel(delayDays)}</span>
                           </button>
                           <div className="flex justify-center"><div className="w-px h-3 bg-base-content/20" /></div>
                         </>
@@ -3332,6 +3332,15 @@ export default function WorkflowDetailPage({
                     <span className="w-2 h-2 rounded-full bg-success shrink-0" />
                     <span className="font-medium">{displayStats.completed_prospects} completed</span>
                   </button>
+                  {displayStats.replied_prospects > 0 && (
+                    <button
+                      onClick={() => selectProspectStep(selectedStep === "replied" ? null : "replied")}
+                      className={`w-full text-left px-3 py-2.5 rounded-xl text-xs transition-all flex items-center gap-2.5 border ${selectedStep === "replied" ? "text-success bg-success/10 border-success/20" : "text-base-content/70 hover:text-success bg-base-200 border-base-300/40 hover:border-success/20"}`}
+                    >
+                      <span className="w-2 h-2 rounded-full bg-success shrink-0" />
+                      <span className="font-medium">{displayStats.replied_prospects} replied</span>
+                    </button>
+                  )}
                   {displayStats.failed_prospects > 0 && (
                     <button
                       onClick={() => selectProspectStep(selectedStep === "failed" ? null : "failed")}

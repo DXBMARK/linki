@@ -147,6 +147,23 @@ test("people over the daily limit wait until tomorrow", async () => {
   db.prepare("UPDATE email_accounts SET daily_email_limit = 2").run(); launch(); due(); await tick();
   assert.equal(sink.mail.length, 2); const waiting = tracks().filter(t => t.state === "in_progress"); assert.equal(waiting.length, 1); assert.ok(new Date(waiting[0].next) > new Date());
 });
+const dayFromNow = n => new Date(Date.now() + n * 86_400_000).getUTCDay() || 7, planned = t => new Date(t.next).getUTCDay() || 7;
+test("a campaign started on a day off is planned for the next working day", async () => {
+  db.prepare("UPDATE email_accounts SET working_days = ?").run(String(dayFromNow(3))); launch(); await tick();
+  assert.deepEqual(tracks().map(planned), people.map(() => dayFromNow(3))); assert.equal(sink.mail.length, 0);
+});
+test("people over the daily limit wait until the next working day, not simply until tomorrow", async () => {
+  db.prepare("UPDATE email_accounts SET daily_email_limit = 1, working_days = ?").run([dayFromNow(0), dayFromNow(3)].join()); launch(); due(); await tick();
+  assert.equal(sink.mail.length, 1); assert.deepEqual(tracks().filter(t => t.state === "in_progress").map(planned), [dayFromNow(3), dayFromNow(3)]);
+});
+test("people without an address take no place in the day's limit", async () => {
+  delete process.env.LINKI_PROVIDERS;
+  try {
+    db.prepare("UPDATE email_accounts SET daily_email_limit = 1").run(); db.prepare("UPDATE targets SET email = NULL WHERE id IN ('ada', 'ben')").run(); launch(); await tick();
+    assert.equal(tracks().find(t => t.who === "cleo").state, "in_progress", "the one who can be reached is planned first");
+    due(); await tick(); assert.deepEqual(received(), ["cleo"]); assert.deepEqual(tracks().map(t => [t.who, t.state]), [["ada", "skipped"], ["ben", "skipped"], ["cleo", "completed"]]);
+  } finally { process.env.LINKI_PROVIDERS = "enabled"; }
+});
 for (const wanted of ["paused", "completed"]) test(`setting a campaign to ${wanted} during a round keeps the rest from being sent`, async () => {
   const id = launch(); due();
   sink.onMail = () => { sink.onMail = null; assert.equal(call("run", "PATCH", id, { status: wanted }).status, 200); };

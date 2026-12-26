@@ -122,7 +122,30 @@ try {
   await archive.click(); await page.locator("[data-sonner-toast]").nth(1).waitFor(); await wait(600);
   const boxes = await page.locator("[data-sonner-toast]").evaluateAll(all => all.map(node => node.getBoundingClientRect()).map(({ top, bottom }) => [top, bottom]).sort((a, b) => a[0] - b[0]));
   assert.equal(boxes.length, 2); assert.ok(boxes[0][1] <= boxes[1][0], `notifications overlap: ${JSON.stringify(boxes)}`);
+  await page.unroute("**/api/workflows/wf");
+
+  // Closing the preview of an email leads back to that email, with everything still in it.
+  db.prepare("INSERT INTO lists (id, name) VALUES ('list', 'Demo list')").run(); db.prepare("INSERT INTO targets (id, linkedin_url, full_name, first_name, email) VALUES ('ada', 'https://www.linkedin.com/in/demo-ada', 'Ada Demo', 'Ada', 'ada@fixture.example')").run(); db.prepare("INSERT INTO list_targets (list_id, target_id) VALUES ('list', 'ada')").run();
+  const button = name => page.getByRole("button", { name, exact: true }), next = button("Next →");
+  await page.goto(base + "/workflows"); await button("New Campaign").click(); await page.locator("form input").first().fill("Preview campaign"); await button("Create").click();
+  await page.getByText("Demo list").last().click(); await next.click(); await next.click(); await button("Cold Email").click(); if (!await page.getByText("Wait before this step").count()) await page.locator(".cursor-pointer.group").last().click();
+  await page.getByPlaceholder(/quick question/).fill("A question"); await page.locator("textarea").first().fill("Hello {{first_name}}, one question."); await button("Preview").click(); await page.getByText("Hello Alex, one question.").waitFor();
+  await button("Close").last().click(); await page.getByPlaceholder(/quick question/).waitFor(); assert.equal(await page.locator("textarea").first().inputValue(), "Hello {{first_name}}, one question.");
+  console.log("ok a closed preview leads back to its email");
+
+  // A passing message never lies over the button that goes on.
+  await button("Done").click(); await button("Save draft").last().click(); await button("Open draft").click(); await next.waitFor(); assert.ok(await page.locator("[data-sonner-toast]").count(), "the message is still there");
+  assert.ok(await next.evaluate(node => { const { x, y, width, height } = node.getBoundingClientRect(); return [.1, .5, .9].every(at => node.contains(document.elementFromPoint(x + width * at, y + height / 2))); }), "a message covers Next");
+  console.log("ok messages leave the buttons free");
+
+  // Email Health shows the moment in the reader's own time zone, and today's emails are counted on the Dashboard.
+  db.prepare("INSERT INTO runs (id, workflow_id, list_id, status) VALUES ('run', 'wf', 'list', 'completed')").run(); db.prepare("INSERT INTO run_profiles (id, run_id, target_id, email_account_id) VALUES ('rp', 'run', 'ada', 'two')").run();
+  const log1 = db.prepare("INSERT INTO logs (id, run_id, target_id, level, message, created_at) VALUES (?, 'run', 'ada', 'info', ?, datetime('now'))"); log1.run("l1", "Email sent to Ada Demo"); log1.run("l2", "Daily limit reached — rescheduled to 2027-01-04T09:15:00.000Z");
+  const { created_at } = db.prepare("SELECT created_at FROM logs WHERE id = 'l1'").get(), shown = at => page.evaluate(at => new Date(at).toLocaleString("en-GB", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }), at);
+  await page.goto(base + "/email-health"); await page.getByText(await shown(created_at.replace(" ", "T") + "Z"), { exact: true }).first().waitFor(); await page.getByText(`Daily limit reached. Planned again for ${await shown("2027-01-04T09:15:00.000Z")}`).waitFor();
+  await page.goto(base + "/"); await page.getByText("1 email", { exact: true }).first().waitFor(); // today, and once more in the chart
+  console.log("ok emails of today, at the right time");
   assert.deepEqual(errors, []); db.close();
-  console.log("PASS mailbox test: no result, broken answers, expired session, both halves, two at once, kept, copied, steady buttons, renamed, gone, archive, notifications");
+  console.log("PASS mailbox test: no result, broken answers, expired session, both halves, two at once, kept, copied, steady buttons, renamed, gone, archive, notifications, preview, free buttons, times");
 } catch (error) { console.error(log); throw error; }
 finally { await browser?.close(); if (app && app.exitCode === null) { app.kill("SIGTERM"); await Promise.race([new Promise(done => app.once("exit", done)), wait(5_000)]); } await rm(tmp, { recursive: true, force: true }); }

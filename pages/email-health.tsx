@@ -1,4 +1,5 @@
 import { linkiFetch } from "@/lib/app-path";
+import { dayLabel, moment } from "@/lib/day-label";
 import Head from "next/head";
 import { useEffect, useState, useCallback } from "react";
 import { RiMailLine, RiRefreshLine, RiShieldCheckLine, RiAlertLine } from "react-icons/ri";
@@ -20,21 +21,10 @@ interface Data {
   guardTrips: GuardEntry[];
 }
 
-const TZ = "Europe/Berlin";
-
-function formatDay(d: string) {
-  return new Date(d + "T12:00:00Z").toLocaleDateString("en-GB", { month: "short", day: "numeric", timeZone: TZ });
-}
-
-function formatTime(ts: string) {
-  return new Date(ts).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit", second: "2-digit", timeZone: TZ });
-}
-
-function formatDateTime(ts: string) {
-  const d = new Date(ts);
-  return d.toLocaleDateString("en-GB", { month: "short", day: "numeric", timeZone: TZ }) + " " +
-    d.toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit", timeZone: TZ });
-}
+const formatTime = (ts: string) => moment(ts).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit", second: "2-digit" });
+const formatDateTime = (ts: string) => moment(ts).toLocaleString("en-GB", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
+/** What a guard says, with its planned time in words a person reads. */
+const guardText = (message: string) => message.replace(/^Daily limit reached — rescheduled to (\S+)$/, (_, at: string) => `Daily limit reached. Planned again for ${formatDateTime(at)}`);
 
 export default function EmailHealth() {
   const [data, setData] = useState<Data | null>(null);
@@ -146,11 +136,11 @@ export default function EmailHealth() {
                   <th className="text-left px-5 py-2.5 text-xs font-medium text-base-content/70 whitespace-nowrap">Account</th>
                   <th className="text-right px-4 py-2.5 text-xs font-medium text-base-content/70 whitespace-nowrap">
                     Today<br/>
-                    <span className="text-base-content/70 font-normal">{formatDay(today)}</span>
+                    <span className="text-base-content/70 font-normal">{dayLabel(today)}</span>
                   </th>
                   {data?.days.slice(0, -1).reverse().map(d => (
                     <th key={d} className="text-right px-4 py-2.5 text-xs font-medium text-base-content/70 whitespace-nowrap">
-                      {formatDay(d)}
+                      {dayLabel(d)}
                     </th>
                   ))}
                   <th className="text-right px-5 py-2.5 text-xs font-medium text-base-content/70 whitespace-nowrap">Limit today</th>
@@ -166,7 +156,7 @@ export default function EmailHealth() {
                         <div className="text-base-content/70 text-xs mt-0.5">{a.from_email}</div>
                         {a.ramp_start_date && (
                           <div className="text-base-content/70 text-[11px] mt-0.5">
-                            Ramp from {a.ramp_start_date}
+                            Ramp from {dayLabel(a.ramp_start_date.slice(0, 10))}
                           </div>
                         )}
                       </td>
@@ -259,7 +249,7 @@ export default function EmailHealth() {
                 return (
                   <div key={i} className="px-5 py-2.5 flex items-start justify-between gap-4">
                     <div>
-                      <div className="text-xs text-warning">{g.message.replace("Daily limit reached — ", "→ ")}</div>
+                      <div className="text-xs text-warning">{guardText(g.message)}</div>
                       {acc && <div className="text-[11px] text-base-content/70 mt-0.5">{acc.name}</div>}
                     </div>
                     <div className="text-[11px] text-base-content/70 whitespace-nowrap shrink-0">{formatDateTime(g.created_at)}</div>

@@ -1,5 +1,6 @@
 import type { NextApiRequest, NextApiResponse } from "next";
 import { getDb } from "@/lib/db";
+import { LIST_ORDER } from "@/lib/list-order";
 import { randomUUID } from "crypto";
 import { campaignStartProblem } from "@/lib/linkedin/activation";
 
@@ -69,7 +70,7 @@ export default function handler(req: NextApiRequest, res: NextApiResponse) {
     // Create run_profiles — either for selected targets or all targets in the list
     const candidates: { target_id: string }[] = Array.isArray(target_ids) && target_ids.length > 0
       ? (target_ids as string[]).map((id) => ({ target_id: id }))
-      : db.prepare("SELECT target_id FROM list_targets WHERE list_id = ?").all(list_id) as { target_id: string }[];
+      : db.prepare(`SELECT lt.target_id FROM list_targets lt JOIN targets t ON t.id = lt.target_id WHERE lt.list_id = ? ${LIST_ORDER}`).all(list_id) as { target_id: string }[];
 
     // Exclude targets already enrolled in any run of this workflow
     const alreadyEnrolled = new Set(
