@@ -171,7 +171,7 @@ export default function Integrations({ hasPremium, onOpenEmail }: { hasPremium: 
       </Group>}
       {!pilot && <Group title="Write with AI">
         {writer("openrouter", "OpenRouter", "OR", "#0369a1", "Would write each message with a model you choose.")}
-        {writer("claude", "Claude", "AI", "#b45309", "Would write each message with Claude.")}
+        {writer("claude", "Claude", "AI", "#92400e", "Would write each message with Claude.")}
       </Group>}
       <details className="text-sm">
         <summary className="cursor-pointer font-medium py-1.5">Server details for your administrator</summary>

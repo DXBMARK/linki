@@ -155,7 +155,7 @@ try {
     assert.equal(await page.locator(".driver-popover").count(), 0, "the guided tour ends");
   }
   for (const [name, path] of [["dashboard", "/"], ["lists", "/lists"], ["list", "/lists/list"], ["contacts", "/contacts"], ["contact", "/contacts/t4"], ["companies", "/companies"], ["company", "/companies/co"], ["campaigns", "/workflows"], ["inbox", "/inbox"],
-    ["email-health", "/email-health"], ["setup", "/setup"], ["settings-linkedin", "/settings?tab=linkedin"], ["settings-email", "/settings?tab=email"], ["settings-templates", "/settings?tab=templates"], ["settings-integrations", "/settings?tab=integrations"], ["settings-general", "/settings?tab=general"],
+    ["email-health", "/email-health"], ["setup", "/setup"], ["settings-linkedin", "/settings?tab=linkedin"], ["settings-email", "/settings?tab=email"], ["settings-templates", "/settings?tab=templates"], ["settings-integrations", "/settings?tab=integrations"], ["settings-general", "/settings?tab=general"], ["guides", "/guides"],
     ["dialer", "/dialer"], ["dialer-scripts", "/dialer/scripts"], ["dialer-analytics", "/dialer/analytics"], ["dialer-settings", "/dialer/settings"], ["missing", "/no-such-page"]]) {
     const answer = await page.goto(base + path); await settled();
     if (answer.status() >= 500) problems.push(`${name}: HTTP ${answer.status()}`);
@@ -163,7 +163,7 @@ try {
     if (!pilot) {
       if (await page.getByText(/pilot/i).filter({ visible: true }).count()) problems.push(`${name}: speaks of a pilot`);
       if (name === "settings-linkedin" && await page.getByRole("button", { name: /session/i }).count()) problems.push(`${name}: offers a LinkedIn session on the server`);
-      if (name === "settings-integrations") for (const text of ["Ready, needs a key", "1 mailbox ready", "Automatic LinkedIn actions"]) if (await page.getByText(text, { exact: true }).count() !== 1) problems.push(`${name}: does not say "${text}"`);
+      if (name === "settings-integrations") for (const text of ["Not connected", "1 mailbox ready", "Automatic LinkedIn actions"]) if (await page.getByText(text, { exact: true }).count() !== 1) problems.push(`${name}: does not say "${text}"`);
       if (name === "setup" && !await page.getByText("1 mailbox is ready.").count()) problems.push(`${name}: does not name the mailbox`);
       continue;
     }
