@@ -44,15 +44,17 @@ const ORDER = "ORDER BY t.created_at DESC, t.rowid";
 
 /** The chosen contacts, each once. Test contacts are left out of "everything" unless they are asked for. */
 export function contactIds(db: DB, chosen: Selection, includeTest = false): string[] {
-  const ids = (sql: string, ...params: unknown[]) => (db.prepare(sql).all(...params) as { id: string }[]).map(r => r.id);
-  if ("ids" in chosen) return ids(`SELECT t.id FROM targets t WHERE t.id IN (SELECT value FROM json_each(?)) ${ORDER}`, JSON.stringify(chosen.ids));
-  if (chosen.scope === "lists") return ids(`SELECT t.id FROM targets t WHERE t.id IN (SELECT target_id FROM list_targets WHERE list_id IN (SELECT value FROM json_each(?))) ${ORDER}`, JSON.stringify(chosen.lists));
+  const found = (rows: unknown[]) => (rows as { id: string }[]).map(r => r.id);
+  if ("ids" in chosen) return found(db.prepare(`SELECT t.id FROM targets t WHERE t.id IN (SELECT value FROM json_each(?)) ${ORDER}`).all(JSON.stringify(chosen.ids)));
+  if (chosen.scope === "lists") return found(db.prepare(`SELECT t.id FROM targets t WHERE t.id IN (SELECT target_id FROM list_targets WHERE list_id IN (SELECT value FROM json_each(?))) ${ORDER}`).all(JSON.stringify(chosen.lists)));
   const filtered = chosen.scope === "filtered" ? chosen : null;
   const search = searchClause(filtered?.search), filters = buildFilterClause(filtered?.filters ?? []);
   const list = filtered?.list_id ? " AND t.id IN (SELECT target_id FROM list_targets WHERE list_id = ?)" : "";
   // A chosen list is downloaded as it is. Across everything, a test is not real outreach.
   const test = !includeTest && !filtered?.list_id ? ` AND t.id NOT IN (${TEST_CONTACTS})` : "";
-  return ids(`SELECT t.id FROM targets t WHERE 1=1${search.sql}${filters.sql}${list}${test} ${ORDER}`, ...search.params, ...filters.params, ...(filtered?.list_id ? [filtered.list_id] : []));
+  const values: unknown[] = [...search.params, ...filters.params];
+  if (filtered?.list_id) values.push(filtered.list_id);
+  return found(db.prepare(`SELECT t.id FROM targets t WHERE 1=1${search.sql}${filters.sql}${list}${test} ${ORDER}`).all(...values));
 }
 
 export function companyIds(db: DB, chosen: Selection): string[] {
