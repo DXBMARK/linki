@@ -30,3 +30,6 @@ export function prospectStep(p: ProspectState): string | null {
   if (p.step_type === "delay") return p.state === "in_progress" || p.state === "pending" ? "Waiting" : "—";
   return null;
 }
+
+/** SQL on run_profiles rp: the campaign stopped for this person because they answered. */
+export const REPLIED = "EXISTS (SELECT 1 FROM run_profile_tracks rt_rp WHERE rt_rp.run_profile_id = rp.id AND rt_rp.error_message = 'Lead replied')";

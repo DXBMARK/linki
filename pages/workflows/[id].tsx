@@ -85,6 +85,7 @@ interface Stats {
   active_prospects: number;
   completed_prospects: number;
   failed_prospects: number;
+  replied_prospects: number;
   connections_sent: number;
   connections_accepted: number;
   acceptance_rate: number;
@@ -239,8 +240,8 @@ function formatNextAction(next_step_at: string | null, state: string): string {
   const diff = new Date(next_step_at).getTime() - Date.now();
   if (diff <= 0) return "Now";
   const hours = diff / 3600_000;
-  if (hours < 24) return `in ${Math.round(hours)}h`;
-  return `in ${Math.round(hours / 24)}d`;
+  const [count, unit] = hours < 23.5 ? [Math.max(1, Math.round(hours)), "hour"] : [Math.round(hours / 24), "day"];
+  return `in ${count} ${unit}${count === 1 ? "" : "s"}`;
 }
 
 // ─── Server-side ──────────────────────────────────────────────────────────────
@@ -2838,7 +2839,7 @@ export default function WorkflowDetailPage({
   const [prospectsPage, setProspectsPage] = useState(0);
   const PROSPECTS_PAGE_SIZE = 25;
   // selectedStep: { track, step_order } for a specific step, or a string sentinel for outcome filters
-  const [selectedStep, setSelectedStep] = useState<{ track: string; step_order: number } | "completed" | "failed" | null>(null);
+  const [selectedStep, setSelectedStep] = useState<{ track: string; step_order: number } | "completed" | "failed" | "replied" | null>(null);
   const [showWizard, setShowWizard] = useState(autoSetup || initial.steps.length === 0);
   const [wizardMode, setWizardMode] = useState<WizardMode>(internalOperator ? "edit" : "launch");
   const [showStop, setShowStop] = useState(false);
@@ -2886,12 +2887,13 @@ export default function WorkflowDetailPage({
   useEffect(() => {
     const controller = new AbortController();
     const params = new URLSearchParams();
-    if (selectedStep !== null && selectedStep !== "completed" && selectedStep !== "failed") {
+    if (selectedStep !== null && selectedStep !== "completed" && selectedStep !== "failed" && selectedStep !== "replied") {
       params.set("step", String(selectedStep.step_order));
       params.set("track", selectedStep.track);
     }
     if (selectedStep === "completed") params.set("state", "completed");
     if (selectedStep === "failed") params.set("state", "failed,skipped");
+    if (selectedStep === "replied") params.set("state", "replied");
     params.set("page", String(prospectsPage));
     if (search.trim()) params.set("search", search.trim());
     filtersToParams(prospectFilters).forEach((v, k) => params.set(k, v));
@@ -3063,6 +3065,7 @@ export default function WorkflowDetailPage({
     active_prospects: 0,
     completed_prospects: 0,
     failed_prospects: 0,
+    replied_prospects: 0,
     connections_sent: 0,
     connections_accepted: 0,
     acceptance_rate: 0,
@@ -3333,6 +3336,15 @@ export default function WorkflowDetailPage({
                     <span className="w-2 h-2 rounded-full bg-success shrink-0" />
                     <span className="font-medium">{displayStats.completed_prospects} completed</span>
                   </button>
+                  {displayStats.replied_prospects > 0 && (
+                    <button
+                      onClick={() => selectProspectStep(selectedStep === "replied" ? null : "replied")}
+                      className={`w-full text-left px-3 py-2.5 rounded-xl text-xs transition-all flex items-center gap-2.5 border ${selectedStep === "replied" ? "text-success bg-success/10 border-success/20" : "text-base-content/70 hover:text-success bg-base-200 border-base-300/40 hover:border-success/20"}`}
+                    >
+                      <span className="w-2 h-2 rounded-full bg-success shrink-0" />
+                      <span className="font-medium">{displayStats.replied_prospects} replied</span>
+                    </button>
+                  )}
                   {displayStats.failed_prospects > 0 && (
                     <button
                       onClick={() => selectProspectStep(selectedStep === "failed" ? null : "failed")}
