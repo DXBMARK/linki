@@ -1,4 +1,4 @@
-import { counted, dayLabel, waitLabel } from "@/lib/day-label";
+import { counted, dayLabel, waitLabel, untilLabel } from "@/lib/day-label";
 import { lacksAddress, prospectStatus, prospectStep } from "@/lib/prospect-labels";
 import Busy from "@/components/ui/Busy";
 import { useServerMode } from "@/lib/use-linkedin-automation";
@@ -237,11 +237,7 @@ const STATE_PILL: Record<string, string> = {
 function formatNextAction(next_step_at: string | null, state: string): string {
   if (state === "completed" || state === "failed" || state === "skipped") return "—";
   if (!next_step_at) return "Soon";
-  const diff = new Date(next_step_at).getTime() - Date.now();
-  if (diff <= 0) return "Now";
-  const hours = diff / 3600_000;
-  const [count, unit] = hours < 23.5 ? [Math.max(1, Math.round(hours)), "hour"] : [Math.round(hours / 24), "day"];
-  return `in ${count} ${unit}${count === 1 ? "" : "s"}`;
+  return untilLabel(new Date(next_step_at));
 }
 
 // ─── Server-side ──────────────────────────────────────────────────────────────

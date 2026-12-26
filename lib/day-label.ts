@@ -9,3 +9,11 @@ export const waitLabel = (days: number) => `Wait ${days} ${days === 1 ? "day" : 
 
 /** "1 email", "0 emails": a figure with its unit, given in the plural. */
 export const counted = (n: number, units: string) => `${n} ${n === 1 ? units.replace(/s$/, "") : units}`;
+
+/** How far off a moment is: "in 5 hours", then in days of the calendar. On a Saturday, Monday is two days off at any hour of it. */
+export function untilLabel(at: Date, now = new Date()): string {
+  const hours = (at.getTime() - now.getTime()) / 3600_000;
+  if (hours <= 0) return "Now";
+  const midnight = (d: Date) => Date.UTC(d.getFullYear(), d.getMonth(), d.getDate());
+  return hours < 23.5 ? `in ${counted(Math.max(1, Math.round(hours)), "hours")}` : `in ${counted(Math.max(1, (midnight(at) - midnight(now)) / 86_400_000), "days")}`;
+}

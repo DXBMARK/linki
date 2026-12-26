@@ -11,3 +11,8 @@ for (const zone of ["Europe/London", "Asia/Dubai", "Pacific/Auckland", "America/
 });
 test("a pause is written out", async () => { const { waitLabel } = await import("../lib/day-label.ts"); assert.deepEqual([1, 3].map(waitLabel), ["Wait 1 day", "Wait 3 days"]); });
 test("one is one", async () => { const { counted } = await import("../lib/day-label.ts"); assert.deepEqual([0, 1, 2].map(n => counted(n, "emails")), ["0 emails", "1 email", "2 emails"]); });
+test("how far off a planned email is, in days of the calendar", async () => {
+  const { untilLabel } = await import("../lib/day-label.ts"), saturday = new Date(2026, 11, 26, 6, 20), at = (...t) => untilLabel(new Date(2026, 11, ...t), saturday);
+  assert.deepEqual([at(28, 9), at(28, 21, 59), at(29, 0, 5), at(27, 9)], ["in 2 days", "in 2 days", "in 3 days", "in 1 day"]);
+  assert.deepEqual([at(26, 6, 40), at(26, 11, 20), at(27, 5), at(26, 6)], ["in 1 hour", "in 5 hours", "in 23 hours", "Now"]);
+});
