@@ -2,7 +2,7 @@
 // The database is this test's own. Apollo is a stand-in on fetch: nothing connects anywhere.
 import test, { after, before, beforeEach } from "node:test";
 import assert from "node:assert/strict";
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawnSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { registerHooks } from "node:module";
 import { tmpdir } from "node:os";
@@ -154,4 +154,9 @@ test("films are sent in parts, and no other file can be named", async () => {
 test("the account link command is part of the image", () => {
   const kept = readFileSync(new URL("../.dockerignore", import.meta.url), "utf8").split(/\r?\n/);
   assert.ok(kept.indexOf("!scripts/account-link.mjs") > kept.indexOf("scripts/*"), "scripts/* leaves the command out of the image");
+});
+
+test("the account link command says what is missing when there is no database", () => {
+  const r = spawnSync(process.execPath, [fileURLToPath(new URL("scripts/account-link.mjs", root)), "admin"], { encoding: "utf8", env: { ...process.env, LINKI_DB_PATH: join(tmp, "none.db"), LINKI_WAIT_SECONDS: "0" } });
+  assert.equal(r.status, 1); assert.match(r.stderr, /No Linki database at .*none\.db/); assert.equal(r.stdout, "");
 });
