@@ -52,7 +52,8 @@ export function buildFilterClause(filters: ActiveFilter[]): { sql: string; param
       company: "t.company",
     };
 
-    const col = Object.hasOwn(ALLOWED, f.field) ? ALLOWED[f.field] : undefined;
+    // The name in the request only picks an entry; what goes into the query is the text written above.
+    const col = Object.entries(ALLOWED).find(([name]) => name === f.field)?.[1];
     if (!col) continue;
 
     switch (f.op) {
